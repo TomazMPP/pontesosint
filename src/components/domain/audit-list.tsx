@@ -4,6 +4,7 @@ import { auditPayload, auditSubjects } from "@/repo/audit";
 import type { AuditAction } from "@/repo/core";
 import {
   actorLabel,
+  EVIDENCE_KIND_LABEL,
   HYPOTHESIS_STATE_LABEL,
   INVESTIGATION_STATUS_LABEL,
   JUDGEMENT_LABEL,
@@ -95,7 +96,10 @@ function shown(entry: AuditEntry, field: string, value: unknown): string {
     tier: MATCH_TIER_LABEL,
   };
   if (field === "type" && entry.tbl === "relation") return relationLabel(v);
-  if (field === "kind" && entry.tbl === "note") return (NOTE_KIND_LABEL as Record<string, string>)[v] ?? v;
+  if (field === "kind") {
+    const kinds: Record<string, string> = entry.tbl === "note" ? NOTE_KIND_LABEL : EVIDENCE_KIND_LABEL;
+    return kinds[v] ?? v;
+  }
   if (field === "confidence") return `${v}%`;
   return maps[field]?.[v] ?? (typeof value === "object" ? JSON.stringify(value) : v);
 }
@@ -104,6 +108,11 @@ function verb(entry: AuditEntry): string {
   if (entry.action === "review") {
     const state = auditPayload(entry).after?.review_state;
     return state === "accepted" ? "aceitou" : state === "rejected" ? "rejeitou" : ACTION_LABEL.review;
+  }
+  if (entry.action === "update") {
+    const after = auditPayload(entry).after;
+    if (entry.tbl === "entity" && after && "canonical_id" in after) return "mudou o grupo de identidade da";
+    if (entry.tbl === "match_judgement" && after?.signal) return "registrou um sinal na";
   }
   return ACTION_LABEL[entry.action as AuditAction] ?? entry.action;
 }
