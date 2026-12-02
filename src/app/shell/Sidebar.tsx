@@ -89,6 +89,7 @@ function NavRow({ item, collapsed, badge }: { item: NavItem; collapsed: boolean;
   const link = (
     <NavLink
       to={item.to}
+      aria-label={collapsed ? (badge ? `${item.label} ${badge}` : item.label) : undefined}
       className={({ isActive }) =>
         cn(
           "relative flex h-7 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground outline-none",

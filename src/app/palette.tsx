@@ -119,7 +119,7 @@ export function CommandPalette() {
   const { data: hits = [], isFetching } = useDb(
     ["palette-search", deferred],
     (db) => search(db, deferred, { limit: 20 }),
-    ["search_doc", "entity"],
+    ["search_doc", "entity", "citation"],
     { enabled: open && deferred.length >= 2, keepPrevious: true },
   );
 
@@ -144,7 +144,7 @@ export function CommandPalette() {
               {isFetching && <Spinner />}
               <Kbd>Esc</Kbd>
             </div>
-            <Command.List className="max-h-[56vh] overflow-y-auto p-1.5">
+            <Command.List label="Resultados e comandos" className="max-h-[56vh] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-8 text-center text-sm text-muted-foreground">
                 {deferred.length >= 2 ? "Nada encontrado." : "Digite para buscar."}
               </Command.Empty>
