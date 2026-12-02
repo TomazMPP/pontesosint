@@ -4,6 +4,7 @@ import {
   ACCOUNT_STATUS_LABEL,
   ENTITY_TYPE_LABEL,
   EVIDENCE_KIND_LABEL,
+  ORIGIN_LABEL,
   propLabel,
   relationLabel,
   RELIABILITY_LABEL,
@@ -52,14 +53,25 @@ import type { Origin, ReviewState } from "./core";
 import { acceptedSections, loadReportData, statementKey, type ReportData, type SourcedEvidence } from "./report-data";
 import { fromRun, wmnEvidence, wmnRunIds } from "./report-wmn";
 
-const ORIGIN_TEXT: Record<Origin, string> = {
+/**
+ * Origin in the running text of a report, in lower case. The screens' words,
+ * except where a reader of the report needs others: "Você" would mean the
+ * reader, so a row the person wrote is "manual"; "importação" names where the
+ * row came from, as the other origins do.
+ */
+export const ORIGIN_TEXT: Record<Origin, string> = {
   user: "manual",
-  agent: "agente",
-  tool: "ferramenta",
+  agent: ORIGIN_LABEL.agent.toLowerCase(),
+  tool: ORIGIN_LABEL.tool.toLowerCase(),
   import: "importação",
 };
 
-const REVIEW_TEXT: Record<ReviewState, string> = {
+/**
+ * Review state in the running text of a report. Not the screens' words on
+ * purpose: it follows "afirmação" and "entidade" (feminine), and "pendente de
+ * revisão" reads as a state of the row, not as something the reader waits for.
+ */
+export const REVIEW_TEXT: Record<ReviewState, string> = {
   pending: "pendente de revisão",
   accepted: "aceita",
   rejected: "rejeitada",

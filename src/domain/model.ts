@@ -70,6 +70,21 @@ export const STATUS_HINT: Record<Status, string> = {
   hypothesis: "Suposição a confirmar",
 };
 
+/** Who wrote a row, as the screens name it. Reports derive their wording from it. */
+export const ORIGIN_LABEL: Record<Origin, string> = {
+  user: "Você",
+  agent: "Agente",
+  tool: "Ferramenta",
+  import: "Importado",
+};
+
+/** Review state of one row, as the screens name it. */
+export const REVIEW_LABEL: Record<ReviewState, string> = {
+  pending: "Aguardando revisão",
+  accepted: "Aceito",
+  rejected: "Rejeitado",
+};
+
 /** Admiralty code: source reliability (A–F) and information credibility (1–6). */
 export const RELIABILITY = ["A", "B", "C", "D", "E", "F"] as const;
 export type Reliability = (typeof RELIABILITY)[number];

@@ -3,7 +3,7 @@
  * inference dashed, hypothesis hatched. Works in both themes and in print.
  */
 import type { ReviewState, Origin } from "@/repo/core";
-import { STATUS_HINT, STATUS_LABEL, type Status } from "@/domain/model";
+import { ORIGIN_LABEL, REVIEW_LABEL, STATUS_HINT, STATUS_LABEL, type Status } from "@/domain/model";
 import { Tip } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
@@ -51,13 +51,6 @@ export function ConfidenceMeter({ value, className }: { value: number | null | u
   );
 }
 
-const ORIGIN_LABEL: Record<Origin, string> = {
-  user: "Você",
-  agent: "Agente",
-  tool: "Ferramenta",
-  import: "Importado",
-};
-
 export function OriginBadge({ origin, className }: { origin: Origin; className?: string }) {
   if (origin === "user") return null;
   return (
@@ -71,7 +64,7 @@ export function ReviewBadge({ state, className }: { state: ReviewState; classNam
   if (state === "accepted") return null;
   return (
     <Badge variant={state === "pending" ? "warning" : "destructive"} className={className}>
-      {state === "pending" ? "Aguardando revisão" : "Rejeitado"}
+      {REVIEW_LABEL[state]}
     </Badge>
   );
 }
