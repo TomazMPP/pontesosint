@@ -11,12 +11,10 @@ import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { STATUSES, STATUS_LABEL, type Status } from "@/domain/model";
-import { getInvestigation, INVESTIGATION_TABLES } from "@/repo/investigations";
+import { INVESTIGATION_SUMMARY_TABLES, listInvestigations } from "@/repo/investigations";
 import { search, type SearchKind } from "@/repo/search";
 import { ResultList } from "./ResultList";
-import { KIND_PLURAL, countText, groupHits, hasShortTerm } from "./results";
-
-type Scope = "investigation" | "global";
+import { GLOBAL, KIND_PLURAL, countText, groupHits, hasShortTerm, pickScope } from "./results";
 
 const LIMIT = 300;
 const TABLES = [
@@ -26,6 +24,7 @@ const TABLES = [
   "relation",
   "note",
   "evidence",
+  "citation",
   "investigation",
   "investigation_entity",
   "investigation_evidence",
@@ -35,8 +34,8 @@ const STATUS_OPTIONS = [
   ...STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] })),
 ];
 
-/** The query lives in the URL; the field keeps its own copy so typing never waits for navigation. */
-function useQueryField() {
+/** Query and scope live in the URL; the field keeps its own copy so typing never waits for navigation. */
+function useSearchUrl() {
   const [params, setParams] = useSearchParams();
   const { key } = useLocation();
   const navigationType = useNavigationType();
@@ -47,30 +46,39 @@ function useQueryField() {
     if (navigationType !== "REPLACE") setText(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  const put = (name: string, value: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value.trim()) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
   const type = (next: string) => {
     setText(next);
-    setParams(next.trim() ? { q: next } : {}, { replace: true });
+    put("q", next);
   };
-  return { q: q.trim(), text, type };
+  return { q: q.trim(), text, type, scope: params.get("scope"), setScope: (next: string) => put("scope", next) };
 }
 
 export function SearchPage() {
-  const { q, text, type } = useQueryField();
+  const { q, text, type, scope, setScope } = useSearchUrl();
   const activeId = useUi((s) => s.investigationId);
-  const { data: active } = useDb(
-    ["search-page", "active", activeId],
-    (db) => (activeId ? getInvestigation(db, activeId) : Promise.resolve(null)),
-    INVESTIGATION_TABLES,
+  const investigations = useDb(
+    ["search-page", "investigations"],
+    (db) => listInvestigations(db),
+    INVESTIGATION_SUMMARY_TABLES,
   );
-  const investigation = active && !active.deleted_at ? active : null;
-  const [scope, setScope] = useState<Scope>("investigation");
   const [kind, setKind] = useState<SearchKind | "all">("all");
   const [status, setStatus] = useState<Status | "all">("all");
   const [inactive, setInactive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const investigationId = scope === "investigation" ? investigation?.id : undefined;
+  const picked = pickScope(scope, activeId, investigations.data ?? []);
+  const investigationId = picked === GLOBAL ? undefined : picked;
   const { data, error } = useDb(
     ["search-page", "hits", q, investigationId ?? null, status, inactive],
     (db) =>
@@ -81,8 +89,9 @@ export function SearchPage() {
         limit: LIMIT,
       }),
     TABLES,
-    { enabled: !!q && active !== undefined, keepPrevious: true },
+    { enabled: !!q && investigations.data !== undefined, keepPrevious: true },
   );
+  const failure = investigations.data ? error : investigations.error;
 
   const groups = useMemo(() => groupHits(data ?? []), [data]);
   // The chosen kind stays on screen when the next query finds none of it.
@@ -93,7 +102,7 @@ export function SearchPage() {
 
   const focusField = () => inputRef.current?.focus();
   const clearFilters = () => {
-    setScope("global");
+    setScope(GLOBAL);
     setKind("all");
     setStatus("all");
   };
@@ -120,13 +129,18 @@ export function SearchPage() {
             className="max-w-2xl"
           />
           <div className="flex flex-wrap items-center gap-2">
-            {investigation && (
-              <Tabs value={scope} onValueChange={(v) => setScope(v as Scope)}>
-                <SegmentedList aria-label="Escopo">
-                  <SegmentedTab value="investigation">Investigação ativa</SegmentedTab>
-                  <SegmentedTab value="global">Base global</SegmentedTab>
-                </SegmentedList>
-              </Tabs>
+            {!!investigations.data?.length && (
+              <Select
+                value={picked}
+                // Back to the active investigation, the search follows it again.
+                onValueChange={(v) => setScope(v === activeId ? "" : v)}
+                options={[
+                  { value: GLOBAL, label: "Base global" },
+                  ...investigations.data.map((i) => ({ value: i.id, label: i.title })),
+                ]}
+                aria-label="Filtrar por investigação"
+                className="h-7 w-48"
+              />
             )}
             <Select
               value={status}
@@ -181,8 +195,11 @@ export function SearchPage() {
             description="Entidades, atributos, relações, evidências, notas e investigações, por palavra ou por parte de um handle, URL ou hash."
             action={<Button onClick={focusField}>Escrever a busca</Button>}
           />
-        ) : error && !data ? (
-          <EmptyState title="Não foi possível buscar" description={error.message} />
+        ) : failure && !data ? (
+          <EmptyState
+            title="Não foi possível buscar"
+            description={`Nada foi alterado na base. Erro: ${failure.message}`}
+          />
         ) : !data ? (
           <Spinner className="mx-6 my-4" />
         ) : count > 0 ? (
