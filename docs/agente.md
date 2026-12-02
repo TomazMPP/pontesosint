@@ -57,7 +57,7 @@ Regras do spec que este documento atende:
 | Máquina não registra nem promove `fact` | `assertStatusAllowed()` em `src/repo/statements.ts`; triggers `attribute_machine_no_fact_ins/upd` e `relation_machine_no_fact_ins/upd` | implementado |
 | Máquina não exclui, revisa, retrata, restaura nem desvincula | `assertHuman` nos repositórios | implementado |
 | Máquina só edita linha da própria execução e `pending` | `assertEditable` em `src/repo/core.ts` | implementado |
-| Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql` | parcial: tabelas sem repositório |
+| Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql` | parcial: tabelas e travas, sem repositório |
 | Chaves no keychain (`anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
 | Diálogo nativo de confirmação | `native_confirm` em `src-tauri/src/commands.rs`; `ipc.confirm()` em `src/lib/ipc.ts` | implementado |
 | CSP com `connect-src ipc: http://ipc.localhost` | `src-tauri/tauri.conf.json` | implementado: o webview não alcança a internet |
@@ -129,12 +129,10 @@ ao webview. Ele protege contra o modelo (o texto do diálogo é nosso e a decis�
 execute a ação depois do diálogo, o que só funciona se a escrita também sair do
 webview. Isso contraria a decisão da ponte SQL.
 
-### Lacuna a fechar antes do M7
+### Lacunas do primeiro levantamento
 
-Status: planejado (M5). `match_judgement.decided_by` não é forçado e não há
-repositório. O repositório do M5 recusa `positive` e `negative` vindos de
-máquina. As demais lacunas do primeiro levantamento foram fechadas nos
-repositórios e na migração `0002`
+Status: fechadas nos repositórios, na migração `0002` e na `0003`, que exige
+`decided_by = 'user'` para `positive` e `negative` em `match_judgement`
 ([modelo-de-dados.md](modelo-de-dados.md), seções 6 e 7).
 
 ## 4. Arquitetura
@@ -526,7 +524,7 @@ automática.
 |---|---|---|
 | `web_search` | comando Rust (planejado) para o fornecedor configurado | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
 | `fetch_url` | comando Rust (planejado): baixa, extrai texto, guarda o bruto no cofre e cria `evidence` com `sha256` | contamina o run; HTML nunca vai ao modelo nem à tela |
-| `username_scan` | checador do WhatsMyName em Rust (M6, proposta `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos; cada "found" vira conta e `claim` pendentes, nunca identidade |
+| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos; cada "found" vira conta e `claim` pendentes, nunca identidade |
 
 `username_scan` espalha o handle por cerca de 690 sites, e cada requisição
 revela o nome investigado a um terceiro. Por isso pede aprovação sempre, mesmo
@@ -715,7 +713,7 @@ e continuar.
 
 ## 11. Registro
 
-Status: parcial. As tabelas base existem; faltam colunas e tabelas.
+Status: parcial. O schema está completo; faltam repositório e escrita.
 
 Já existe:
 
@@ -729,66 +727,32 @@ Já existe:
 - `approval`: `kind`, `title`, `payload`, `status`, `decided_at`;
 - `audit_log` para toda escrita, com ator `agent:<run>`.
 
-Proposta para uma migração nova.
+Da migração `0007_agent_log.sql`:
 
-```sql
--- Um pedido ao provedor por linha.
-CREATE TABLE agent_step (
-  id                 TEXT PRIMARY KEY,
-  run_id             TEXT NOT NULL REFERENCES agent_run(id) ON DELETE CASCADE,
-  step               INTEGER NOT NULL,
-  provider           TEXT NOT NULL,
-  model              TEXT NOT NULL,
-  egress_id          TEXT,              -- agent_egress da requisição
-  stop_reason        TEXT,
-  input_tokens       INTEGER NOT NULL DEFAULT 0,
-  output_tokens      INTEGER NOT NULL DEFAULT 0,
-  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
-  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
-  cost_micro_usd     INTEGER,           -- pela tabela de preços em configuração
-  error              TEXT,
-  started_at         TEXT NOT NULL,
-  finished_at        TEXT,
-  UNIQUE (run_id, step)
-);
+- `agent_step`: um pedido ao provedor por linha, com `stop_reason`, tokens
+  (inclusive de cache), custo e `egress_id`;
+- `agent_egress`: tudo o que sai da máquina (`kind` `llm`, `search`, `fetch` ou
+  `username`, host, método, caminho, SHA-256 do corpo no cofre, bytes). Sem FK
+  para o run: o registro sobrevive a ele. O trigger `agent_egress_append_only`
+  deixa preencher a resposta (`http_status`, `bytes_in`) uma vez e mais nada;
+- `agent_run`: `task` (define as ferramentas), `plan`, `budget`,
+  `network_calls`, `cost_micro_usd`;
+- `agent_tool_call.result_sha256`.
 
--- Tudo o que sai da máquina. Escrita só pelo Rust.
-CREATE TABLE agent_egress (
-  id           TEXT PRIMARY KEY,
-  run_id       TEXT REFERENCES agent_run(id) ON DELETE SET NULL,
-  tool_call_id TEXT,
-  kind         TEXT NOT NULL CHECK (kind IN ('llm','search','fetch','username')),
-  host         TEXT NOT NULL,
-  method       TEXT NOT NULL,
-  path         TEXT NOT NULL,
-  body_sha256  TEXT NOT NULL CHECK (length(body_sha256) = 64), -- corpo no cofre
-  bytes_out    INTEGER NOT NULL,
-  http_status  INTEGER,
-  bytes_in     INTEGER,
-  sent_at      TEXT NOT NULL
-);
-CREATE TRIGGER agent_egress_append_only BEFORE UPDATE ON agent_egress
-BEGIN SELECT RAISE(ABORT, 'egress log is append-only'); END;
+Da migração `0003_human_decisions.sql`:
 
-ALTER TABLE agent_run ADD COLUMN task TEXT;  -- tarefa escolhida; define as ferramentas
-ALTER TABLE agent_run ADD COLUMN plan TEXT CHECK (plan IS NULL OR json_valid(plan));
-ALTER TABLE agent_run ADD COLUMN budget TEXT CHECK (budget IS NULL OR json_valid(budget));
-ALTER TABLE agent_run ADD COLUMN network_calls INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE agent_run ADD COLUMN cost_micro_usd INTEGER;
+- `approval`: `decided_by`, `decision_note`, `edited_payload`. Triggers: todo
+  pedido nasce `pending`, só `decided_by = 'user'` aprova ou rejeita, o pedido
+  não muda e a decisão é única;
+- `match_judgement`: `positive` e `negative` só com `decided_by = 'user'`.
 
-ALTER TABLE agent_tool_call ADD COLUMN result_sha256 TEXT;
-
-ALTER TABLE approval ADD COLUMN decided_by TEXT;  -- sempre 'user'
-ALTER TABLE approval ADD COLUMN decision_note TEXT;
-ALTER TABLE approval ADD COLUMN edited_payload TEXT
-  CHECK (edited_payload IS NULL OR json_valid(edited_payload));
-```
+Testes em `src/repo/schema-guards.test.ts` e `src-tauri/src/db.rs`.
 
 Regras:
 
 - `agent_egress` é escrita pelo Rust, pela conexão interna, no ponto de saída.
-  O webview não forja nem pula o registro. O `authorize_bridge` passa a negar
-  `UPDATE` e `DELETE` nela, como já faz com `audit_log`.
+  O webview não forja nem pula o registro: o `authorize_bridge` nega `INSERT`,
+  `UPDATE` e `DELETE` nela (implementado).
 - O corpo vai para o cofre, endereçado por SHA-256; a linha guarda o hash. Cada
   passo reenvia o prefixo da conversa, então o volume cresce rápido; a
   retenção é configurável.

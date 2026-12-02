@@ -16,7 +16,7 @@ têm testes, mas as telas ainda são placeholders.
 | M3 | Canvas | pendente |
 | M4 | Notas e evidências | parcial: repositórios e cofre |
 | M5 | Busca global | parcial: busca FTS e paleta |
-| M6 | Primeira integração OSINT | pendente |
+| M6 | Primeira integração OSINT | parcial: motor em Rust e schema prontos; faltam repositório e tela |
 | M7 | Agente de IA com ferramentas permissionadas | pendente |
 | M8 | Relatórios iniciais | pendente |
 | M9 | Endurecimento e empacotamento | pendente |

@@ -118,13 +118,24 @@ const GUARD_MESSAGES: [string, string][] = [
   ["evidence hash is immutable", "O hash de uma evidência não pode ser alterado"],
   ["collection time is immutable", "A data de coleta de uma evidência não pode ser alterada"],
   ["audit log is append-only", "O histórico de alterações não pode ser editado"],
+  ["only a person decides a match", "Só uma pessoa decide se duas identidades são a mesma"],
+  ["an approval starts pending", "Um pedido de aprovação começa pendente"],
+  ["only a person decides an approval", "Só uma pessoa decide um pedido de aprovação"],
+  ["an approval request is immutable", "Um pedido de aprovação não pode ser alterado"],
+  ["an approval is decided once", "Este pedido já foi decidido"],
+  ["canvas version conflict", "O canvas mudou em outro lugar; recarregue e tente de novo"],
+  ["report versions are immutable", "Uma versão salva do relatório não pode ser alterada"],
+  ["final report is frozen", "Este relatório é final; reabra como rascunho para editar"],
+  ["only a person can finalize or reopen a report", "Só uma pessoa pode finalizar ou reabrir um relatório"],
+  ["egress log is append-only", "O registro de saída não pode ser editado"],
 ];
 
 /** Replaces a trigger's message with one the person can act on. */
 export function humanizeDbError(e: unknown): unknown {
   const text = e instanceof Error ? e.message : String(e);
   const hit = GUARD_MESSAGES.find(([raw]) => text.includes(raw));
-  return hit ? new PermissionError(hit[1]) : e;
+  if (!hit) return e;
+  return hit[0].endsWith("conflict") ? new ConflictError(hit[1]) : new PermissionError(hit[1]);
 }
 
 /** Runs statements atomically and notifies listeners of the touched tables. */
@@ -157,6 +168,9 @@ export class NotFoundError extends Error {
 }
 
 export class PermissionError extends Error {}
+
+/** Somebody else changed the row first. */
+export class ConflictError extends Error {}
 
 /** Refuses the agent and tools; they ask for these actions through approval. */
 export function assertHuman(ctx: Ctx, message: string) {

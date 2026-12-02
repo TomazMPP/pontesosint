@@ -28,6 +28,11 @@ use crate::error::{AppError, AppResult};
 pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("../migrations/0001_init.sql")),
     ("0002_machine_no_fact", include_str!("../migrations/0002_machine_no_fact.sql")),
+    ("0003_human_decisions", include_str!("../migrations/0003_human_decisions.sql")),
+    ("0004_canvas", include_str!("../migrations/0004_canvas.sql")),
+    ("0005_tool_outcomes", include_str!("../migrations/0005_tool_outcomes.sql")),
+    ("0006_reports", include_str!("../migrations/0006_reports.sql")),
+    ("0007_agent_log", include_str!("../migrations/0007_agent_log.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
@@ -146,7 +151,8 @@ const READ_PRAGMAS: &[&str] = &["data_version", "page_size", "page_count", "free
 /// Policy for statements that come from the webview.
 fn authorize_bridge(action: &AuthAction<'_>) -> Authorization {
     use AuthAction::*;
-    const PROTECTED: &[&str] = &["_migrations", "sqlite_master", "sqlite_schema"];
+    // agent_egress records what left this computer; only Rust writes it.
+    const PROTECTED: &[&str] = &["_migrations", "sqlite_master", "sqlite_schema", "agent_egress"];
     match action {
         Select | Read { .. } | Recursive => Authorization::Allow,
         Insert { table_name } => {
@@ -293,6 +299,8 @@ mod tests {
 
     #[test]
     fn bridge_cannot_escape_its_sandbox() {
+        const EGRESS: &str = "INSERT INTO agent_egress (id, kind, host, method, path, body_sha256, bytes_out, sent_at)
+             VALUES ('x', 'llm', 'h', 'POST', '/', printf('%064d', 0), 1, 'now')";
         let db = db();
         for sql in [
             "DROP TABLE entity",
@@ -308,6 +316,9 @@ mod tests {
             "DELETE FROM audit_log",
             "UPDATE audit_log SET actor = 'x'",
             "DELETE FROM _migrations",
+            "DELETE FROM agent_egress",
+            "UPDATE agent_egress SET host = 'x'",
+            EGRESS,
             "SELECT load_extension('x')",
             "CREATE TRIGGER t AFTER INSERT ON tag BEGIN SELECT 1; END",
         ] {
@@ -317,6 +328,7 @@ mod tests {
         assert!(db.bridge_select(&st("BEGIN", vec![])).is_err());
         // Internal statements are not restricted.
         db.with_conn(|c| Ok(c.execute_batch("PRAGMA foreign_keys = ON;")?)).unwrap();
+        db.with_conn(|c| Ok(c.execute_batch(EGRESS)?)).unwrap();
     }
 
     #[test]

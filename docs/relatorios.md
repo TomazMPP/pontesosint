@@ -508,44 +508,17 @@ Regras de conteúdo:
 
 ## 11. Mudanças no schema
 
-Status: planejado (M8), numa migração nova.
+Status: implementado (só schema) na migração `0006_reports.sql`, com testes em
+`src/repo/schema-guards.test.ts`.
 
-```sql
--- Versão final é imutável.
-CREATE TRIGGER report_version_immutable BEFORE UPDATE ON report_version
-BEGIN SELECT RAISE(ABORT, 'report versions are immutable'); END;
-
--- Relatório final não muda de conteúdo; para editar, reabrir como rascunho.
-CREATE TRIGGER report_final_frozen BEFORE UPDATE OF doc ON report
-WHEN old.status = 'final' AND new.status = 'final'
-BEGIN SELECT RAISE(ABORT, 'final report is frozen'); END;
-
--- Máquina não finaliza nem reabre.
-CREATE TRIGGER report_machine_no_status BEFORE UPDATE OF status ON report
-WHEN new.status IS NOT old.status
-  AND (new.updated_by LIKE 'agent%' OR new.updated_by LIKE 'tool%')
-BEGIN SELECT RAISE(ABORT, 'only a person can finalize or reopen a report'); END;
-
--- Que evidências cada versão cita. version = 0 é o rascunho atual.
-CREATE TABLE report_citation (
-  report_id   TEXT NOT NULL REFERENCES report(id) ON DELETE CASCADE,
-  version     INTEGER NOT NULL,
-  evidence_id TEXT NOT NULL REFERENCES evidence(id) ON DELETE RESTRICT,
-  PRIMARY KEY (report_id, version, evidence_id)
-);
-CREATE INDEX report_citation_evidence ON report_citation(evidence_id);
-
--- Cada arquivo exportado.
-CREATE TABLE report_export (
-  id         TEXT PRIMARY KEY,
-  report_id  TEXT NOT NULL REFERENCES report(id) ON DELETE CASCADE,
-  version    INTEGER NOT NULL,              -- 0 = rascunho
-  format     TEXT NOT NULL CHECK (format IN ('md','html','pdf')),
-  sha256     TEXT NOT NULL CHECK (length(sha256) = 64), -- arquivo no cofre
-  created_at TEXT NOT NULL
-);
-CREATE INDEX report_export_report ON report_export(report_id);
-```
+- `report_version_immutable`: versão salva não muda.
+- `report_final_frozen`: relatório final não muda de conteúdo nem de título; para
+  editar, reabrir como rascunho.
+- `report_machine_no_status_ins` e `_upd`: máquina não cria final, não finaliza
+  nem reabre.
+- `report_citation` (`report_id`, `version`, `evidence_id`): que evidências cada
+  versão cita. `version = 0` é o rascunho. A FK da evidência é `RESTRICT`.
+- `report_export`: cada arquivo exportado, com formato e SHA-256 no cofre.
 
 `report_citation` com `version = 0` é regravada a cada salvamento do
 rascunho. As linhas de versões finais não mudam.

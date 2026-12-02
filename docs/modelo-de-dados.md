@@ -46,8 +46,9 @@ No app, a conexão abre com `journal_mode = WAL`, `synchronous = NORMAL`,
 vindos do webview passam por `authorize_bridge`:
 
 - leitura e escrita de linhas são permitidas;
-- `INSERT`, `UPDATE` e `DELETE` em `_migrations`, `sqlite_master` e
-  `sqlite_schema` são negados, e `UPDATE` e `DELETE` em `audit_log` também;
+- `INSERT`, `UPDATE` e `DELETE` em `_migrations`, `sqlite_master`,
+  `sqlite_schema` e `agent_egress` são negados, e `UPDATE` e `DELETE` em
+  `audit_log` também;
 - todo `PRAGMA` é negado, exceto cinco leituras sem valor que o FTS5 faz
   internamente (`data_version`, `page_size`, `page_count`, `freelist_count`,
   `schema_version`);
@@ -194,10 +195,10 @@ id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 | `note`, `note_entity` | notas, observações, hipóteses, conclusões | `src/repo/notes.ts` | implementado (telas: M4) |
 | `match_judgement`, `match_signal` | resolução de identidade | nenhum | planejado (M5), tabelas já criadas |
 | `canvas` | um ou mais canvas por investigação | só o insert em `createInvestigation` | parcial (M3) |
-| `canvas_node`, `canvas_hidden_relation` | nós e arestas ocultas | nenhum | planejado (M3), tabelas já criadas |
+| `canvas_node`, `canvas_hidden_relation`, `canvas_annotation` | nós, arestas ocultas e ligações desenhadas | nenhum | planejado (M3), tabelas já criadas |
 | `tool_run`, `tool_result` | execuções de integrações OSINT | nenhum | planejado (M6), tabelas já criadas |
-| `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | agente e aprovações | nenhum | planejado (M7), tabelas já criadas |
-| `report`, `report_version` | relatórios e versões congeladas | nenhum | planejado (M8), tabelas já criadas |
+| `agent_session`, `agent_message`, `agent_run`, `agent_step`, `agent_tool_call`, `agent_egress`, `approval` | agente, registro de saída e aprovações | nenhum | planejado (M7), tabelas já criadas |
+| `report`, `report_version`, `report_citation`, `report_export` | relatórios, versões congeladas, citações e exportações | nenhum | planejado (M8), tabelas já criadas |
 | `tag`, `tagging` | etiquetas | `src/repo/tags.ts` | implementado (repositório); a edição no perfil chega no M1 |
 | `setting` | preferências chave/valor JSON | `getSetting`, `setSetting` em `src/repo/audit.ts` | implementado |
 | `audit_log` | histórico append-only | `auditStmt` em `core.ts`, leitura em `audit.ts` | implementado |
@@ -517,9 +518,10 @@ principal" em `createInvestigation()`. Não há `src/repo/canvas.ts`.
 
 | Tabela | Colunas principais | Regras |
 |---|---|---|
-| `canvas` | `investigation_id` (`NOT NULL`, cascata), `name`, `viewport_x`, `viewport_y`, `zoom`, `version`, `deleted_at` | `version` serve para concorrência otimista entre interface e agente |
-| `canvas_node` | `canvas_id`, `kind` (`entity`, `evidence`, `note`, `group`, `text`), `ref_id`, `parent_id`, `label`, `x`, `y`, `w`, `h`, `pinned`, `collapsed`, `style` (JSON) | `CHECK ((kind IN ('group','text')) = (ref_id IS NULL))`; índice único `canvas_node_ref` (`canvas_id`, `kind`, `ref_id`): cada item aparece no máximo uma vez por canvas |
+| `canvas` | `investigation_id` (`NOT NULL`, cascata), `name`, `description`, `settings` (JSON), `viewport_x`, `viewport_y`, `zoom`, `version`, `deleted_at` | `version` só avança de um em um (trigger `canvas_version_guard`): concorrência otimista entre interface e agente |
+| `canvas_node` | `canvas_id`, `kind` (`entity`, `evidence`, `note`, `group`, `text`), `ref_id`, `parent_id`, `label`, `x`, `y`, `w`, `h`, `z`, `pinned`, `collapsed`, `style` (JSON), `added_by` | `CHECK ((kind IN ('group','text')) = (ref_id IS NULL))`; índice único `canvas_node_ref` (`canvas_id`, `kind`, `ref_id`): cada item aparece no máximo uma vez por canvas |
 | `canvas_hidden_relation` | `canvas_id`, `relation_id` (FK, cascata) | PK composta |
+| `canvas_annotation` | `canvas_id`, `from_node`, `to_node`, `label`, `style`, `created_by` | ligação desenhada, sem valor de afirmação; as pontas são diferentes |
 
 Decisões já tomadas no schema: arestas não são linhas soltas, são vistas sobre
 `relation`; uma aresta aparece sempre que as duas pontas estão no canvas.
@@ -536,27 +538,28 @@ O que o M3 vai acrescentar (Status: planejado (M3)):
 - "mostrar N relações ocultas" quando as duas pontas estão presentes;
 - comandos do agente sobre o canvas validados antes de aplicar.
 
-A decidir no M3: ordem de empilhamento (`z`, que a pesquisa sugere e o schema
-não tem), setas puramente visuais (a pesquisa sugere `canvas_annotation`; hoje
-só existe o nó `text`), estilo por aresta, e se mudanças de layout entram no
+A decidir no M3: estilo por aresta, e se mudanças de layout entram no
 `audit_log`. Detalhes em [pesquisa/graph-canvas.md](pesquisa/graph-canvas.md).
 
 ### 5.11 Tabelas reservadas para marcos futuros
 
-Já estão na `0001`, sem repositório. Descritas aqui só para não serem
+Já estão nas migrações, sem repositório. Descritas aqui só para não serem
 redesenhadas sem motivo.
 
 | Tabela | Marco | Pontos do schema |
 |---|---|---|
 | `tool_run` | M6 | `tool`, `tool_version`, `dataset_sha` (versão do conjunto de dados, como o do WhatsMyName), `input` JSON, `status` (`queued`, `running`, `completed`, `failed`, `cancelled`), `initiated_by`, `stats` JSON |
-| `tool_result` | M6 | `site`, `category`, `url`, `outcome` (`found`, `not_found`, `conflicting`, `blocked`, `rate_limited`, `error`, `skipped`), `http_status`, `body_sha256`, `evidence_id`, `triage` (`new`, `accepted`, `dismissed`), `entity_id` |
+| `tool_result` | M6 | `site`, `category`, `url`, `outcome` (`found`, `not_found`, `conflicting`, `partial`, `blocked`, `rate_limited`, `error`, `skipped`), `http_status`, `body_sha256`, `evidence_id`, `triage` (`new`, `accepted`, `dismissed`), `entity_id` |
 | `agent_session` | M7 | `investigation_id`, `provider`, `model` |
 | `agent_message` | M7 | `seq` único por sessão, `role` (`user`, `assistant`, `tool`), `content` JSON em blocos neutros de provedor |
-| `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto) |
+| `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto), `task`, `plan`, `budget`, `network_calls`, `cost_micro_usd` |
+| `agent_step` | M7 | um pedido ao provedor por linha: `stop_reason`, tokens, custo, `egress_id` |
+| `agent_egress` | M7 | tudo o que sai da máquina, com o SHA-256 do corpo; só o Rust escreve |
 | `agent_tool_call` | M7 | `permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `status` (inclui `denied`, `awaiting_approval`), `tainted`, `approval_id` |
-| `approval` | M7 | `kind` livre (`promote_fact`, `merge`, `delete`, `external_scan`...), `payload` JSON, `status` (`pending`, `approved`, `rejected`, `expired`) |
+| `approval` | M7 | `kind` livre (`promote_fact`, `merge`, `delete`, `external_scan`...), `payload` JSON, `status` (`pending`, `approved`, `rejected`, `expired`), `decided_by`, `decision_note`, `edited_payload` |
 | `report` | M8 | `status` (`draft`, `final`), `doc` JSON |
 | `report_version` | M8 | `version` único por relatório, `doc` congelado, `sha256` |
+| `report_citation`, `report_export` | M8 | evidências citadas por versão (0 = rascunho) e arquivos exportados |
 | `tag`, `tagging` | M1 | `tag.name` único sem diferenciar maiúsculas; `tagging.item_type` em `entity`, `evidence`, `note`, `investigation` |
 
 ## 6. Quem pode escrever o quê
@@ -619,6 +622,11 @@ Status: implementado. A `0002` trocou os triggers `*_agent_no_fact_*` da
 | `evidence_hash_immutable` | `evidence` | trocar `sha256` depois de definido (de nulo para um valor é permitido uma vez) |
 | `evidence_collected_immutable` | `evidence` | qualquer mudança em `collected_at` |
 | `audit_log_append_only` | `audit_log` | qualquer `UPDATE` |
+| `match_judgement_human_ins`, `_upd` | `match_judgement` | `positive` ou `negative` sem `decided_by = 'user'` |
+| `approval_starts_pending`, `approval_human`, `approval_request_immutable`, `approval_decided_once` | `approval` | nascer decidido, ser decidido por máquina, mudar o pedido, decidir duas vezes |
+| `canvas_version_guard` | `canvas` | `version` que não seja a anterior mais um |
+| `report_version_immutable`, `report_final_frozen`, `report_machine_no_status_ins`, `_upd` | `report_version`, `report` | mudar versão salva ou conteúdo final; máquina finalizar ou reabrir |
+| `agent_egress_append_only` | `agent_egress` | mudar o que foi enviado; preencher a resposta mais de uma vez |
 
 Cobertura de testes:
 
@@ -630,7 +638,10 @@ Cobertura de testes:
 - troca de `sha256`: o mesmo teste do Rust e "stores evidence with source,
   links and citations" em `repo.test.ts`;
 - `collected_at` e `audit_log_append_only`: "keeps the log and the collection
-  time immutable" em `guards.test.ts` (o primeiro também no teste do Rust).
+  time immutable" em `guards.test.ts` (o primeiro também no teste do Rust);
+- decisões de identidade, aprovações, versão do canvas, relatórios, registro de
+  saída e `tool_result`: `src/repo/schema-guards.test.ts`; a recusa do bridge em
+  `agent_egress` está em `src-tauri/src/db.rs`.
 
 O que fica fora do banco (verificado):
 
@@ -792,8 +803,8 @@ registrada no ADR-012 de [decisoes.md](decisoes.md).
 
 - **Merge só pelo usuário.** O agente ou um motor pode propor
   (`proposed_by = 'agent:<run>'` ou `engine`); `positive` e `negative` sempre
-  têm `decided_by` humano. Proposta do agente passa por `approval` com
-  `kind = 'merge'`.
+  têm `decided_by = 'user'` (trigger da `0003`). Proposta do agente
+  passa por `approval` com `kind = 'merge'`.
 - **Reversível.** Um merge é uma linha `positive` em `match_judgement`. O
   cluster é calculado por union-find sobre os julgamentos positivos vivos, com
   os negativos como veto, e o resultado só atualiza o cache

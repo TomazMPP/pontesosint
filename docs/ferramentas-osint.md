@@ -38,7 +38,7 @@ Status: parcial. A base abaixo e o checador em Rust existem; repositório e tela
 
 Lacunas que o M6 precisa fechar:
 
-1. **`tool_result.outcome` não aceita `partial`.** O `CHECK` tem `found`, `not_found`, `conflicting`, `blocked`, `rate_limited`, `error`, `skipped`. O SQLite não altera `CHECK`, então uma migração nova recria a tabela.
+1. **`tool_result.outcome` não aceita `partial`.** Fechada: a migração `0005_tool_outcomes.sql` recria a tabela com `partial`.
 2. **Triggers de "sem fato" para ferramentas.** Fechada: a migração `0002_machine_no_fact.sql` cobre `origin = 'tool'` e `updated_by LIKE 'tool%'`.
 3. **Não há repositório TypeScript para `tool_run` e `tool_result`** (proposto: `src/repo/tools.ts`).
 4. **JSON Schema.** Fechada sem crate novo: o arquivo só carrega com o SHA-256 fixado, e o parse tipado (`deny_unknown_fields`) recusa campo desconhecido, ausente ou de outro tipo. Validar o mesmo arquivo contra um schema não acrescentaria nada.
@@ -163,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). Faltam a migração, o repositório, a tela e a atribuição (3.7, 3.8, 3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. Faltam o repositório, a tela e a atribuição (3.7, 3.8, 3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
 
 ### 3.1 Decisão e motivo
 
@@ -265,7 +265,7 @@ Oito categorias, inspiradas nas do Naminter. Notação: "condição de existe" =
 | `error` | Falha de rede, DNS, TLS, timeout, corpo acima do teto. Também a resposta que não bate com nada (o "Unknown" do WMN), com `detail = 'unexpected_response'` | Só `tool_result` |
 | `skipped` | `valid: false`, NSFW sem opt-in, categoria fora do filtro, entrada desligada (seção 3.2), nome que não serve para o site, cancelamento, teto de tempo | `tool_result` com o motivo em `detail` |
 
-`partial` exige a migração da lacuna 1 (seção 0). O conjunto de categorias é fixo; não há categoria `unknown`.
+O conjunto de categorias é fixo; não há categoria `unknown`.
 
 ### 3.6 NSFW e filtros
 
@@ -309,7 +309,7 @@ O que a ferramenta nunca faz:
 
 - **Não grava `fact`.** O TypeScript e os triggers do banco bloqueiam. Promover para `fact` é ação humana via `updateAttribute`, auditada como `promote`.
 - **Não cria relação `owns_account`** entre pessoa e conta.
-- **Não cria `match_judgement` positivo.** Nome de usuário idêntico nunca significa mesma pessoa. No máximo, o motor ou o agente propõe um `match_judgement` com `judgement = 'pending'` e um `match_signal` `username_exact` com `direction = 'for'`, cujo peso depende de quão raro é o nome. Os níveis verificado, provável e possível são `match_judgement.tier` (`verified`, `probable`, `possible`). Pelo comentário da migração, `decided_by` é sempre humano quando o julgamento é `positive` ou `negative`; nenhum trigger garante isso, e ainda não há repositório de `match_judgement` (planejado para M5). Proposta de merge do agente passa por `approval` com `kind = 'merge'`, e o merge é reversível (`deleted_at`), conforme `docs/modelo-de-dados.md`.
+- **Não cria `match_judgement` positivo.** Nome de usuário idêntico nunca significa mesma pessoa. No máximo, o motor ou o agente propõe um `match_judgement` com `judgement = 'pending'` e um `match_signal` `username_exact` com `direction = 'for'`, cujo peso depende de quão raro é o nome. Os níveis verificado, provável e possível são `match_judgement.tier` (`verified`, `probable`, `possible`). `decided_by` é sempre `user` quando o julgamento é `positive` ou `negative` (triggers da `0003_human_decisions.sql`). Proposta de merge do agente passa por `approval` com `kind = 'merge'`, e o merge é reversível (`deleted_at`), conforme `docs/modelo-de-dados.md`.
 
 **Confiança base** (`attribute.confidence`, inteiro de 0 a 100): vem da confiabilidade medida de cada site no job "Verificar dataset" (seção 3.9). Ela cai para entradas com `e_string` vazio (2), com `protection` (65), e com o envelhecimento do dataset. A pesquisa não dá números para o WMN; os valores ficam a definir depois do primeiro job.
 

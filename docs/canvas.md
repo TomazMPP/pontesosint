@@ -200,43 +200,20 @@ seleção. O resultado entra como um comando, com undo.
 
 Status: tabelas base implementadas; adições e repositório planejados (M3).
 
-### 6.1 Adições propostas
+### 6.1 Adições da migração `0004_canvas.sql`
 
-Rascunho da migração do canvas. As migrações rodam no Rust; a ponte SQL recusa
-DDL vinda do webview.
+Status: implementado (só schema), com teste em `src/repo/schema-guards.test.ts`.
 
-```sql
--- Filtros, nível de detalhe e layout padrão de cada canvas.
-ALTER TABLE canvas ADD COLUMN description TEXT;
-ALTER TABLE canvas ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'
-  CHECK (json_valid(settings));
-
--- Ordem de empilhamento e autoria do nó (para o selo "Agente").
-ALTER TABLE canvas_node ADD COLUMN z INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE canvas_node ADD COLUMN added_by TEXT NOT NULL DEFAULT 'user';
-
--- Anotação: ligação visual entre nós, sem valor de afirmação.
--- Não entra em busca, revisão nem relatório.
-CREATE TABLE canvas_annotation (
-  id         TEXT PRIMARY KEY,
-  canvas_id  TEXT NOT NULL REFERENCES canvas(id) ON DELETE CASCADE,
-  from_node  TEXT NOT NULL REFERENCES canvas_node(id) ON DELETE CASCADE,
-  to_node    TEXT NOT NULL REFERENCES canvas_node(id) ON DELETE CASCADE,
-  label      TEXT,
-  style      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(style)),
-  created_by TEXT NOT NULL DEFAULT 'user',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  CHECK (from_node <> to_node)
-);
-CREATE INDEX canvas_annotation_canvas ON canvas_annotation(canvas_id);
-
--- Concorrência otimista: toda mudança estrutural grava version = esperada + 1.
--- Se outro escritor já incrementou, o trigger aborta e o batch inteiro volta.
-CREATE TRIGGER canvas_version_guard BEFORE UPDATE OF version ON canvas
-WHEN new.version <> old.version + 1
-BEGIN SELECT RAISE(ABORT, 'canvas version conflict'); END;
-```
+- `canvas.description` e `canvas.settings` (JSON): filtros, nível de detalhe e
+  layout padrão de cada canvas.
+- `canvas_node.z` (empilhamento) e `canvas_node.added_by` (para o selo
+  "Agente").
+- `canvas_annotation`: ligação visual entre nós (`from_node`, `to_node`,
+  `label`, `style`, `created_by`), sem valor de afirmação. Não entra em busca,
+  revisão nem relatório.
+- Trigger `canvas_version_guard`: toda mudança estrutural grava
+  `version = esperada + 1`. Se outro escritor já incrementou, o trigger aborta, o
+  lote inteiro volta e o repositório lança `ConflictError`.
 
 Para pedidos do agente que precisam de aprovação, reaproveitar a tabela
 `approval` (`kind = 'canvas_ops'`, `payload` com `canvas_id`,
