@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value as Json;
-use tauri::ipc::{Channel, InvokeResponseBody, Response};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
@@ -146,6 +146,36 @@ fn without_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
 #[tauri::command]
 pub async fn vault_put_text(state: State<'_, AppState>, text: String) -> AppResult<StoredBlob> {
     state.vault.put(text.as_bytes())
+}
+
+/// Largest body `vault_put_bytes` takes: a picture the app made, not a file
+/// import (those go through the native dialog). The PDF of a report takes
+/// images up to this size too.
+const MAX_PUT_BYTES: usize = 20 * 1024 * 1024;
+
+/// The bytes of a `vault_put_bytes` request: a raw body, not empty, within the cap.
+fn put_body(body: &InvokeBody) -> AppResult<&[u8]> {
+    let InvokeBody::Raw(bytes) = body else {
+        return Err(AppError::msg("Nada para guardar: o conteúdo não veio em bytes"));
+    };
+    if bytes.is_empty() {
+        return Err(AppError::msg("Nada para guardar: o conteúdo está vazio"));
+    }
+    if bytes.len() > MAX_PUT_BYTES {
+        return Err(AppError::msg(format!("O conteúdo passa de {} MB", MAX_PUT_BYTES / (1024 * 1024))));
+    }
+    Ok(bytes)
+}
+
+/// Stores bytes the app made (the picture of a canvas, say) as an immutable
+/// blob. They come as the raw body of the request, so a picture does not pass
+/// through JSON.
+#[tauri::command]
+pub async fn vault_put_bytes(app: AppHandle, request: Request<'_>) -> AppResult<StoredBlob> {
+    let bytes = put_body(request.body())?.to_vec();
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().vault.put(&bytes))
+        .await
+        .map_err(|e| AppError::msg(format!("task failed: {e}")))?
 }
 
 /// Returns the raw bytes of a blob after verifying its hash.
@@ -437,6 +467,29 @@ pub async fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppResult<A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stores_a_raw_body_within_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::new(dir.path().join("vault")).unwrap();
+        let body = InvokeBody::Raw(b"picture bytes".to_vec());
+        let stored = vault.put(put_body(&body).unwrap()).unwrap();
+        assert_eq!(stored.size, 13);
+        assert_eq!(vault.read(&stored.sha256).unwrap(), b"picture bytes");
+
+        let largest = InvokeBody::Raw(vec![0; MAX_PUT_BYTES]);
+        assert_eq!(put_body(&largest).unwrap().len(), MAX_PUT_BYTES);
+    }
+
+    #[test]
+    fn refuses_a_body_that_is_not_raw_is_empty_or_too_big() {
+        let json = InvokeBody::Json(serde_json::json!({ "bytes": [1, 2, 3] }));
+        let empty = InvokeBody::Raw(Vec::new());
+        let big = InvokeBody::Raw(vec![0; MAX_PUT_BYTES + 1]);
+        for body in [json, empty, big] {
+            assert!(put_body(&body).is_err());
+        }
+    }
 
     #[test]
     fn imports_dropped_files_and_leaves_folders_out() {

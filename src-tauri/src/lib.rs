@@ -48,6 +48,7 @@ pub fn run() {
             commands::vault_import_files,
             commands::vault_import_dropped,
             commands::vault_put_text,
+            commands::vault_put_bytes,
             commands::vault_read,
             commands::vault_export,
             save::export_save,
