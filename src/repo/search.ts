@@ -274,7 +274,8 @@ export function snippetParts(snippet: string): { text: string; hl: boolean }[] {
 // ------------------------------------------------------------------ duplicates
 
 export interface DuplicateGroup {
-  reason: "same_label" | "same_attribute";
+  reason: "same_label" | "same_attribute" | "same_selector";
+  /** Attribute property, or type of the relation to the shared record. */
   prop: string | null;
   value: string;
   entities: { id: string; label: string; type: EntityType }[];
@@ -282,6 +283,9 @@ export interface DuplicateGroup {
 
 /** Props whose equal values across entities are worth a human look. */
 const IDENTIFYING_PROPS = ["full_name", "username", "alias", "platform_id", "avatar_hash", "website", "display_name"];
+
+/** Relations to a record that usually has one owner. */
+const SELECTOR_RELATIONS = ["owns_account", "uses_email", "uses_phone", "owns_domain"];
 
 /**
  * Candidate duplicates for the review queue. These are suggestions only:
@@ -310,14 +314,28 @@ export async function findDuplicateCandidates(db: SqlDriver, limit = 200): Promi
      GROUP BY a.prop, a.value_norm HAVING count(DISTINCT e.id) > 1 LIMIT ?`,
     [...IDENTIFYING_PROPS, limit],
   );
+  const selectorRows = await db.select<{ prop: string; value: string; ids: string }>(
+    `SELECT r.type AS prop, t.label AS value, group_concat(DISTINCT s.id) AS ids
+     FROM relation r JOIN entity s ON s.id = r.source_id JOIN entity t ON t.id = r.target_id
+     WHERE r.retracted_at IS NULL AND r.review_state <> 'rejected'
+       AND s.deleted_at IS NULL AND s.review_state <> 'rejected'
+       AND t.deleted_at IS NULL AND t.review_state <> 'rejected'
+       AND r.type IN (${SELECTOR_RELATIONS.map(() => "?").join(", ")})
+     GROUP BY r.type, r.target_id HAVING count(DISTINCT s.id) > 1 LIMIT ?`,
+    [...SELECTOR_RELATIONS, limit],
+  );
   const groups = [...byName.values()].filter((g) => g.entities.length > 1).slice(0, limit);
-  for (const r of attrRows) {
-    const ids = r.ids.split(",");
+  const found = [
+    ...attrRows.map((r) => ({ ...r, reason: "same_attribute" as const })),
+    ...selectorRows.map((r) => ({ ...r, reason: "same_selector" as const })),
+  ];
+  for (const { reason, prop, value, ids: list } of found) {
+    const ids = list.split(",");
     const entities = await db.select<{ id: string; label: string; type: EntityType }>(
       `SELECT id, label, type FROM entity WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY label`,
       ids,
     );
-    groups.push({ reason: "same_attribute", prop: r.prop, value: r.value, entities });
+    groups.push({ reason, prop, value, entities });
   }
   return groups;
 }

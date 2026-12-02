@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { hitHref } from "@/app/links";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { Ctx } from "./core";
-import { createEntity, reviewEntity } from "./entities";
+import { createEntity, deleteEntity, reviewEntity } from "./entities";
 import { createEvidence } from "./evidence";
 import { createInvestigation } from "./investigations";
 import { createNote } from "./notes";
@@ -129,6 +129,27 @@ describe("findDuplicateCandidates", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].reason).toBe("same_label");
     expect(groups[0].entities.map((e) => e.id).sort()).toEqual(pair.map((e) => e.id).sort());
+  });
+
+  it("groups records that share a selector", async () => {
+    const [a, b, c] = [await person("Ana"), await person("Bia"), await person("Caio")];
+    const email = (await createEntity(user, { type: "email", label: "ana@exemplo.com" })).entity;
+    const link = (source: { id: string }, ctx = user) =>
+      addRelation(ctx, { sourceId: source.id, targetId: email.id, type: "uses_email" });
+    await link(a);
+    await link(b, agent);
+    const gone = await link(c);
+    await retractRelation(user, gone.id, "Engano");
+    expect(await findDuplicateCandidates(db)).toEqual([
+      {
+        reason: "same_selector",
+        prop: "uses_email",
+        value: "ana@exemplo.com",
+        entities: [a, b].map(({ id, label, type }) => ({ id, label, type })),
+      },
+    ]);
+    await deleteEntity(user, email.id);
+    expect(await findDuplicateCandidates(db)).toEqual([]);
   });
 
   it("keeps types apart and ignores rejected records", async () => {

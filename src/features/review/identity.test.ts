@@ -30,6 +30,7 @@ describe("labels", () => {
 
   it("says why a pair is here", () => {
     expect(reasonText({ reason: "same_label", prop: null, value: "Ana" })).toBe("Mesmo nome: Ana");
+    expect(reasonText({ reason: "same_selector", prop: "uses_email", value: "a@b.c" })).toBe("Os dois: usa o e-mail a@b.c");
     expect(reasonText({ reason: "same_attribute", prop: "alias", value: "ana" })).toContain("ana");
     expect(reasonText({ reason: "proposed", prop: null, value: "agent:run1" })).toBe("Proposto por: Agente");
   });
