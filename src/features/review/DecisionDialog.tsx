@@ -42,17 +42,29 @@ export function DecisionDialog({
   doneFocus: RefObject<HTMLElement | null>;
 }) {
   const decided = useRef(false);
+  const [busy, setBusy] = useState(false);
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next && !busy) onClose();
       }}
     >
-      <DialogContent size="md" finalFocus={() => (decided.current ? doneFocus.current : true)}>
+      <DialogContent
+        size="md"
+        finalFocus={() => {
+          if (!decided.current) return true;
+          decided.current = false;
+          // The container itself: the dialog would focus the first link inside it.
+          queueMicrotask(() => doneFocus.current?.focus());
+          return false;
+        }}
+      >
         <DecisionForm
           decision={decision}
           pair={pair}
+          busy={busy}
+          setBusy={setBusy}
           onDone={() => {
             decided.current = true;
             onClose();
@@ -63,13 +75,24 @@ export function DecisionDialog({
   );
 }
 
-function DecisionForm({ decision, pair, onDone }: { decision: Decision; pair: PairView; onDone: () => void }) {
+function DecisionForm({
+  decision,
+  pair,
+  busy,
+  setBusy,
+  onDone,
+}: {
+  decision: Decision;
+  pair: PairView;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  onDone: () => void;
+}) {
   const { allowed, suggested } = assess(pair.signals);
   const [tier, setTier] = useState(suggested);
   const [confirmed, setConfirmed] = useState(false);
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const positive = decision === "positive";
   const label = decisionLabels(pair.a.entity.type)[decision];
 

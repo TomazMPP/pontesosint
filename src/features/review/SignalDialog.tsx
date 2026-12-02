@@ -35,22 +35,39 @@ export function SignalDialog({
   aId: string;
   bId: string;
 }) {
+  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !busy) onOpenChange(next);
+      }}
+    >
       <DialogContent size="md">
-        <SignalForm aId={aId} bId={bId} onDone={() => onOpenChange(false)} />
+        <SignalForm aId={aId} bId={bId} busy={busy} setBusy={setBusy} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function SignalForm({ aId, bId, onDone }: { aId: string; bId: string; onDone: () => void }) {
+function SignalForm({
+  aId,
+  bId,
+  busy,
+  setBusy,
+  onDone,
+}: {
+  aId: string;
+  bId: string;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  onDone: () => void;
+}) {
   const [direction, setDirection] = useState<Signal["direction"]>("for");
   const [strength, setStrength] = useState<SignalStrength>("medium");
   const [detail, setDetail] = useState("");
   const [evidence, setEvidence] = useState<PickedEvidence[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
