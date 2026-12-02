@@ -7,6 +7,7 @@ import type { SqlDriver, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import {
   assertHuman,
+  auditIfStmt,
   auditStmt,
   commit,
   ConflictError,
@@ -167,12 +168,15 @@ export async function decideApproval(ctx: Ctx, id: string, decision: ApprovalDec
   );
 }
 
-/** Statements that close what a stopped run left waiting. */
+/** Statements that close what a stopped run left waiting. What is decided before they run stays decided. */
 export async function expireStmts(ctx: Ctx, runId: string): Promise<Statement[]> {
   const pending = (await listRunApprovals(ctx.db, runId)).filter((a) => a.status === "pending");
   const patch = { status: "expired", decided_at: nowIso() };
-  return pending.flatMap(({ id }) => [
-    updateStmt("approval", { id }, patch),
-    auditStmt(ctx, "update", "approval", id, { status: "pending" }, patch),
-  ]);
+  return pending.flatMap(({ id }) => {
+    const where = { id, status: "pending" };
+    return [
+      auditIfStmt(ctx, "update", "approval", where, { status: "pending" }, patch),
+      updateStmt("approval", where, patch),
+    ];
+  });
 }

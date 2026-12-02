@@ -91,15 +91,15 @@ export type AuditAction =
   | "unmerge"
   | "promote";
 
-export function auditStmt(
+function auditValues(
   ctx: Ctx,
   action: AuditAction,
   table: string,
   rowId: string,
   before: unknown,
   after: unknown,
-): Statement {
-  return insertStmt("audit_log", {
+): Values {
+  return {
     ts: nowIso(),
     actor: ctx.actor,
     action,
@@ -108,7 +108,37 @@ export function auditStmt(
     before: before == null ? null : JSON.stringify(before),
     after: after == null ? null : JSON.stringify(after),
     reason: ctx.reason ?? null,
-  });
+  };
+}
+
+export function auditStmt(
+  ctx: Ctx,
+  action: AuditAction,
+  table: string,
+  rowId: string,
+  before: unknown,
+  after: unknown,
+): Statement {
+  return insertStmt("audit_log", auditValues(ctx, action, table, rowId, before, after));
+}
+
+/** The audit row of a conditional write: only while the row matches `where`. */
+export function auditIfStmt(
+  ctx: Ctx,
+  action: AuditAction,
+  table: string,
+  where: Values & { id: string },
+  before: unknown,
+  after: unknown,
+): Statement {
+  const values = auditValues(ctx, action, table, where.id, before, after);
+  const cols = Object.keys(values);
+  const keys = Object.keys(where);
+  return {
+    sql: `INSERT INTO audit_log (${cols.map(ident).join(", ")}) SELECT ${cols.map(() => "?").join(", ")}
+          FROM ${ident(table)} WHERE ${keys.map((k) => `${ident(k)} = ?`).join(" AND ")}`,
+    params: [...Object.values(values), ...keys.map((k) => where[k])],
+  };
 }
 
 /** Schema guards speak English; people read these instead. */

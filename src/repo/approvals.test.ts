@@ -1,6 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
-import { cancelRun, createRun, createSession, DEFAULT_BUDGET, getToolCall, startToolCall } from "./agent";
+import {
+  cancelRun,
+  createRun,
+  createSession,
+  DEFAULT_BUDGET,
+  getToolCall,
+  mustGetRun,
+  startToolCall,
+} from "./agent";
 import {
   createApproval,
   decideApproval,
@@ -102,6 +110,23 @@ describe("a decision", () => {
     expect(await getApproval(db, id)).toMatchObject({ status: "expired", decided_by: null });
     await expect(decideApproval(user, id, { status: "approved" })).rejects.toThrow("já foi decidido ou expirou");
     expect(await pendingApprovals(db)).toEqual([]);
+  });
+});
+
+describe("a decision made while the run is cancelled", () => {
+  it("does not keep the run from being cancelled", async () => {
+    const run = await newRun();
+    const id = await ask(run.id);
+    const batch = db.batch.bind(db);
+    vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+      await decideApproval(user, id, { status: "approved" });
+      return batch(statements);
+    });
+    await cancelRun(user, run.id);
+    expect((await mustGetRun(db, run.id)).status).toBe("cancelled");
+    expect((await getApproval(db, id))?.status).toBe("approved");
+    const log = await db.select("SELECT after FROM audit_log WHERE tbl = 'approval' AND after LIKE '%expired%'");
+    expect(log).toEqual([]);
   });
 });
 
