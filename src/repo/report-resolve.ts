@@ -21,6 +21,7 @@ import {
   LIKELIHOOD,
   REQUIRED_SECTIONS,
   SECTION_LABEL,
+  walk,
   webUrl,
   type BlockNode,
   type CitationNode,
@@ -93,7 +94,7 @@ function relationText(data: ReportData, r: Relation): string {
   return `${entityName(data, r.source_id)} ${verb} ${entityName(data, r.target_id)}`;
 }
 
-interface StatementView {
+export interface StatementView {
   text: string;
   status: Status | null;
   credibility: number | null;
@@ -103,7 +104,7 @@ function noteStatus(note: Note): Status | null {
   return note.kind === "hypothesis" ? "hypothesis" : null;
 }
 
-function statementView(data: ReportData, ref: StatementRef): StatementView | null {
+export function statementView(data: ReportData, ref: StatementRef): StatementView | null {
   if (ref.table === "note") {
     const note = data.note.get(ref.id);
     if (!note) return null;
@@ -231,7 +232,7 @@ function entityCard(scope: Scope, node: EntityCardNode): IRBlock[] {
   ];
 }
 
-interface TimelineEvent {
+export interface TimelineEvent {
   /** ISO, for the order. */
   date: string | null;
   text: string;
@@ -240,7 +241,7 @@ interface TimelineEvent {
   ref: { statement: StatementRef } | { evidenceId: string } | null;
 }
 
-function timelineEvent(data: ReportData, item: TimelineItem): TimelineEvent | null {
+export function timelineEvent(data: ReportData, item: TimelineItem): TimelineEvent | null {
   if (item.table === "attribute") {
     const row = data.attribute.get(item.id);
     if (!row) return null;
@@ -504,4 +505,29 @@ export async function resolveReport(db: SqlDriver, doc: ReportDoc, options: Reso
     sources: cited.map((id, i) => source(scope, id, i + 1, wmn)),
     attributions: usesWmn ? [WMN_ATTRIBUTION] : [],
   };
+}
+
+// ------------------------------------------------------------------ editor
+
+export interface ReportPreview {
+  data: ReportData;
+  /** Evidence id → n. */
+  numbers: ReadonlyMap<string, number>;
+  /** Block id → what the report shows for it. */
+  shown: ReadonlyMap<string, IRBlock[]>;
+}
+
+/** What the editor draws. Suggestions are numbered after the text of the report. */
+export async function previewReport(db: SqlDriver, doc: ReportDoc): Promise<ReportPreview> {
+  const sections = doc.content.content;
+  const data = await loadReportData(db, sections, doc.meta.investigationId);
+  const scope: Scope = { data, numbers: new Map(), statements: new Map() };
+  for (const accepted of acceptedSections(doc)) section(scope, accepted);
+  for (const node of sections.flatMap((s) => s.content)) if (node.type === "suggestion") blocks(scope, node.content);
+  const shown = new Map<string, IRBlock[]>();
+  walk(sections, (node) => {
+    if (node.type !== "entityCard" && node.type !== "timeline" && node.type !== "evidenceTable") return;
+    if (node.attrs.id) shown.set(node.attrs.id, block(scope, node));
+  });
+  return { data, numbers: scope.numbers, shown };
 }
