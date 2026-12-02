@@ -36,7 +36,7 @@ export function Badge({
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("size-3.5 animate-spin text-muted-foreground", className)} aria-label="Carregando" />;
+  return <Loader2 className={cn("size-3.5 animate-spinner text-muted-foreground", className)} aria-label="Carregando" />;
 }
 
 export function Separator({ className, vertical }: { className?: string; vertical?: boolean }) {

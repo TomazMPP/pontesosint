@@ -26,10 +26,10 @@
   --primary-foreground: oklch(0.985 0.002 80);
   --muted: var(--sunken);
   --muted-foreground: oklch(0.45 var(--neutral-chroma) 80);
-  --faint-foreground: oklch(0.6 var(--neutral-chroma) 80);
+  --faint-foreground: oklch(0.52 var(--neutral-chroma) 80);
   --accent: oklch(0.935 var(--neutral-chroma) 80);
   --destructive: oklch(0.55 0.17 27);
-  --warning: oklch(0.62 0.13 70);
+  --warning: oklch(0.48 0.11 70);
   --border: color-mix(in oklab, var(--foreground) 9%, transparent);
   --border-strong: color-mix(in oklab, var(--foreground) 16%, transparent);
   --input: color-mix(in oklab, var(--foreground) 14%, transparent);
@@ -72,7 +72,7 @@
   --sidebar: oklch(0.14 var(--neutral-chroma) 80);
   --primary-foreground: oklch(0.17 var(--neutral-chroma) 80);
   --muted-foreground: oklch(0.7 var(--neutral-chroma) 80);
-  --faint-foreground: oklch(0.55 var(--neutral-chroma) 80);
+  --faint-foreground: oklch(0.62 var(--neutral-chroma) 80);
   --accent: oklch(0.235 var(--neutral-chroma) 80);
   --destructive: oklch(0.68 0.18 27);
   --warning: oklch(0.75 0.13 75);
@@ -157,6 +157,14 @@
   --text-base--line-height: 1.375rem;
 
   --ease-out: var(--ease-out);
+
+  /* Shown after 300ms: most reads of the local base end before that. */
+  --animate-spinner: spin 1s linear infinite, appear var(--dur-2) var(--ease-out) 300ms backwards;
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 @layer base {
