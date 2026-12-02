@@ -1,0 +1,342 @@
+/**
+ * W2: the agent asks, a person decides, and the action runs as that person.
+ * `before` is compared again when the action runs: what changed meanwhile is
+ * not what was approved.
+ */
+import { z } from "zod";
+import {
+  ATTRIBUTE_PROP_MAP,
+  HYPOTHESIS_STATE_LABEL,
+  relationLabel,
+  STATUS_LABEL,
+  type Attribute,
+  type Citation,
+  type HypothesisState,
+  type Note,
+  type Relation,
+  type Status,
+} from "@/domain/model";
+import type { SqlDriver } from "@/lib/db/driver";
+import { mustGet, type Ctx } from "@/repo/core";
+import { deleteEntity, entityInvestigations, entityLabels, mustGetEntity, restoreEntity } from "@/repo/entities";
+import {
+  deleteEvidence,
+  evidenceEntities,
+  getEvidence,
+  restoreEvidence,
+  uncite,
+  unlinkEvidenceEntity,
+} from "@/repo/evidence";
+import { removeFromInvestigation } from "@/repo/investigations";
+import { deleteNote, restoreNote, updateNote } from "@/repo/notes";
+import {
+  restoreAttribute,
+  restoreRelation,
+  retractAttribute,
+  retractRelation,
+  updateAttribute,
+  updateRelation,
+} from "@/repo/statements";
+import { requestTool, type ToolDef, type ToolOutput } from "../types";
+
+const id = z.string().min(1).max(64);
+const reason = z.string().trim().min(1).max(1000).describe("por quê, para o usuário decidir");
+const statement = z.enum(["attribute", "relation"]);
+
+/** What the card shows, label by label. */
+type Card = Record<string, string>;
+
+function done(summary: string): ToolOutput {
+  return { summary, forModel: "feito", untrusted: false };
+}
+
+// ------------------------------------------------------------------ targets
+
+async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowId: string) {
+  if (type === "attribute") {
+    const row = await mustGet<Attribute>(db, "attribute", rowId);
+    const labels = await entityLabels(db, [row.entity_id]);
+    const card: Card = {
+      Entidade: labels.get(row.entity_id)?.label ?? row.entity_id,
+      Propriedade: ATTRIBUTE_PROP_MAP.get(row.prop)?.label ?? row.prop,
+      Valor: row.value,
+    };
+    return { row, card };
+  }
+  const row = await mustGet<Relation>(db, "relation", rowId);
+  const labels = await entityLabels(db, [row.source_id, row.target_id]);
+  const card: Card = {
+    De: labels.get(row.source_id)?.label ?? row.source_id,
+    Relação: relationLabel(row.type),
+    Para: labels.get(row.target_id)?.label ?? row.target_id,
+  };
+  return { row, card };
+}
+
+const statusOf = (row: { status: Status; confidence: number | null }): Card => ({
+  Status: STATUS_LABEL[row.status],
+  Confiança: row.confidence === null ? "não informada" : `${row.confidence}%`,
+});
+
+async function setStatus(ctx: Ctx, type: "attribute" | "relation", rowId: string, status: Status): Promise<void> {
+  if (type === "attribute") await updateAttribute(ctx, rowId, { status });
+  else await updateRelation(ctx, rowId, { status });
+}
+
+/** A row that can be deleted and brought back, and how it reads. */
+async function removable(db: SqlDriver, type: "entity" | "evidence" | "note", rowId: string) {
+  if (type === "entity") {
+    const row = await mustGetEntity(db, rowId);
+    return { deleted: row.deleted_at !== null, card: { Entidade: row.label } as Card };
+  }
+  if (type === "evidence") {
+    const row = await getEvidence(db, rowId);
+    if (!row) throw new Error("Evidência não encontrada.");
+    return { deleted: row.deleted_at !== null, card: { Evidência: row.title } as Card };
+  }
+  const row = await mustGet<Note>(db, "note", rowId);
+  return { deleted: row.deleted_at !== null, card: { Nota: row.title ?? row.body.slice(0, 200) } as Card };
+}
+
+// ------------------------------------------------------------------ status
+
+const requestFact = requestTool({
+  name: "request_fact",
+  description: "Pede ao usuário que promova um atributo ou uma relação a fato. Só ele decide.",
+  permission: "W2",
+  dbPermission: "sensitive",
+  input: z.object({ targetType: statement, id, reason }),
+  async request(input, db) {
+    const { row, card } = await statementCard(db, input.targetType, input.id);
+    if (row.retracted_at) throw new Error("Esta afirmação foi retratada.");
+    if (row.status === "fact") throw new Error("Esta afirmação já é fato.");
+    const before = { ...card, ...statusOf(row) };
+    return {
+      kind: "promote_fact",
+      title: "Promover a fato",
+      why: "class",
+      critical: true,
+      diff: { before, after: { ...before, Status: STATUS_LABEL.fact } },
+    };
+  },
+  async execute(input, ctx) {
+    await setStatus(ctx, input.targetType, input.id, "fact");
+    return done("Promovido a fato pelo usuário");
+  },
+});
+
+const requestStatus = requestTool({
+  name: "request_status",
+  description:
+    "Pede ao usuário que mude o status de um atributo ou de uma relação. Para fato, use request_fact.",
+  permission: "W2",
+  dbPermission: "sensitive",
+  input: z.object({ targetType: statement, id, status: z.enum(["claim", "inference", "hypothesis"]), reason }),
+  async request(input, db) {
+    const { row, card } = await statementCard(db, input.targetType, input.id);
+    if (row.retracted_at) throw new Error("Esta afirmação foi retratada.");
+    if (row.status === input.status) throw new Error("Esta afirmação já tem esse status.");
+    const before = { ...card, ...statusOf(row) };
+    return {
+      kind: "promote_status",
+      title: "Mudar o status de uma afirmação",
+      why: "class",
+      critical: false,
+      diff: { before, after: { ...before, Status: STATUS_LABEL[input.status] } },
+    };
+  },
+  async execute(input, ctx) {
+    await setStatus(ctx, input.targetType, input.id, input.status);
+    return done("Status mudado pelo usuário");
+  },
+});
+
+const HYPOTHESIS_STATES = Object.keys(HYPOTHESIS_STATE_LABEL) as HypothesisState[];
+
+const requestHypothesisState = requestTool({
+  name: "request_hypothesis_state",
+  description: "Pede ao usuário que mude o estado de uma hipótese.",
+  permission: "W2",
+  dbPermission: "sensitive",
+  input: z.object({ noteId: id, state: z.enum(HYPOTHESIS_STATES), reason }),
+  async request(input, db) {
+    const note = await mustGet<Note>(db, "note", input.noteId);
+    if (note.kind !== "hypothesis" || note.deleted_at) throw new Error("Esta nota não é uma hipótese.");
+    const state = note.hypothesis_state ?? "open";
+    if (state === input.state) throw new Error("A hipótese já está nesse estado.");
+    const before: Card = { Hipótese: note.title ?? note.body.slice(0, 200), Estado: HYPOTHESIS_STATE_LABEL[state] };
+    return {
+      kind: "promote_status",
+      title: "Mudar o estado de uma hipótese",
+      why: "class",
+      critical: false,
+      diff: { before, after: { ...before, Estado: HYPOTHESIS_STATE_LABEL[input.state] } },
+    };
+  },
+  async execute(input, ctx) {
+    await updateNote(ctx, input.noteId, { hypothesisState: input.state });
+    return done("Estado da hipótese mudado pelo usuário");
+  },
+});
+
+// ------------------------------------------------------------------ retract, delete, restore
+
+const requestRetract = requestTool({
+  name: "request_retract",
+  description: "Pede ao usuário que retrate um atributo ou uma relação. O histórico continua.",
+  permission: "W2",
+  dbPermission: "destructive",
+  input: z.object({ targetType: statement, id, reason }),
+  editable: ["reason"],
+  async request(input, db) {
+    const { row, card } = await statementCard(db, input.targetType, input.id);
+    if (row.retracted_at) throw new Error("Esta afirmação já foi retratada.");
+    const before = { ...card, ...statusOf(row) };
+    return {
+      kind: "retract",
+      title: "Retratar uma afirmação",
+      why: "class",
+      critical: false,
+      diff: { before, after: { ...before, Situação: "Retratada" } },
+    };
+  },
+  async execute(input, ctx) {
+    const why = `${input.reason} (${ctx.reason})`;
+    if (input.targetType === "attribute") await retractAttribute(ctx, input.id, why);
+    else await retractRelation(ctx, input.id, why);
+    return done("Retratado pelo usuário");
+  },
+});
+
+const requestDelete = requestTool({
+  name: "request_delete",
+  description: "Pede ao usuário que exclua uma entidade, uma evidência ou uma nota. A exclusão pode ser desfeita.",
+  permission: "W2",
+  dbPermission: "destructive",
+  input: z.object({ targetType: z.enum(["entity", "evidence", "note"]), id, reason }),
+  async request(input, db) {
+    const { deleted, card } = await removable(db, input.targetType, input.id);
+    if (deleted) throw new Error("Isto já foi excluído.");
+    return {
+      kind: "delete",
+      title: "Excluir da base",
+      why: "class",
+      critical: true,
+      diff: { before: card, after: { ...card, Situação: "Excluída, com volta" } },
+    };
+  },
+  async execute(input, ctx) {
+    if (input.targetType === "entity") await deleteEntity(ctx, input.id);
+    else if (input.targetType === "evidence") await deleteEvidence(ctx, input.id);
+    else await deleteNote(ctx, input.id);
+    return done("Excluído pelo usuário");
+  },
+});
+
+const requestRestore = requestTool({
+  name: "request_restore",
+  description: "Pede ao usuário que restaure algo retratado ou excluído.",
+  permission: "W2",
+  dbPermission: "sensitive",
+  input: z.object({ targetType: z.enum(["attribute", "relation", "entity", "evidence", "note"]), id, reason }),
+  async request(input, db) {
+    const card = await restorableCard(db, input.targetType, input.id);
+    return {
+      kind: "restore",
+      title: "Restaurar",
+      why: "class",
+      critical: false,
+      diff: { before: card, after: { ...card, Situação: "De volta à base" } },
+    };
+  },
+  async execute(input, ctx) {
+    const restore = {
+      attribute: restoreAttribute,
+      relation: restoreRelation,
+      entity: restoreEntity,
+      evidence: restoreEvidence,
+      note: restoreNote,
+    }[input.targetType];
+    await restore(ctx, input.id);
+    return done("Restaurado pelo usuário");
+  },
+});
+
+async function restorableCard(
+  db: SqlDriver,
+  type: "attribute" | "relation" | "entity" | "evidence" | "note",
+  rowId: string,
+): Promise<Card> {
+  if (type === "attribute" || type === "relation") {
+    const { row, card } = await statementCard(db, type, rowId);
+    if (!row.retracted_at) throw new Error("Esta afirmação não foi retratada.");
+    return { ...card, Situação: "Retratada" };
+  }
+  const { deleted, card } = await removable(db, type, rowId);
+  if (!deleted) throw new Error("Isto não foi excluído.");
+  return { ...card, Situação: "Excluída" };
+}
+
+// ------------------------------------------------------------------ unlink
+
+const requestUnlink = requestTool({
+  name: "request_unlink",
+  description:
+    "Pede ao usuário que remova um vínculo: uma citação (id da citação), uma entidade de uma evidência (id da evidência e entityId) ou uma entidade de uma investigação (id da investigação e entityId).",
+  permission: "W2",
+  dbPermission: "destructive",
+  input: z.object({
+    link: z.enum(["citation", "evidence", "investigation"]),
+    id,
+    entityId: id.optional(),
+    reason,
+  }),
+  async request(input, db) {
+    const before = await linkCard(db, input);
+    return {
+      kind: "unlink",
+      title: input.link === "citation" ? "Remover uma citação" : "Desfazer um vínculo",
+      why: "class",
+      critical: false,
+      diff: { before, after: { ...before, Situação: "Sem vínculo" } },
+    };
+  },
+  async execute(input, ctx) {
+    if (input.link === "citation") await uncite(ctx, input.id);
+    else if (input.link === "evidence") await unlinkEvidenceEntity(ctx, input.id, input.entityId ?? "");
+    else await removeFromInvestigation(ctx, input.id, input.entityId ?? "");
+    return done("Vínculo removido pelo usuário");
+  },
+});
+
+async function linkCard(
+  db: SqlDriver,
+  input: { link: "citation" | "evidence" | "investigation"; id: string; entityId?: string },
+): Promise<Card> {
+  if (input.link === "citation") {
+    const citation = await mustGet<Citation>(db, "citation", input.id);
+    const evidence = await getEvidence(db, citation.evidence_id);
+    return { Evidência: evidence?.title ?? citation.evidence_id, Citada: citation.quote ?? "sem trecho" };
+  }
+  if (!input.entityId) throw new Error("Informe entityId.");
+  const entity = await mustGetEntity(db, input.entityId);
+  if (input.link === "evidence") {
+    const linked = (await evidenceEntities(db, input.id)).some((e) => e.id === input.entityId);
+    if (!linked) throw new Error("Esta entidade não está ligada a essa evidência.");
+    const evidence = await getEvidence(db, input.id);
+    return { Entidade: entity.label, Evidência: evidence?.title ?? input.id };
+  }
+  const investigation = (await entityInvestigations(db, input.entityId)).find((i) => i.id === input.id);
+  if (!investigation) throw new Error("Esta entidade não está nessa investigação.");
+  return { Entidade: entity.label, Investigação: investigation.title };
+}
+
+export const REQUEST_TOOLS: ToolDef[] = [
+  requestFact,
+  requestStatus,
+  requestHypothesisState,
+  requestRetract,
+  requestDelete,
+  requestRestore,
+  requestUnlink,
+];

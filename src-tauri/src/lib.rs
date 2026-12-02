@@ -1,11 +1,15 @@
 mod backup;
 mod commands;
 mod db;
+mod egress;
 mod error;
 mod export;
+mod llm;
 mod reports;
 mod save;
 mod secrets;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod vault;
 
@@ -22,7 +26,14 @@ pub fn run() {
             let db = db::Db::open(&data_dir.join("pontesosint.db"))?;
             db.migrate()?;
             let vault = vault::Vault::new(data_dir.join("vault"))?;
-            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default(), dropped: Default::default() });
+            app.manage(commands::AppState {
+                db,
+                vault,
+                data_dir,
+                scan: Default::default(),
+                dropped: Default::default(),
+                runs: Default::default(),
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -49,6 +60,10 @@ pub fn run() {
             commands::backup_create,
             commands::backup_restore,
             commands::investigation_export,
+            commands::llm_request,
+            commands::llm_cancel,
+            commands::web_search,
+            commands::fetch_url,
             commands::native_confirm,
             commands::app_info,
             reports::report_export_pdf,

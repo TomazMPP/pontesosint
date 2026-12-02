@@ -9,17 +9,19 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value as Json;
-use tauri::ipc::{Channel, Response};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::ipc::{Channel, InvokeResponseBody, Response};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
 use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
+use crate::egress::{Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
+use crate::llm::{self, LlmResponseMeta};
 use crate::secrets;
-use crate::tools::wmn;
+use crate::tools::{fetch, net, search, wmn};
 use crate::vault::{StoredBlob, Vault, mime_from_name};
 
 pub struct AppState {
@@ -30,6 +32,8 @@ pub struct AppState {
     pub scan: Mutex<Option<watch::Sender<bool>>>,
     /// Files dropped on the window, waiting for `vault_import_dropped`. The last drop is at the end.
     pub dropped: Mutex<Vec<PathBuf>>,
+    /// Agent runs with requests in this session of the app.
+    pub runs: Runs,
 }
 
 // ------------------------------------------------------------------ database
@@ -321,6 +325,75 @@ pub async fn investigation_export(app: AppHandle, id: String) -> AppResult<Optio
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
+}
+
+// ------------------------------------------------------------------ agent
+
+/// The agent answers to the main window only: other windows may show content
+/// from outside.
+fn agent_state(window: &WebviewWindow) -> AppResult<State<'_, AppState>> {
+    if window.label() != "main" {
+        return Err(AppError::msg("Comando restrito à janela principal."));
+    }
+    Ok(window.state::<AppState>())
+}
+
+impl AppState {
+    fn egress(&self) -> Egress<'_> {
+        Egress { db: &self.db, vault: &self.vault, runs: &self.runs }
+    }
+}
+
+/// Sends one request to a model provider, streaming the bytes of a successful
+/// response. Rust chooses the host and the key.
+#[tauri::command]
+pub async fn llm_request(
+    window: WebviewWindow,
+    run_id: String,
+    provider: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    on_chunk: Channel<InvokeResponseBody>,
+) -> AppResult<LlmResponseMeta> {
+    let state = agent_state(&window)?;
+    let route = llm::route(&provider, &path)?;
+    let call = llm::Call { run_id: &run_id, headers: &headers, body: &body };
+    let forward = |bytes| on_chunk.send(InvokeResponseBody::Raw(bytes)).is_ok();
+    llm::request(&state.egress(), &route, &call, secrets::get, forward).await
+}
+
+/// Cancels a run for good: what is in flight stops, nothing else is sent.
+#[tauri::command]
+pub async fn llm_cancel(window: WebviewWindow, run_id: String) -> AppResult<bool> {
+    agent_state(&window)?.runs.cancel(&run_id)
+}
+
+/// Searches the web for a tool call that is `running`.
+#[tauri::command]
+pub async fn web_search(
+    window: WebviewWindow,
+    run_id: String,
+    tool_call_id: String,
+    provider: String,
+    query: String,
+) -> AppResult<search::SearchResults> {
+    let state = agent_state(&window)?;
+    let call = ToolCall { run_id: &run_id, id: &tool_call_id };
+    search::web_search(&state.egress(), call, &search::vendor(&provider)?, &query, secrets::get).await
+}
+
+/// Reads a public page for a tool call that is `running`.
+#[tauri::command]
+pub async fn fetch_url(
+    window: WebviewWindow,
+    run_id: String,
+    tool_call_id: String,
+    url: String,
+) -> AppResult<fetch::FetchedPage> {
+    let state = agent_state(&window)?;
+    let call = ToolCall { run_id: &run_id, id: &tool_call_id };
+    fetch::fetch_url(&state.egress(), call, &url, net::is_public).await
 }
 
 // ------------------------------------------------------------------ misc

@@ -1,0 +1,203 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { textMessage, type Message } from "@/agent/types";
+import { MemoryDriver } from "@/lib/db/testing";
+import {
+  appendMessage,
+  cancelRun,
+  closeRun,
+  createRun,
+  createSession,
+  DEFAULT_BUDGET,
+  failInterruptedRuns,
+  finishToolCall,
+  getToolCall,
+  listEgress,
+  listMessages,
+  listRuns,
+  listSessions,
+  mustGetRun,
+  reopenRun,
+  setPlan,
+  startToolCall,
+  taintRun,
+  type AgentSession,
+} from "./agent";
+import { commit, ConflictError, insertStmt, newId, PermissionError, type Ctx } from "./core";
+
+let db: MemoryDriver;
+let user: Ctx;
+let session: AgentSession;
+const machine = (): Ctx => ({ db, actor: "agent:run" });
+
+beforeEach(async () => {
+  db = new MemoryDriver();
+  user = { db, actor: "user" };
+  session = await createSession(user, { investigationId: null, title: " Pesquisa ", provider: "anthropic", model: "m" });
+});
+
+const newRun = () => createRun(user, { sessionId: session.id, task: "username_search", budget: DEFAULT_BUDGET });
+const statusOf = async (id: string) => (await mustGetRun(db, id)).status;
+
+async function newCall(runId: string) {
+  const id = newId();
+  await startToolCall(machine(), { id, runId, step: 1, tool: "kb_search", permission: "read", input: { query: "a" } });
+  return id;
+}
+
+describe("sessions", () => {
+  it("are started by a person and listed by scope", async () => {
+    await expect(createSession(machine(), { ...session, investigationId: null })).rejects.toThrow(PermissionError);
+    expect(session.title).toBe("Pesquisa");
+    expect(await listSessions(db, null)).toEqual([{ ...session, run_status: null }]);
+    await newRun();
+    expect(await listSessions(db, null)).toMatchObject([{ id: session.id, run_status: "running" }]);
+    expect(await listSessions(db, "outra")).toEqual([]);
+  });
+
+  it("keep messages in order, as they were sent", async () => {
+    const run = await newRun();
+    const answer: Message = { role: "assistant", content: [{ type: "text", text: "Olá" }] };
+    const messages = [textMessage("user", "Oi"), answer, textMessage("system", "Aviso.")];
+    for (const message of messages) await appendMessage(user, run, message);
+    const stored = await listMessages(db, session.id);
+    expect(stored.map((s) => s.seq)).toEqual([1, 2, 3]);
+    expect(stored.map((s) => s.message)).toEqual(messages);
+    expect(stored.every((s) => s.runId === run.id)).toBe(true);
+  });
+});
+
+describe("runs", () => {
+  it("are started, continued and cancelled by a person only", async () => {
+    const run = await newRun();
+    await expect(createRun(machine(), { sessionId: session.id, task: "x", budget: DEFAULT_BUDGET })).rejects.toThrow(
+      PermissionError,
+    );
+    await expect(cancelRun(machine(), run.id)).rejects.toThrow(PermissionError);
+    await closeRun(machine(), run.id, "limit_reached", "Limite de passos.");
+    await expect(reopenRun(machine(), run.id)).rejects.toThrow(PermissionError);
+    expect(await statusOf(run.id)).toBe("limit_reached");
+  });
+
+  it("go one at a time in a session", async () => {
+    const first = await newRun();
+    await expect(newRun()).rejects.toThrow(ConflictError);
+    await closeRun(machine(), first.id, "completed");
+    const second = await newRun();
+    expect(second.status).toBe("running");
+    await expect(reopenRun(user, first.id)).rejects.toThrow("não pode ser retomada");
+  });
+
+  it("go on with a new budget, unless the session moved on", async () => {
+    const run = await newRun();
+    await closeRun(machine(), run.id, "limit_reached", "Limite de passos.");
+    const reopened = await reopenRun(user, run.id, { ...DEFAULT_BUDGET, steps: 50 });
+    expect(reopened).toMatchObject({ status: "running", error: null, finished_at: null, budget: { steps: 50 } });
+    await closeRun(machine(), run.id, "failed", "x");
+    await newRun();
+    await expect(reopenRun(user, run.id)).rejects.toThrow("A sessão já seguiu com outra execução");
+  });
+
+  it("stay as they ended", async () => {
+    const run = await newRun();
+    await cancelRun(user, run.id);
+    await closeRun(machine(), run.id, "completed");
+    expect(await statusOf(run.id)).toBe("cancelled");
+    await expect(reopenRun(user, run.id)).rejects.toThrow(ConflictError);
+  });
+
+  it("stay cancelled when somebody was reopening them", async () => {
+    const run = await newRun();
+    await closeRun(machine(), run.id, "waiting_approval");
+    const batch = db.batch.bind(db);
+    vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+      await cancelRun(user, run.id);
+      return batch(statements);
+    });
+    await expect(reopenRun(user, run.id)).rejects.toThrow(ConflictError);
+    expect(await statusOf(run.id)).toBe("cancelled");
+  });
+
+  it("start one at a time, even when two are asked for together", async () => {
+    const started = await Promise.allSettled([newRun(), newRun()]);
+    expect(started.map((s) => s.status)).toEqual(["fulfilled", "rejected"]);
+    expect(await listRuns(db, session.id)).toHaveLength(1);
+  });
+
+  it("inherit the taint of their session", async () => {
+    const run = await newRun();
+    expect(run.tainted).toBe(false);
+    await taintRun(machine(), run.id);
+    await closeRun(machine(), run.id, "completed");
+    expect((await newRun()).tainted).toBe(true);
+  });
+
+  it("left running by a closed app become interrupted, with their open calls", async () => {
+    const run = await newRun();
+    const callId = await newCall(run.id);
+    expect(await failInterruptedRuns(user, [run.id])).toEqual([]);
+    expect(await failInterruptedRuns(user)).toEqual([run.id]);
+    expect(await mustGetRun(db, run.id)).toMatchObject({ status: "failed", error: "interrompido" });
+    expect(await getToolCall(db, callId)).toMatchObject({ status: "error" });
+  });
+
+  it("log an edit of the plan by a person", async () => {
+    const run = await newRun();
+    await setPlan(user, run.id, { steps: [{ text: "Ler", state: "pending" }], edited: true });
+    const audit = await db.select("SELECT actor, action FROM audit_log WHERE tbl = 'agent_run' ORDER BY id", []);
+    expect(audit).toEqual([
+      { actor: "user", action: "create" },
+      { actor: "user", action: "update" },
+    ]);
+  });
+});
+
+describe("tool calls", () => {
+  it("keep what went in and what came out", async () => {
+    const run = await newRun();
+    const id = await newCall(run.id);
+    expect(await getToolCall(db, id)).toMatchObject({ status: "running", permission: "read", input: { query: "a" } });
+    await finishToolCall(machine(), id, {
+      status: "ok",
+      output: { summary: "1 resultado", text: "a" },
+      untrusted: true,
+      resultSha256: "a".repeat(64),
+    });
+    expect(await getToolCall(db, id)).toMatchObject({
+      status: "ok",
+      output: { summary: "1 resultado", text: "a" },
+      tainted: true,
+      result_sha256: "a".repeat(64),
+    });
+  });
+
+  it("are closed when their run is cancelled", async () => {
+    const run = await newRun();
+    const id = await newCall(run.id);
+    await cancelRun(user, run.id);
+    expect(await getToolCall(db, id)).toMatchObject({ status: "denied" });
+  });
+});
+
+describe("what left the machine", () => {
+  it("is listed by run, in the order it was sent", async () => {
+    const sent = (id: string, run_id: string, sent_at: string) =>
+      insertStmt("agent_egress", {
+        id,
+        run_id,
+        kind: "llm",
+        host: "api.anthropic.com",
+        method: "POST",
+        path: "/v1/messages",
+        body_sha256: "a".repeat(64),
+        bytes_out: 10,
+        sent_at,
+      });
+    const rows = [
+      sent("b", "r1", "2026-12-02T10:00:02.000Z"),
+      sent("a", "r1", "2026-12-02T10:00:01.000Z"),
+      sent("c", "r2", "2026-12-02T10:00:00.000Z"),
+    ];
+    await commit(user, rows, ["agent_egress"]);
+    expect((await listEgress(db, "r1")).map((e) => e.id)).toEqual(["a", "b"]);
+  });
+});

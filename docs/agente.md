@@ -1,8 +1,13 @@
 # Agente de IA
 
-Especificação do M7. Estado em 2026-12-02: nada do agente roda ainda. As
-tabelas existem, o painel é um placeholder, o SDK não está instalado e não há
-comando de rede no Rust.
+Especificação do M7. Estado em 2026-12-02: existem a parte do Rust (proxy do
+modelo, busca web, leitura de URL, registro de saída, orçamento de rede e
+taint), o runtime em TypeScript (loop, provedores, ferramentas, política e fila
+de aprovação, em `src/agent/`) e as telas em `src/features/agent/` (painel,
+cartão de aprovação, registro e padrões em Configurações). O Rust e o runtime
+foram testados com provedor falso e servidores locais; das telas, só a lógica tem
+teste. Nenhuma chamada a um provedor real foi feita e as telas ainda não foram
+vistas no navegador nem no WebView2. A aba Aprovações da Revisão não existe.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -29,8 +34,8 @@ nem foi testado.
   aprovação.
 - O provedor de LLM é um terceiro: contexto mínimo e sob demanda, prévia e
   registro de tudo o que sai, provedor local opcional por investigação.
-- Hoje a regra vive nos repositórios e nos triggers. No M7 o Rust passa a
-  controlar rede, chaves, orçamentos de rede e o registro do que sai.
+- A regra de escrita vive nos repositórios e nos triggers. O Rust controla
+  rede, chaves, orçamentos de rede e o registro do que sai.
 
 Regras do spec que este documento atende:
 
@@ -57,18 +62,23 @@ Regras do spec que este documento atende:
 | Máquina não registra nem promove `fact` | `assertStatusAllowed()` em `src/repo/statements.ts`; triggers `attribute_machine_no_fact_ins/upd` e `relation_machine_no_fact_ins/upd` | implementado |
 | Máquina não exclui, revisa, retrata, restaura nem desvincula | `assertHuman` nos repositórios | implementado |
 | Máquina só edita linha da própria execução e `pending` | `assertEditable` em `src/repo/core.ts` | implementado |
-| Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql` | parcial: tabelas e travas, sem repositório |
+| Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql`; `src/repo/agent.ts` e `src/repo/approvals.ts` | implementado |
 | Chaves no keychain (`anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
 | Diálogo nativo de confirmação | `native_confirm` em `src-tauri/src/commands.rs`; `ipc.confirm()` em `src/lib/ipc.ts` | implementado |
 | CSP com `connect-src ipc: http://ipc.localhost` | `src-tauri/tauri.conf.json` | implementado: o webview não alcança a internet |
-| `reqwest` 0.13.5 (rustls, stream) | `src-tauri/Cargo.toml` | dependência presente, sem uso |
-| Comando de rede (`llm_request` e ferramentas) | nenhum | planejado (M7) |
-| `@anthropic-ai/sdk` | não instalado | planejado (M7) |
-| Painel do agente | `src/features/agent/AgentPanel.tsx` (só texto fixo) | planejado (M7) |
+| Proxy do modelo: `llm_request`, `llm_cancel` | `src-tauri/src/llm/mod.rs`; `ipc.llmRequest`, `ipc.llmCancel` | implementado |
+| Ferramentas de rede: `web_search`, `fetch_url` | `search.rs`, `fetch.rs`, `net.rs` e `html.rs` em `src-tauri/src/tools/`; `ipc.webSearch`, `ipc.fetchUrl` | implementado |
+| Saída para a rede: run em andamento, política, orçamento, registro, cancelamento e limite por host | `src-tauri/src/egress.rs` | implementado |
+| `@anthropic-ai/sdk` 1.16.0 | `src/agent/providers/anthropic.ts`, sobre `src/agent/transport.ts` | implementado, sem chamada real |
+| Loop, controle do run e fila de aprovação | `drive.ts`, `runner.ts` e `decide.ts` em `src/agent/` | implementado |
+| Ferramentas e tarefas | `src/agent/tools/`, `registry.ts` e `tasks.ts` em `src/agent/` | implementado, menos canvas e relatório |
+| Painel: sessões, conversa, plano, orçamento, registro | `AgentPanel.tsx`, `Workspace.tsx`, `NewSession.tsx`, `SessionView.tsx` e `RunLog.tsx` em `src/features/agent/` | implementado |
+| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx`, usado no painel | implementado; a aba da Revisão ainda não o usa |
+| Padrões do agente | `src/features/agent/AgentSettings.tsx`, em Configurações | implementado |
 
 ## 2. Objetivos e limites
 
-Status: planejado (M7).
+Status: parcial. O runtime e o painel existem, menos o canvas e o relatório.
 
 O agente ajuda o analista dentro de uma investigação:
 
@@ -89,7 +99,8 @@ Fora do MVP:
 
 ## 3. Modelo de confiança
 
-Status: parcial. Banco e repositórios existem; a parte do Rust é planejada (M7).
+Status: parcial. Banco, repositórios, Rust, loop, ferramentas, fila de aprovação e
+painel existem; falta a aba Aprovações da Revisão.
 
 **Decisão: o webview é código confiável.** A pesquisa
 ([pesquisa/agent-layer.md](pesquisa/agent-layer.md)) recomenda o oposto: Rust
@@ -111,17 +122,17 @@ Consequências:
 - Rede só pelo Rust. Se o SDK tentar um `fetch` direto, a CSP bloqueia.
 - SQLCipher fica para o M9.
 
-| Regra | Hoje | No M7 |
+| Regra | Hoje | Falta no M7 |
 |---|---|---|
-| Ator correto | TS monta `Ctx`; `userCtx()` em `src/lib/db/index.ts` | ferramentas montam `Ctx` de agente; ação aprovada roda com `userCtx` |
-| Nunca `fact` vindo de máquina | repositório e trigger | igual |
-| Escrita de máquina entra `pending` | `defaultReviewState()` | igual |
-| Excluir, revisar | repositório (`PermissionError`) | igual, mais a fila de aprovação |
-| Rede | não existe | só por comandos Rust com allow-list |
-| Chaves | keychain; o webview só sabe se existe | o Rust põe o header; a chave nunca volta ao webview |
-| Orçamentos | não existem | passos e tokens no TS; chamadas de rede e domínios no Rust |
-| Registro do que sai | não existe | o Rust grava o corpo exato antes de enviar |
-| Aprovação | tabela `approval` sem uso | fila no painel do agente e na aba Aprovações da Revisão; `native_confirm` nas críticas |
+| Ator correto | TS monta `Ctx`; `userCtx()` em `src/lib/db/index.ts`; as ferramentas rodam com `agent:<run>` e a ação aprovada com `userCtx` | nada |
+| Nunca `fact` vindo de máquina | zod, repositório e trigger | nada |
+| Escrita de máquina entra `pending` | `defaultReviewState()` | nada |
+| Excluir, revisar | repositório (`PermissionError`), mais a fila de aprovação | nada |
+| Rede | só por comandos Rust, com allow-list de provedor e regra de endereço público | nada |
+| Chaves | keychain; o webview só sabe se existe; o Rust põe o header e a chave nunca volta ao webview | nada |
+| Orçamentos | pedidos ao modelo, chamadas de rede e domínios no Rust; passos, tempo, tokens e custo no TS; escolha em Configurações, extensão no painel | nada |
+| Registro do que sai | o Rust grava o corpo exato antes de enviar; o registro da sessão mostra | nada |
+| Aprovação | fila em `src/repo/approvals.ts`; `native_confirm` nas críticas; cartão no painel | aba Aprovações da Revisão |
 
 Limite honesto: `native_confirm` é chamado pelo webview e devolve um booleano
 ao webview. Ele protege contra o modelo (o texto do diálogo é nosso e a decisão
@@ -137,18 +148,19 @@ Status: fechadas nos repositórios, na migração `0002` e na `0003`, que exige
 
 ## 4. Arquitetura
 
-Status: planejado (M7). Decisões registradas em
-[decisoes.md](decisoes.md) (ADR-009 para o loop e o SDK, ADR-014 para a rede
-só pelo Rust). Pastas previstas em [arquitetura.md](arquitetura.md):
+Status: implementado no Rust e em TypeScript, com o painel. O painel carrega o
+runtime sob demanda (`src/features/agent/runtime.ts`), porque ele traz o SDK.
+Decisões registradas em [decisoes.md](decisoes.md) (ADR-009 para o loop e o SDK, ADR-014 para a rede
+só pelo Rust). Pastas descritas em [arquitetura.md](arquitetura.md):
 `src/agent/` (loop, provedores, ferramentas, política) e `src-tauri/src/llm/`
 (proxy).
 
 ```
 AgentPanel (React)
-  └─ AgentRunner (loop TS) ─ grava agent_* e approval por um repositório novo
+  └─ AgentRunner (loop TS) ─ grava agent_* e approval por src/repo/agent.ts e approvals.ts
        ├─ Provider.stream()
-       │    ├─ AnthropicProvider    (@anthropic-ai/sdk com fetch próprio)
-       │    └─ OpenAICompatProvider (OpenAI, OpenRouter, Ollama)
+       │    ├─ AnthropicProvider        (@anthropic-ai/sdk com fetch próprio)
+       │    └─ OpenAiCompatibleProvider (OpenAI, OpenRouter, Ollama)
        │          └─ invoke("llm_request", ..., Channel)
        │                └─ Rust: allow-list, orçamento, registro, keychain, reqwest
        └─ ToolRegistry
@@ -172,13 +184,20 @@ AgentPanel (React)
    `is_error: true`.
 7. Repetir até `end_turn`, orçamento esgotado, recusa ou cancelamento.
 
+Como está no código: `Drive` (`drive.ts`) leva um run de onde o histórico parou
+até terminar, esperar uma pessoa ou ser cancelado; tudo o que ele precisa está no
+banco. Os pedidos de um turno são julgados juntos, antes de qualquer um rodar,
+para que nenhum seja julgado pelo que outro leu. Leituras rodam em paralelo (até
+4); escritas, uma por vez. Um turno com pedido pendente só volta ao modelo quando
+todos forem decididos.
+
 | Motivo de parada (Anthropic) | Ação |
 |---|---|
 | `end_turn` | encerrar o run como `completed` |
 | `tool_use` | executar as ferramentas (passo 4) |
 | `max_tokens` com `tool_use` no turno | não executar; a entrada pode estar truncada |
 | `refusal` | encerrar; mostrar `stop_details`; não executar as ferramentas do turno |
-| `pause_turn` | só ocorre com ferramentas de servidor, que não usamos; registrar como erro |
+| `pause_turn` | só ocorre com ferramentas de servidor, que não usamos; o run termina como `failed` |
 | `stop_sequence` | encerrar o turno |
 
 **Por que loop próprio.**
@@ -193,23 +212,26 @@ AgentPanel (React)
 
 ### 4.2 Adaptador Anthropic
 
-Status: planejado (M7). Os parâmetros abaixo vêm da documentação do SDK
-consultada (skill `claude-api`, arquivos de TypeScript). O resto está marcado.
+Status: implementado em `src/agent/providers/anthropic.ts` (SDK 1.16.0), testado
+com um fluxo SSE falso e sem chamada real. Os parâmetros vêm da documentação do
+SDK (skill `claude-api`) e do código instalado.
 
 - `model: "claude-opus-5-5"`.
 - Neste modelo o thinking está sempre ligado: `thinking: { type: "adaptive" }`
   ou omitir. `type: "disabled"` e `budget_tokens` retornam 400.
 - `output_config: { effort }` explícito. O padrão do modelo é `medium`;
-  começamos com `high` e medimos custo no spike.
+  começamos com `high`; o custo ainda não foi medido.
 - `thinking.display: "summarized"` para o painel mostrar o resumo do
   raciocínio. Sem isso o texto de thinking chega vazio.
 - Streaming com `client.messages.stream({...})` e `stream.finalMessage()` para
   obter a mensagem completa e o `stop_reason`.
-- Ferramentas com `strict: true` (schemas com `additionalProperties: false`) e
+- Ferramentas com `strict: true` (schemas com `additionalProperties: false`; a API
+  aceita até 20 por pedido, daí `MAX_TASK_TOOLS`) e
   `eager_input_streaming: true`. Com eager input o servidor não valida a
-  entrada, então o cliente valida com zod antes de executar. Só o erro de JSON
-  do SDK conta como entrada inválida; erros de API (`Anthropic.APIError` e
-  subclasses) sobem.
+  entrada, então o cliente valida com zod antes de executar. O SDK completa um
+  JSON cortado sem avisar, por isso o adaptador relê o texto recebido: se não é
+  JSON inteiro, a entrada fica como texto e o zod recusa. Erros de API
+  (`Anthropic.APIError` e subclasses) sobem como `ProviderError`.
 - `tool_choice` forçado (`any` ou `tool`) retorna 400 no Opus 5.5. Fica `auto`,
   e o prompt orienta.
 - Sem prefill de assistente.
@@ -220,14 +242,16 @@ consultada (skill `claude-api`, arquivos de TypeScript). O resto está marcado.
 - Avisos do app no meio do run (taint, orçamento restante, plano editado) vão
   como mensagem `{ role: "system" }` dentro de `messages`. Pela documentação,
   ela carrega autoridade de operador e preserva o cache. Precisa vir depois de
-  uma mensagem de usuário e não pode ser a primeira.
+  uma mensagem de usuário e não pode ser a primeira. Onde a API não aceita, e nos
+  modelos que a recusam, o aviso vai como mensagem de usuário marcada.
 - O histórico só cresce. Com thinking preservado, reenviar mensagens antigas
   editadas que contêm blocos de thinking retorna 400. Por isso
   `agent_message.content` guarda o bloco original do provedor, além da forma
-  neutra.
+  neutra. Se mesmo assim a API recusar o raciocínio antigo, o pedido é refeito uma
+  vez sem ele.
 - Erros tipados: `Anthropic.RateLimitError`, `AuthenticationError`,
   `BadRequestError`, `APIError`. O cliente tem `maxRetries` (padrão 2) e
-  `timeout` em milissegundos (padrão 10 min), a ajustar ao orçamento de tempo.
+  `timeout` em milissegundos, igual ao do Rust (120 s).
 
 Não usamos:
 
@@ -243,40 +267,34 @@ Avaliar no spike:
 - `output_config.task_budget` (beta `task-budgets-2026-03-13`, mínimo de 20.000
   tokens). É só indicativo; o orçamento que vale é o nosso (seção 10).
 
-**Transporte.** A ideia é passar ao cliente um `fetch` próprio que chama
-`llm_request`, uma `apiKey` fictícia (o Rust põe a verdadeira) e o endereço
-base da API. A documentação consultada não descreve estes pontos, então todos
-ficam **a verificar no spike do M7**:
-
-- o nome e o contrato da opção de `fetch` próprio em `new Anthropic({...})`;
-- o nome da opção de URL base no TypeScript;
-- se o SDK recusa rodar em ambiente de navegador sem `dangerouslyAllowBrowser`,
-  e o que essa opção desliga;
-- montar um `Response` com `ReadableStream` alimentado pelo `Channel` sem
-  quebrar o parser de SSE do SDK;
-- o peso do SDK no bundle do Vite.
-
-Plano B, se o SDK não rodar no webview: o adaptador lê direto do `Channel` os
-eventos SSE documentados (`message_start`, `content_block_start`,
-`content_block_delta` com `text_delta`, `thinking_delta` ou
-`input_json_delta`, `content_block_stop`, `message_delta`, `message_stop`),
-pelo mesmo `llm_request`, sem o SDK.
+**Transporte.** O cliente recebe um `fetch` próprio (`llmFetch` em
+`src/agent/transport.ts`) que chama `llm_request`, uma `apiKey` fictícia (o Rust
+põe a verdadeira) e o endereço base da API. Conferido no código do SDK e nos
+testes: as opções se chamam `fetch` e `baseURL`; em navegador ele exige
+`dangerouslyAllowBrowser`, que libera o uso e põe um cabeçalho que o nosso `fetch`
+descarta; um `Response` com `ReadableStream`
+alimentado pelo `Channel` funciona com o parser de SSE dele. O
+`fetch` deixa passar só `accept`, `anthropic-version` e `anthropic-beta`, e uma
+recusa do Rust não é retentada. Peso, num build à parte: 568 kB o SDK
+(113 kB em gzip) e 845 kB o runtime inteiro (184 kB em gzip); convém carregar o
+painel sob demanda. No WebView2 real ainda não rodou.
 
 ### 4.3 Comando `llm_request`
 
-Status: planejado (M7).
+Status: implementado em `src-tauri/src/llm/mod.rs` e `src-tauri/src/egress.rs`.
+No TypeScript, `ipc.llmRequest(request, onChunk)` em `src/lib/ipc.ts`.
 
 ```rust
 #[tauri::command]
 async fn llm_request(
-    // estado do app omitido
+    window: WebviewWindow,         // só a janela principal
     run_id: String,
     provider: String,              // "anthropic" | "openai" | "openrouter" | "ollama"
     path: String,                  // por exemplo "/v1/messages"
     headers: Vec<(String, String)>,
     body: String,                  // o JSON exato que vai sair
-    on_chunk: tauri::ipc::Channel<Vec<u8>>,
-) -> AppResult<LlmResponseMeta>    // status HTTP, Retry-After, bytes
+    on_chunk: Channel<InvokeResponseBody>, // bytes crus; chegam como ArrayBuffer
+) -> AppResult<LlmResponseMeta>    // egressId, status, retryAfter, bytes, errorBody
 ```
 
 O que o Rust faz, em ordem:
@@ -284,194 +302,135 @@ O que o Rust faz, em ordem:
 1. Resolve o host a partir de `provider` numa tabela fixa: o host oficial de
    cada provedor e `localhost:11434` para o Ollama. O webview não manda URL
    livre. `path` também passa por allow-list, e só `POST` é aceito.
-2. Confere a política da investigação (provedor local obrigatório) e o
-   orçamento do run.
+2. Confere se o run existe e está `running`, a política da investigação
+   (provedor local obrigatório, seção 9) e o orçamento do run (seção 10).
 3. Grava o corpo no registro de saída (seção 11) antes de enviar.
 4. Lê a chave do keychain (`SERVICE = "com.pontes.osint"`) e põe o header do
    provedor: `x-api-key` para a Anthropic, `Authorization: Bearer` para os
-   compatíveis com OpenAI. Descarta qualquer header de autenticação vindo do
-   webview e repassa os outros por allow-list. O Ollama não tem chave, e
+   compatíveis com OpenAI. Do webview só passam `accept`, `anthropic-version`
+   e `anthropic-beta`; o resto, inclusive todo header de autenticação, é
+   descartado. O `content-type` é sempre JSON. O Ollama não tem chave, e
    `secrets.rs` não tem entrada para ele.
-5. Envia com `reqwest` em streaming e repassa os bytes pelo `Channel`.
-6. Cancela a requisição quando o run é cancelado (`llm_cancel(run_id)`,
-   planejado).
+5. Envia com `reqwest` em streaming e repassa os bytes pelo `Channel`. Não
+   segue redirect e não usa o proxy do sistema.
+6. Cancela a requisição quando o run é cancelado (`llm_cancel(run_id)`). O
+   cancelamento vale para o run inteiro, inclusive as ferramentas de rede: nada
+   mais sai por ele até o app fechar.
 
-O comando fica liberado só para a janela principal, pelas capabilities do
-Tauri 2.
+| Limite | Valor |
+|---|---|
+| Tempo total | 120 s |
+| Silêncio entre bytes | 30 s |
+| Corpo do pedido | 10 MB |
+| Resposta | 20 MB |
+| Corpo de erro | 64 KB |
+
+Detalhes que o adaptador precisa saber:
+
+- Só uma resposta 2xx passa pelo `Channel`. Nas outras o corpo vem em
+  `errorBody`, com a chave trocada por `[chave]` se o provedor a repetir.
+  Redirect chega como status 3xx.
+- Blocos grandes do `Channel` podem chegar depois da resposta do comando.
+  `ipc.llmRequest` espera todos antes de resolver.
+- Cada pedido conta como um passo no orçamento, inclusive as retentativas do
+  SDK (`maxRetries`).
+- Mensagens de erro são nossas e não trazem chave, corpo nem endereço.
+
+Só a janela principal pode chamar os comandos do agente. A checagem é em tempo
+de execução (`window.label()`), não pelas capabilities: no Tauri 2, declarar
+comandos do app no manifesto passa a exigir permissão para todos eles.
 
 ### 4.4 Adaptador compatível com OpenAI
 
-Status: planejado (M7).
+Status: implementado em `src/agent/providers/openai.ts`, testado com um fluxo SSE
+falso e sem chamada real.
 
 Um adaptador para o formato de chat com ferramentas que OpenAI, OpenRouter e
 Ollama aceitam. Mesmo transporte (`llm_request`) e mesma interface `Provider`.
-As diferenças entram em `Provider.capabilities`: sem controle de cache, sem
-mensagem `system` no meio da conversa (vira uma mensagem de usuário marcada
-como aviso do app), raciocínio e modo estrito variam por modelo. Entrada
-inválida é recusada pelo zod do mesmo jeito. O formato exato do streaming de
-chamadas de ferramenta em cada provedor e a qualidade das chamadas em modelos
-locais ficam a verificar no spike do M7.
+Diferenças: sem controle de cache, sem modo estrito, sem `effort` e sem mensagem
+`system` no meio da conversa (vira uma mensagem de usuário marcada como aviso do
+app). Entrada inválida é recusada pelo zod do mesmo jeito. Não há retentativa: uma
+falha encerra o run, que pode ser retomado. O comportamento de cada provedor real
+e a qualidade das chamadas em modelos locais não foram verificados.
 
 ## 5. Interfaces TypeScript
 
-Status: planejado (M7). Esboço; os nomes finais saem da implementação.
+Status: implementado em `src/agent/types.ts`, que é a referência. O essencial:
 
 ```ts
-import { z } from "zod";
-import type { Ctx } from "@/repo/core";
-
-// ---------- provedor
-
-export type ProviderId = "anthropic" | "openai" | "openrouter" | "ollama";
-
 /** Bloco neutro. `raw` guarda o bloco original do provedor para reenvio sem edição. */
-export type Block =
-  | { type: "text"; text: string }
+type Block =
+  | { type: "text"; text: string; raw?: unknown }
   | { type: "reasoning"; summary: string; raw?: unknown }
   | { type: "tool_call"; id: string; name: string; input: unknown; raw?: unknown }
   | { type: "tool_result"; callId: string; content: string; isError: boolean; untrusted: boolean };
 
-export interface Message {
+interface Message {
   role: "user" | "assistant" | "tool" | "system"; // "system": aviso do app no meio do run
   content: Block[];
 }
 
-export interface ToolSpec {
+interface Provider {
+  id: ProviderId; // "anthropic" | "openai" | "openrouter" | "ollama"
+  stream(req: ChatRequest, onEvent: (event: StreamEvent) => void): Promise<ChatResult>;
+}
+
+/** Lançado pelo provedor. */
+type ProviderErrorKind = "cancelled" | "limit" | "unreadable" | "failed";
+
+interface ToolBase<S extends z.ZodType> {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>; // JSON Schema gerado do zod, additionalProperties: false
-}
-
-export interface ChatRequest {
-  runId: string;
-  model: string;
-  system: string;
-  messages: Message[];
-  tools: ToolSpec[];
-  maxOutputTokens: number;
-  effort?: "low" | "medium" | "high" | "xhigh" | "max"; // só Anthropic
-  signal: AbortSignal;
-}
-
-export type StreamEvent =
-  | { type: "text"; delta: string }
-  | { type: "reasoning"; delta: string }
-  | { type: "tool_input"; callId: string; name: string; partialJson: string };
-
-export interface Usage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-}
-
-export type StopReason =
-  | "end_turn" | "tool_use" | "max_tokens" | "refusal" | "pause_turn" | "stop_sequence" | "other";
-
-export interface ChatResult {
-  message: Message;
-  stopReason: StopReason;
-  usage: Usage;
-  refusalDetails?: unknown;
-}
-
-export interface Provider {
-  id: ProviderId;
-  capabilities: {
-    promptCache: boolean;
-    midRunSystem: boolean; // aceita mensagem system no meio do histórico
-    strictTools: boolean;
-    reasoningSummary: boolean;
-  };
-  stream(req: ChatRequest, onEvent: (e: StreamEvent) => void): Promise<ChatResult>;
-}
-
-// ---------- ferramentas
-
-export type PermissionClass = "R0" | "R1" | "W1" | "W2";
-/** Valores do CHECK de agent_tool_call.permission. */
-export type DbPermission = "read" | "write" | "destructive" | "network" | "sensitive";
-
-export interface TaintEffect {
-  /** O resultado traz conteúdo não confiável e contamina o run. */
-  taints: boolean | ((output: ToolOutput) => boolean);
-  /** O que fazer se o run já estiver contaminado. */
-  whenTainted: "allow" | "check_exfiltration" | "approval" | "deny";
-}
-
-export interface EgressPreview {
-  recipient: string; // fornecedor ou host que recebe
-  payload: string;   // exatamente o que sai
-}
-
-export interface RunState {
-  runId: string;
-  investigationId: string | null;
-  tainted: boolean;
-  seenUrls: Set<string>; // URLs que apareceram literalmente no prompt ou em saídas anteriores
-  used: { steps: number; networkCalls: number; inputTokens: number; outputTokens: number };
-}
-
-export interface ToolCtx extends Ctx {
-  actor: `agent:${string}`;
-  runId: string;
-  investigationId: string | null;
-  signal: AbortSignal;
-}
-
-export interface ToolOutput {
-  summary: string;  // vai para agent_tool_call.output
-  forModel: string; // devolvido ao modelo, já com spotlighting se não for confiável
-  untrusted: boolean;
-  created?: { table: string; id: string }[];
-}
-
-export interface ToolDef<S extends z.ZodType = z.ZodType> {
-  name: string;
-  description: string;
-  permission: PermissionClass;
-  dbPermission: DbPermission;
+  dbPermission: DbPermission; // CHECK de agent_tool_call.permission
   input: S;
-  taint: TaintEffect;
-  egress?: (input: z.infer<S>) => EgressPreview | null;
-  needsApproval?: (input: z.infer<S>, run: RunState) => ApprovalSpec | null;
-  run(input: z.infer<S>, ctx: ToolCtx): Promise<ToolOutput>;
+  editable?: string[]; // campos que a pessoa pode mudar ao aprovar
 }
 
-// ---------- aprovação
+/** R0, R1 e W1. `approval` diz se uma pessoa precisa olhar antes. */
+interface AgentTool<S extends z.ZodType> extends ToolBase<S> {
+  permission: "R0" | "R1" | "W1";
+  approval?(input: z.output<S>, run: RunState, db: SqlDriver): Promise<ApprovalSpec | null>;
+  run(input: z.output<S>, ctx: ToolCtx): Promise<ToolOutput>;
+}
 
-export type ApprovalKind =
-  | "promote_fact" | "promote_status" | "merge" | "delete"
-  | "retract" | "restore" | "unlink"
-  | "external_send" | "external_scan" | "tainted_network"
-  | "canvas_ops"; // reservado em canvas.md
+/** W2. `request` descreve a ação; `execute` roda como quem aprovou. */
+interface RequestTool<S extends z.ZodType> extends ToolBase<S> {
+  permission: "W2";
+  request(input: z.output<S>, db: SqlDriver): Promise<ApprovalSpec>;
+  execute(input: z.output<S>, ctx: Ctx): Promise<ToolOutput>;
+}
 
-export interface ApprovalSpec {
+interface ToolOutput {
+  summary: string;    // vai para agent_tool_call.output
+  forModel: string;   // devolvido ao modelo; o loop aplica o spotlighting
+  untrusted: boolean; // contamina o run
+  resultSha256?: string | null;
+}
+
+interface ApprovalSpec {
   kind: ApprovalKind;
   title: string; // montado pelo nosso código, nunca pelo modelo
   why: "class" | "taint" | "budget" | "policy";
   critical: boolean; // true: também pede native_confirm
   diff?: { before: unknown; after: unknown };
-  egress?: EgressPreview;
+  egress?: { recipient: string; payload: string }; // exatamente o que sai, e para quem
+  checks?: { label: string; ok: boolean }[];       // checagens da seção 8
 }
 
-export interface ApprovalRequest extends ApprovalSpec {
-  id: string;         // approval.id
-  runId: string;
-  toolCallId: string; // agent_tool_call.id
-  tool: string;
-  input: unknown;     // entrada já validada pelo zod
-  modelRationale?: string; // texto do modelo, exibido como citação não confiável
-  createdAt: string;
-}
-
-export type ApprovalDecision =
+type ApprovalDecision =
   | { status: "approved"; editedInput?: unknown; note?: string }
   | { status: "rejected"; note?: string };
 ```
 
-`agent_message.role` hoje aceita só `user`, `assistant` e `tool`. Guardar a
-mensagem `system` exige mudar o `CHECK` (seção 11).
+Para a tela, o ponto de entrada é `agentRunner` (`src/agent/index.ts`): `start`,
+`continueSession`, `resume`, `cancel`, `decide`, `editPlan`, `recover`,
+`subscribe`, `isActive` e `wait`. O resto vem do banco, por `src/repo/agent.ts` e
+`src/repo/approvals.ts`.
+
+`agent_message.role` aceita só `user`, `assistant` e `tool`. Um aviso do app é
+gravado como `user` na coluna e guarda o papel `system` no JSON da mensagem. O id
+que o provedor deu a cada chamada também fica ali, ligado à linha de
+`agent_tool_call`.
 
 ### Classes de permissão
 
@@ -487,8 +446,9 @@ Adaptadas de R0/R1/W1/W2/X da pesquisa.
 
 ## 6. Ferramentas
 
-Status: planejado (M7), salvo indicação. Nomes provisórios. A coluna "Base"
-aponta a função que já existe.
+Status: implementado em `src/agent/tools/`, salvo indicação. A coluna "Base"
+aponta a função usada. Cada tarefa (`src/agent/tasks.ts`) dá ao modelo só as
+ferramentas dela: `username_search`, `summarize_evidence` e `draft_section`.
 
 ### Leitura local (R0)
 
@@ -503,33 +463,59 @@ aponta a função que já existe.
 | `list_notes` | `listNotes(db, f)` | |
 | `pending_review` | `pendingReview`, `pendingCounts` | |
 | `entity_history` | `entityHistory` | |
-| `sql_select` | `db.select`: ponte só leitura (`prepared.readonly()`), teto `MAX_ROWS = 50_000` | desligada por padrão; contamina o run |
+| `sql_select` | nenhuma | não feita: falta o authorizer próprio do agente |
 
-`sql_select` é a mais perigosa das leituras. O `authorize_bridge` libera
-leitura de todas as tabelas, então ela veria `setting`, `audit_log`, `agent_*`
-e `approval`. Proposta: desligada por padrão, ligada só por tarefa, com teto de
-linhas próprio bem abaixo de 50.000 e, se continuar existindo, um authorizer
-dedicado do agente que nega essas tabelas (planejado).
+Uma consulta SQL livre seria a mais perigosa das leituras: o `authorize_bridge`
+libera leitura de todas as tabelas, então ela veria `setting`, `audit_log`,
+`agent_*` e `approval`. Só entra com um authorizer dedicado do agente, que negue
+essas tabelas, e um teto próprio de linhas (planejado).
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
-`citation.quote`, a saída de `sql_select` e qualquer linha com `origin` igual a
+`citation.quote` (também no histórico) e qualquer linha com `origin` igual a
 `tool`, `agent` ou `import` (um rótulo vindo de um perfil coletado pode trazer
-uma instrução). Linhas com `origin = 'user'` não contam. Na prática, quase todo
-run que lê resultados de ferramenta fica contaminado; isso só limita a rede
-automática.
+uma instrução), inclusive a que só vem junto: a entidade de um atributo achado na
+busca, as entidades ligadas a uma evidência. Linhas com `origin = 'user'` não
+contam. Na prática, quase todo run que lê resultados de ferramenta fica contaminado;
+isso só limita a rede automática.
 
 ### Leitura de rede (R1)
 
 | Ferramenta | Base | Observação |
 |---|---|---|
-| `web_search` | comando Rust (planejado) para o fornecedor configurado | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
-| `fetch_url` | comando Rust (planejado): baixa, extrai texto, guarda o bruto no cofre e cria `evidence` com `sha256` | contamina o run; HTML nunca vai ao modelo nem à tela |
-| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos; cada "found" vira conta e `claim` pendentes, nunca identidade |
+| `web_search` | comando Rust `web_search` (implementado) para Brave, Tavily ou Exa | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
+| `fetch_url` | comando Rust `fetch_url` (implementado): baixa, extrai texto e guarda o bruto no cofre. A ferramenta cria a `evidence` pendente com o `sha256` devolvido | contamina o run; HTML nunca vai ao modelo nem à tela |
+| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` (`startWmnRun` e `recordWmnRun` em `src/repo/tools.ts`) | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos. Transformar um "found" em conta e `claim` fica com a pessoa, na tela da busca, ou com as ferramentas de proposta, sempre pendente; nunca identidade. Cancelado o run, a varredura não começa, e a que começou recebe o aviso de novo até ouvir |
 
 `username_scan` espalha o handle por cerca de 690 sites, e cada requisição
 revela o nome investigado a um terceiro. Por isso pede aprovação sempre, mesmo
 antes do taint, como define [ferramentas-osint.md](ferramentas-osint.md)
 (seções 3.10 e 4.6). O mesmo vale para os próximos adaptadores de rede.
+
+Como os comandos funcionam (`ipc.webSearch` e `ipc.fetchUrl`):
+
+- Recebem o run e a linha de `agent_tool_call`, que precisa existir com
+  `status = 'running'` e ser daquele run. Chamada negada ou à espera de
+  aprovação não sai. A aprovação em si (taint, `tainted_network`) é conferida
+  pelo loop, não pelo Rust.
+- `outcome` é `ok`, `blocked`, `rate_limited`, `refused` (nossas regras
+  barraram) ou `error`, com um código curto em `detail`. Bloqueio é resultado,
+  nunca algo a contornar.
+- `web_search`: consulta de 1 a 400 caracteres, numa linha; até 10 resultados
+  com título, endereço e trecho, sem marcação. A resposta do fornecedor não é
+  guardada, só o pedido (no registro). SearXNG não existe: falta decidir onde
+  guardar o endereço da instância.
+- `fetch_url`: só http e https, sem usuário e senha na URL. O endereço é
+  conferido depois da resolução de nome e em cada redirect (até 5), e a conexão
+  fica presa aos endereços conferidos. Barrados: loopback, privados, link-local,
+  CGNAT, multicast, documentação, reservados e metadados de nuvem. A linha do
+  registro é gravada antes da resolução de nome, que já revela o host.
+- Página: até 2 MB e 20 s por pedido (acima de 2 MB o corpo é cortado e
+  `truncated` avisa), texto até 200.000 caracteres. O HTML é lido sem executar
+  nada; o que não é texto vai para o cofre com `detail = 'no_text'`. Resposta de
+  erro não é guardada.
+- User agent fixo e honesto, o mesmo do checador; sem cookies e sem `Referer`.
+  Este documento não define regra para `robots.txt`, e os comandos não o
+  consultam.
 
 Fornecedores de busca, segundo a pesquisa (números não conferidos de novo):
 Brave a US$ 5 por mil consultas, com plano específico para guardar resultados;
@@ -547,17 +533,18 @@ recusa `fact` de máquina; `defaultReviewState()` em `src/repo/core.ts` grava
 | Ferramenta | Base | Regra |
 |---|---|---|
 | `propose_entity` | `createEntity` | `pending`; seletores deduplicam por `dedupe_key` |
-| `propose_attribute` | `addAttribute` | `status` em `claim`, `inference` ou `hypothesis`; pelo menos uma evidência existente, conferida antes e citada com `cite` pela mesma ferramenta |
+| `propose_attribute` | `addAttribute` | `status` em `claim`, `inference` ou `hypothesis`; pelo menos uma evidência existente, conferida antes e citada na mesma gravação |
 | `propose_relation` | `addRelation` | igual |
 | `add_note` | `createNote` | `pending`; inclusive `kind = 'conclusion'` |
 | `cite_evidence` | `cite` | só em linhas `pending` criadas pelo agente |
 | `add_to_investigation` | `addToInvestigation` | |
-| `propose_match` | repositório de `match_judgement` (M5, ainda não existe) | `judgement = 'pending'`, `proposed_by = 'agent:<run>'`; a decisão é um pedido `merge` |
-| `update_plan` | grava `agent_run.plan` (coluna proposta) | não toca a base |
+| `propose_match` | repositório de `match_judgement` (M5) | planejado; `judgement = 'pending'`, `proposed_by = 'agent:<run>'`; a decisão é um pedido `merge` |
+| `update_plan` | `setPlan`, que grava `agent_run.plan` | não toca a base |
 
 ### Canvas
 
-Status: planejado (M3 para o barramento, M7 para o agente). A especificação
+Status: planejado (M3 para o barramento, M7 para o agente). As ferramentas entram
+em `TOOLS` (`src/agent/registry.ts`) e numa tarefa. A especificação
 é [canvas.md](canvas.md), seção 11; aqui fica só o encaixe no registro de
 ferramentas.
 
@@ -580,7 +567,8 @@ ferramentas.
 ### Relatório
 
 `report_suggest` (W1) insere uma sugestão no rascunho, nunca edita direto, e só
-cita IDs de evidência que existem. Status: planejado (M8). Detalhes em
+cita IDs de evidência que existem. Status: planejado (M8); entra em `TOOLS`, como
+as do canvas. Detalhes em
 [relatorios.md](relatorios.md).
 
 ### Sempre com aprovação (W2)
@@ -588,6 +576,12 @@ cita IDs de evidência que existem. Status: planejado (M8). Detalhes em
 O agente pede; depois do "sim", a ação roda com `userCtx(reason)` e o motivo
 cita o id da aprovação. O repositório e os triggers continuam valendo: quem
 grava o `fact` é a pessoa, e `audit_log` mostra isso.
+
+As ferramentas de pedido são `request_fact`, `request_status`,
+`request_hypothesis_state`, `request_retract`, `request_delete`,
+`request_restore` e `request_unlink`. Elas guardam o estado atual no pedido; se o
+registro mudar antes da aprovação, nada é feito e o modelo recebe o erro. O pedido
+de merge é planejado (depende do M5). Retratação e exclusão são reversíveis.
 
 | Pedido | `approval.kind` | Executa | `native_confirm` |
 |---|---|---|---|
@@ -612,7 +606,9 @@ MCP com aprovação por padrão; fica para depois do MVP.
 
 ## 7. Fila de aprovação
 
-Status: planejado (M7). A tabela `approval` existe.
+Status: implementado em `src/repo/approvals.ts`, `src/agent/decide.ts`, no loop e no
+cartão do painel (`src/features/agent/ApprovalCard.tsx`). A aba Aprovações da
+Revisão ainda não existe; o cartão está pronto para ela.
 
 1. A ferramenta pede aprovação: grava `approval` (`pending`), põe
    `agent_tool_call.status = 'awaiting_approval'` com `approval_id` e
@@ -630,17 +626,31 @@ Status: planejado (M7). A tabela `approval` existe.
 4. Aprovado: executa com `userCtx` e o motivo `aprovação <id>`. Rejeitado: o
    modelo recebe um `tool_result` com `is_error: true` e o texto "rejeitado pelo
    usuário".
-5. O run segue a partir do histórico salvo. Se o app fechar, a aprovação fica
-   `pending` e o run pode ser retomado.
-6. Run cancelado: aprovações pendentes viram `expired`.
+   Na hora de executar, um envio só sai para o destinatário que o cartão mostrou: se
+   o fornecedor de busca mudou nas Configurações, nada é enviado.
+5. O run segue a partir do histórico salvo assim que o pedido é decidido. Se o app
+   fechar, a aprovação fica `pending` e o run segue quando ela for decidida.
+6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
+   instante continua decidida, mas nada dela é executado.
 
-Um pedido rejeitado não volta no mesmo run (chave: ferramenta mais entrada
-normalizada). Faltam no schema quem decidiu, a nota da decisão e a entrada
-editada (seção 11).
+Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
+normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
+sozinho, mesmo que nessa hora já não precisasse de aprovação.
+
+Só os campos que a ferramenta declara em `editable` podem ser editados: a consulta de
+`web_search` e o motivo de `request_retract`. O endereço de `fetch_url` e o nome de
+`username_scan` não. A entrada editada passa de novo pelo zod, o diálogo
+nativo mostra o que ela envia e o modelo fica sabendo da mudança. O texto do
+diálogo é montado só com rótulos nossos, dados da base e o que sai da máquina; a
+justificativa do modelo não entra. No cartão e no diálogo, caracteres que ninguém vê
+(controles, marcas de direção, largura zero, tags) aparecem como `[U+202E]`
+(`src/agent/visible.ts`), e um valor cortado no diálogo diz que continua no painel.
 
 ## 8. Defesa contra prompt injection
 
-Status: planejado (M7).
+Status: implementado em `src/agent/spotlight.ts`, `network-policy.ts`,
+`run-state.ts` e `drive.ts`, no Rust (extração de texto e taint) e no painel (aviso de
+taint, texto sem HTML, links só por clique e a opção de rede por execução).
 
 Premissa: nenhuma defesa por prompt é completa. Na pesquisa, ataques adaptativos
 passaram por mais de 90% das defesas publicadas que foram testadas (arXiv
@@ -652,17 +662,17 @@ de saída, fica sob controle depois do taint (a "Rule of Two" da Meta).
 |---|---|
 | Spotlighting | conteúdo não confiável entra entre delimitadores com marcador aleatório por run e datamarking; o prompt de sistema diz que aquilo é dado. No artigo (arXiv 2403.14720) o sucesso do ataque caiu de mais de 50% para menos de 2% nos testes deles; não é garantia |
 | Nada de HTML | o Rust extrai o texto; a tela mostra texto escapado pelo React; HTML buscado nunca é renderizado; imagens remotas bloqueadas pela CSP; links aparecem com o domínio completo e só abrem por clique do usuário |
-| Taint | o run fica `tainted` quando entra conteúdo não confiável (seção 6). O Rust marca o run sozinho quando devolve conteúdo de rede para ele |
-| Rede depois do taint | toda R1 vira pedido `tainted_network`, como em [ferramentas-osint.md](ferramentas-osint.md) (seção 4.5). O cartão mostra o resultado das checagens da pesquisa: a URL apareceu literalmente antes, no prompt ou numa saída anterior; o domínio não está na deny-list; a consulta respeita o tamanho máximo; não há base64 nem blob de alta entropia; não há trechos da base privada. Opção por run, desligada por padrão: deixar busca e leitura de URL rodarem sozinhas quando passam em todas (proposta da pesquisa) |
+| Taint | o run fica `tainted` quando entra conteúdo não confiável (seção 6). O Rust marca o run e a chamada (`agent_run.tainted`, `agent_tool_call.tainted`) sozinho, antes de devolver o que um servidor respondeu (implementado) |
+| Rede depois do taint | toda R1 vira pedido `tainted_network`, como em [ferramentas-osint.md](ferramentas-osint.md) (seção 4.5). O cartão mostra o resultado das checagens da pesquisa: a URL apareceu literalmente antes, no prompt ou numa saída anterior (a que o próprio modelo escreveu e leu de volta, num erro ou numa linha que ele gravou nesta sessão, não conta); o domínio não está na deny-list; a consulta respeita o tamanho máximo; não há base64 nem blob de alta entropia; não há trechos da base privada (as duas últimas olham também dentro do percent-encoding). Opção por run, desligada por padrão (`budget.autoNetwork`): deixar busca e leitura de URL rodarem sozinhas quando passam em todas (proposta da pesquisa). Um run herda o taint da sessão, porque o histórico volta ao modelo |
 | Escrita depois do taint | W1 continua, porque já entra pendente; W2 sempre pede aprovação |
 | Lista por tarefa | o usuário escolhe a tarefa ("pesquisar username", "resumir evidências", "rascunhar seção"); só as ferramentas dela vão para o modelo. A lista é fixada no início do run, o que também preserva o cache |
 | Sem execução de código | não existe ferramenta de código, shell ou eval |
 | Texto de aprovação nosso | título e diálogo montados pelo app; texto do modelo só como citação |
-| Aviso de operador | quando o run fica contaminado, o loop acrescenta uma mensagem `system` avisando (Anthropic) |
+| Aviso de operador | quando o run fica contaminado, o loop acrescenta uma mensagem `system` avisando (nos outros provedores, uma mensagem de usuário marcada) |
 
 Leitor sem ferramentas: a pesquisa sugere mandar páginas brutas a um modelo sem
-ferramentas, com saída estruturada (linha do CaMeL, arXiv 2503.18813). Avaliar
-no M7; não é requisito do MVP. Os nomes de padrões citados na pesquisa a partir
+ferramentas, com saída estruturada (linha do CaMeL, arXiv 2503.18813). Não
+foi feito; não é requisito do MVP. Os nomes de padrões citados na pesquisa a partir
 do arXiv 2506.08837 não foram verificados.
 
 Aceite (roadmap): um run que lê uma página com instrução injetada não consegue
@@ -670,24 +680,37 @@ disparar uma ferramenta privilegiada sem aprovação.
 
 ## 9. Minimização de dados
 
-Status: planejado (M7).
+Status: parcial. O contexto mínimo, a prévia, o registro e a exigência de provedor
+local existem. A confirmação de cada envio não existe.
 
 O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 - **Contexto mínimo, sob demanda.** O prompt de sistema leva regras,
   ferramentas e o título e o id da investigação. O resto o agente busca por
   ferramenta, item a item. A investigação nunca é despejada inteira.
-- **Prévia e registro.** O painel mostra, a cada passo, o que entrou no
-  contexto (entidades, atributos, trechos de evidência). O Rust grava o corpo
-  exato de cada requisição antes de enviar (seção 11). Modo opcional por
-  investigação: confirmar cada envio ao provedor.
+- **Prévia e registro.** Antes do primeiro envio, o formulário da sessão mostra o
+  destino (provedor e host), o que vai em cada pedido, as instruções e as
+  ferramentas como o modelo as recebe. Depois, cada chamada mostra a entrada e o
+  resultado que foi ao modelo, e o registro da sessão mostra o corpo exato, gravado
+  pelo Rust antes de enviar (seção 11). O modo opcional por investigação, confirmar
+  cada envio ao provedor, não foi feito.
 - **Provedor local por investigação.** Uma investigação pode exigir Ollama; o
-  `llm_request` recusa hosts de nuvem para os runs dela. Onde guardar essa
-  configuração (chave em `setting` ou coluna nova) fica para a implementação.
+  `llm_request` recusa hosts de nuvem para os runs dela. A configuração é a chave
+  `agent.local_only.<id da investigação>` em `setting` (`localOnlyKey` em
+  `src/lib/ipc.ts`, gravada com `setSetting`); qualquer valor diferente de
+  `false` liga. A pessoa liga no formulário de uma sessão nova. Limite: se o Ollama local repassar um
+  modelo à nuvem dele, o Rust não tem como saber. Outro limite: a regra vale para os
+  runs da investigação. Uma sessão de outra, com provedor de nuvem, ainda lê itens
+  desta com `kb_search` em `all` ou pelo id.
 - **Consultas externas a partir de seletores.** `web_search` e
   `username_scan` recebem um seletor específico (username, domínio, nome),
-  nunca notas ou texto de evidência. Texto livre acima do teto vira pedido
-  `external_send`.
+  nunca notas ou texto de evidência. Texto livre, com mais de 120 caracteres ou
+  com trecho do que foi lido da base vira pedido `external_send`, com ou sem
+  taint. Seletor é uma palavra com os caracteres de um username, e-mail ou domínio,
+  um telefone, um endereço que já apareceu, ou um trecho do prompt como a pessoa o
+  escreveu (só a caixa pode mudar). As checagens são heurísticas: um nome e uma
+  cidade na mesma consulta passam se a pessoa os escreveu, e um dado curto ou
+  reescrito pode passar por seletor.
 - **OPSEC.** Cada chamada a terceiro revela o alvo àquele fornecedor. O cartão
   e o registro mostram qual fornecedor recebeu o quê.
 - **Retenção no provedor.** A política de retenção e de uso para treino de cada
@@ -695,25 +718,41 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 ## 10. Orçamentos
 
-Status: planejado (M7). Valores iniciais da pesquisa, a ajustar no spike.
+Status: implementado no Rust, no loop e no painel, que mostra o uso em texto e
+estende. Os padrões ficam em `setting` (`agent.model`, `agent.budget`,
+`agent.search_provider`), com tela em Configurações. Valores iniciais da pesquisa, a
+ajustar com uso real.
 
 | Limite | Valor inicial | Onde |
 |---|---|---|
-| Passos por run | 25 | loop TS; o Rust conta chamadas a `llm_request` por run como segunda trava |
-| Tempo total do run | 15 min | loop TS |
-| Tempo por passo | 120 s | loop TS e timeout do `reqwest` |
-| Silêncio no stream | 30 s | Rust |
-| Tokens ou custo por run | teto configurável, sem valor definido | loop TS, somando o `usage` de cada passo |
-| Chamadas de rede por run | teto configurável, sem valor definido | Rust |
+| Passos por run | 25 (`steps`) | loop TS; o Rust conta chamadas a `llm_request` por run como segunda trava (implementado) |
+| Tempo total do run | 15 min (`minutes`), sem contar a espera por uma pessoa | loop TS |
+| Tempo por passo | 120 s | timeout do `reqwest`, no Rust (implementado) |
+| Silêncio no stream | 30 s | Rust (implementado) |
+| Tokens ou custo por run | teto configurável (`tokens`, `costMicroUsd`), sem valor definido | loop TS, somando o `usage` de cada passo; o custo só é contado em modelo com preço em `pricing.ts` |
+| Chamadas de rede por run | 40 (`networkCalls`); cada redirect conta | Rust (implementado) |
 | Ferramentas em paralelo | 4 | loop TS |
-| Por domínio | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno | Rust, em memória |
+| Por domínio | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
 
-Estourou um limite: o run termina como `limit_reached`. O usuário pode estender
-e continuar.
+Quando faltam 3 passos, o modelo recebe um aviso do app. Estourou um limite: o run
+termina como `limit_reached`. O usuário pode estender e continuar (`resume` com
+outro orçamento). O Rust só recusa o pedido, com um erro que `isRunLimit` (em
+`src/lib/ipc.ts`) reconhece; quem muda o status do run é o loop.
+
+`agent_run.budget` é um JSON com as chaves `steps`, `networkCalls`, `minutes`,
+`tokens`, `costMicroUsd` e `autoNetwork`; a que falta usa o valor inicial. O Rust
+lê as duas primeiras. O Rust conta as linhas de `agent_egress`, que o webview não
+altera.
 
 ## 11. Registro
 
-Status: parcial. O schema está completo; faltam repositório e escrita.
+Status: implementado. O Rust grava `agent_egress`; o resto é gravado por
+`src/repo/agent.ts` e `src/repo/approvals.ts`. A tela é o registro da sessão
+(`src/features/agent/RunLog.tsx`): por execução, passos, tokens, custo quando o
+modelo tem preço, chamadas, pedidos e o corpo exato de cada saída como texto puro. A
+varredura de username não grava `agent_egress`; o registro dela é a execução em
+Ferramentas, e a tela diz isso. Uma recusa do modelo fica como run `failed` com o texto dela em `error`; o passo guarda
+`stop_reason = 'refusal'`.
 
 Já existe:
 
@@ -753,6 +792,8 @@ Regras:
 - `agent_egress` é escrita pelo Rust, pela conexão interna, no ponto de saída.
   O webview não forja nem pula o registro: o `authorize_bridge` nega `INSERT`,
   `UPDATE` e `DELETE` nela (implementado).
+- `http_status` nulo com `bytes_in` 0 é um pedido sem resposta: falha de rede,
+  cancelamento, endereço barrado ou chave ausente.
 - O corpo vai para o cofre, endereçado por SHA-256; a linha guarda o hash. Cada
   passo reenvia o prefixo da conversa, então o volume cresce rápido; a
   retenção é configurável.
@@ -763,11 +804,16 @@ Aceite (roadmap): o log mostra exatamente o que foi enviado ao provedor.
 
 ## 12. Controle do run
 
-Status: planejado (M7).
+Status: implementado em `src/agent/runner.ts` e no painel (parar, retomar, estender,
+editar o plano). `recover()` roda quando o painel ou um cartão de aprovação carrega o
+runtime, não na abertura do app. Não há exclusão de sessão.
 
-- **Cancelar.** O botão do painel dispara o `AbortController`, que aborta o
+- **Cancelar.** `cancel` dispara o `AbortController`, que aborta o
   stream, chama `llm_cancel(run_id)` no Rust e sinaliza as ferramentas em
-  curso. O run fica `cancelled` e as aprovações pendentes, `expired`.
+  curso. O run fica `cancelled` e as aprovações pendentes, `expired`. Enquanto isso
+  nada o retoma, e uma ação já aprovada que não começou não começa.
+- **Uma execução aberta por sessão.** `createRun` e `reopenRun` conferem isso na
+  própria gravação, e `createRun` lê o taint da sessão no mesmo comando.
 - **Histórico.** Sessões por investigação (`agent_session.investigation_id`).
   Cada run lista passos, chamadas, aprovações, o que saiu e o custo.
 - **Plano visível e editável.** O agente escreve o plano com `update_plan` no
@@ -776,7 +822,8 @@ Status: planejado (M7).
   Editar o plano não reescreve o histórico.
 - **App fechado no meio do run.** Na abertura, um run `running` sem processo
   vira `failed` com `error = 'interrompido'`. O usuário pode retomar a partir
-  do histórico.
+  do histórico. Uma chamada que estava rodando não é repetida: o modelo recebe que
+  ela foi interrompida.
 
 ## 13. Decisões e desvios da pesquisa
 
@@ -791,26 +838,43 @@ Status: planejado (M7).
 
 ## 14. Spike do M7
 
-A verificar antes de implementar:
+Respondido na implementação, com testes e leitura do SDK instalado: `fetch`
+próprio, URL base, `dangerouslyAllowBrowser`, `apiKey` fictícia, `Response` com
+stream, peso no bundle (seção 4.2), blocos de thinking guardados e reenviados sem
+alteração, e mensagem `system` com o nosso histórico.
 
-- SDK no webview: opção de `fetch` próprio, URL base, `dangerouslyAllowBrowser`,
-  `apiKey` fictícia, `Response` com stream vindo do `Channel`, peso no bundle.
-- Guardar os blocos de thinking em `agent_message` e reenviá-los sem alteração.
-- Mensagem `system` no meio do run com o nosso formato de histórico.
-- `effort` e custo de uma tarefa típica.
-- Streaming de chamadas de ferramenta em OpenAI, OpenRouter e Ollama.
-- `fallbacks` do lado do servidor.
-- Termos dos fornecedores de busca sobre guardar resultados.
+Depende de uma chamada real, que ainda não foi feita:
+
+- rodar no WebView2, com uma chave de verdade;
+- `effort` e custo de uma tarefa típica;
+- streaming de chamadas de ferramenta em OpenAI, OpenRouter e Ollama;
+- `fallbacks` do lado do servidor (não usado);
+- termos dos fornecedores de busca sobre guardar resultados.
 
 ## 15. Aceite e testes
 
 - Um provedor falso que obedece a uma instrução injetada numa página não
-  consegue disparar W2, nem R1 depois do taint, sem aprovação.
+  consegue disparar W2, nem R1 depois do taint, sem aprovação. Coberto por
+  `src/agent/injection.test.ts`.
 - O registro de saída tem o corpo exato de cada requisição, e o hash confere.
+  Coberto por `the_body_is_logged_before_it_is_sent`
+  (`src-tauri/src/llm/mod.rs`), contra um servidor local.
+- Endereço privado é recusado também depois de um redirect. Coberto por
+  `private_addresses_are_refused_also_after_a_redirect`
+  (`src-tauri/src/tools/fetch.rs`).
 - Ferramenta com ator `agent:<run>` não grava `fact`. Já coberto no banco e no
   repositório por `machines_cannot_assert_facts_and_evidence_is_immutable`
   (`src-tauri/src/db.rs`) e "blocks the agent from asserting or promoting
-  facts" (`src/repo/repo.test.ts`).
-- Aprovação rejeitada não executa nada e o modelo recebe o erro.
-- Orçamento estourado termina em `limit_reached`.
-- Cancelar aborta o stream e expira as aprovações pendentes.
+  facts" (`src/repo/repo.test.ts`). Que uma ferramenta nunca grava `fact` nem linha
+  aceita: `src/agent/injection.test.ts` e `src/agent/registry.test.ts`.
+- O que conta como seletor, trecho da base e texto codificado:
+  `src/agent/network-policy.test.ts`.
+- Aprovação rejeitada não executa nada e o modelo recebe o erro. Coberto por
+  `src/agent/approval.test.ts` e `src/repo/approvals.test.ts`.
+- Orçamento estourado termina em `limit_reached`. Coberto por
+  `src/agent/runner.test.ts`. No Rust, o pedido é recusado
+  (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).
+- Cancelar aborta o stream e expira as aprovações pendentes. Coberto por
+  `src/agent/runner.test.ts`; no Rust, por `cancelling_stops_the_stream`
+  (`src-tauri/src/llm/mod.rs`).
+- Os adaptadores, contra um fluxo SSE falso: `src/agent/providers/*.test.ts`.

@@ -1,0 +1,79 @@
+/**
+ * The person picks a task and the session gets only its tools. The list is
+ * fixed for the session: it is part of the cached prefix of every request.
+ */
+export type TaskId = "username_search" | "summarize_evidence" | "draft_section";
+
+export interface AgentTask {
+  id: TaskId;
+  label: string;
+  goal: string;
+  tools: string[];
+}
+
+const READ = [
+  "kb_search",
+  "get_entity",
+  "list_attributes",
+  "list_relations",
+  "get_evidence",
+  "citations_for",
+  "list_notes",
+  "pending_review",
+];
+
+/** The Anthropic API takes at most 20 strict tools per request. */
+export const MAX_TASK_TOOLS = 20;
+
+export const TASKS: AgentTask[] = [
+  {
+    id: "username_search",
+    label: "Pesquisar username",
+    goal: "Pesquise um nome de usuário ou outro seletor: veja o que a base já tem, consulte fontes públicas e proponha contas, atributos e relações com evidência. Nomes de usuário iguais não provam que é a mesma pessoa.",
+    tools: [
+      ...READ,
+      "entity_history",
+      "web_search",
+      "fetch_url",
+      "username_scan",
+      "propose_entity",
+      "propose_attribute",
+      "propose_relation",
+      "add_note",
+      "cite_evidence",
+      "add_to_investigation",
+      "update_plan",
+    ],
+  },
+  {
+    id: "summarize_evidence",
+    label: "Resumir evidências",
+    goal: "Leia as evidências pedidas, resuma o que sustentam e o que as contradiz, e proponha notas e atributos com citação. Quando algo já registrado parecer errado ou pronto para mudar de status, peça com as ferramentas request_*.",
+    tools: [
+      ...READ,
+      "propose_attribute",
+      "add_note",
+      "cite_evidence",
+      "update_plan",
+      "request_fact",
+      "request_status",
+      "request_hypothesis_state",
+      "request_retract",
+      "request_delete",
+      "request_restore",
+      "request_unlink",
+    ],
+  },
+  {
+    id: "draft_section",
+    label: "Rascunhar seção",
+    goal: "Escreva o rascunho de uma seção como nota, só com o que está na base. Cite as evidências de cada afirmação e diga o que ainda é hipótese.",
+    tools: [...READ, "entity_history", "add_note", "cite_evidence", "update_plan"],
+  },
+];
+
+export function getTask(id: string | null): AgentTask {
+  const task = TASKS.find((t) => t.id === id);
+  if (!task) throw new Error("Tarefa desconhecida.");
+  return task;
+}

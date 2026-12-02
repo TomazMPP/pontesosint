@@ -20,7 +20,7 @@ está no código: implementado, parcial ou planejado (Mx).
 | 006 | Criptografia do banco adiada para o M9 | planejado (M9) |
 | 007 | Python fora do MVP | implementado (por ausência) |
 | 008 | Checador WMN nativo em Rust | planejado (M6) |
-| 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | planejado (M7) |
+| 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | parcial: falta a tela (M7) |
 | 010 | React Flow + elkjs no canvas; Sigma/graphology só pós-MVP | planejado (M3, pós-MVP) |
 | 011 | Pré-visualização no navegador com SQLite WASM | implementado |
 | 012 | Resolução de identidade só por decisão humana e reversível | parcial |

@@ -14,6 +14,7 @@ import { Input, Field } from "@/components/ui/input";
 import { Badge, SectionHeader } from "@/components/ui/misc";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, SegmentedList, SegmentedTab } from "@/components/ui/tabs";
+import { AgentSettings } from "@/features/agent/AgentSettings";
 import { WmnAttribution } from "@/features/tools/WmnAttribution";
 import { BackupSection } from "./BackupSection";
 
@@ -140,6 +141,8 @@ export function SettingsPage() {
               {secrets.isError && <li className="py-2 text-sm text-destructive">Cofre indisponível. {secrets.error instanceof Error ? secrets.error.message : String(secrets.error)}</li>}
             </ul>
           </section>
+
+          <AgentSettings />
 
           <section>
             <SectionHeader title="Aparência" />
