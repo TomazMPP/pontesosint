@@ -1,8 +1,10 @@
 # Agente de IA
 
-Especificação do M7. Estado em 2026-12-02: nada do agente roda ainda. As
-tabelas existem, o painel é um placeholder, o SDK não está instalado e não há
-comando de rede no Rust.
+Especificação do M7. Estado em 2026-12-02: a parte do Rust existe (proxy do
+modelo, busca web, leitura de URL, registro de saída, orçamento de rede e
+taint), com testes contra servidores locais e nenhuma chamada a um provedor
+real. Nada a usa ainda: não há loop, o painel é um placeholder e o SDK não está
+instalado.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -29,8 +31,8 @@ nem foi testado.
   aprovação.
 - O provedor de LLM é um terceiro: contexto mínimo e sob demanda, prévia e
   registro de tudo o que sai, provedor local opcional por investigação.
-- Hoje a regra vive nos repositórios e nos triggers. No M7 o Rust passa a
-  controlar rede, chaves, orçamentos de rede e o registro do que sai.
+- A regra de escrita vive nos repositórios e nos triggers. O Rust controla
+  rede, chaves, orçamentos de rede e o registro do que sai.
 
 Regras do spec que este documento atende:
 
@@ -61,8 +63,9 @@ Regras do spec que este documento atende:
 | Chaves no keychain (`anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
 | Diálogo nativo de confirmação | `native_confirm` em `src-tauri/src/commands.rs`; `ipc.confirm()` em `src/lib/ipc.ts` | implementado |
 | CSP com `connect-src ipc: http://ipc.localhost` | `src-tauri/tauri.conf.json` | implementado: o webview não alcança a internet |
-| `reqwest` 0.13.5 (rustls, stream) | `src-tauri/Cargo.toml` | dependência presente, sem uso |
-| Comando de rede (`llm_request` e ferramentas) | nenhum | planejado (M7) |
+| Proxy do modelo: `llm_request`, `llm_cancel` | `src-tauri/src/llm/mod.rs`; `ipc.llmRequest`, `ipc.llmCancel` | implementado |
+| Ferramentas de rede: `web_search`, `fetch_url` | `search.rs`, `fetch.rs`, `net.rs` e `html.rs` em `src-tauri/src/tools/`; `ipc.webSearch`, `ipc.fetchUrl` | implementado |
+| Saída para a rede: run em andamento, política, orçamento, registro, cancelamento e limite por host | `src-tauri/src/egress.rs` | implementado |
 | `@anthropic-ai/sdk` | não instalado | planejado (M7) |
 | Painel do agente | `src/features/agent/AgentPanel.tsx` (só texto fixo) | planejado (M7) |
 
@@ -89,7 +92,8 @@ Fora do MVP:
 
 ## 3. Modelo de confiança
 
-Status: parcial. Banco e repositórios existem; a parte do Rust é planejada (M7).
+Status: parcial. Banco, repositórios e a parte do Rust existem; o loop, as
+ferramentas e as aprovações são planejados (M7).
 
 **Decisão: o webview é código confiável.** A pesquisa
 ([pesquisa/agent-layer.md](pesquisa/agent-layer.md)) recomenda o oposto: Rust
@@ -117,10 +121,10 @@ Consequências:
 | Nunca `fact` vindo de máquina | repositório e trigger | igual |
 | Escrita de máquina entra `pending` | `defaultReviewState()` | igual |
 | Excluir, revisar | repositório (`PermissionError`) | igual, mais a fila de aprovação |
-| Rede | não existe | só por comandos Rust com allow-list |
-| Chaves | keychain; o webview só sabe se existe | o Rust põe o header; a chave nunca volta ao webview |
-| Orçamentos | não existem | passos e tokens no TS; chamadas de rede e domínios no Rust |
-| Registro do que sai | não existe | o Rust grava o corpo exato antes de enviar |
+| Rede | só por comandos Rust, com allow-list de provedor e regra de endereço público | igual |
+| Chaves | keychain; o webview só sabe se existe; o Rust põe o header e a chave nunca volta ao webview | igual |
+| Orçamentos | pedidos ao modelo, chamadas de rede e domínios no Rust | mais passos, tempo e tokens no TS |
+| Registro do que sai | o Rust grava o corpo exato antes de enviar | igual |
 | Aprovação | tabela `approval` sem uso | fila no painel do agente e na aba Aprovações da Revisão; `native_confirm` nas críticas |
 
 Limite honesto: `native_confirm` é chamado pelo webview e devolve um booleano
@@ -137,8 +141,8 @@ Status: fechadas nos repositórios, na migração `0002` e na `0003`, que exige
 
 ## 4. Arquitetura
 
-Status: planejado (M7). Decisões registradas em
-[decisoes.md](decisoes.md) (ADR-009 para o loop e o SDK, ADR-014 para a rede
+Status: parcial. O lado Rust existe; o TypeScript é planejado (M7).
+Decisões registradas em [decisoes.md](decisoes.md) (ADR-009 para o loop e o SDK, ADR-014 para a rede
 só pelo Rust). Pastas previstas em [arquitetura.md](arquitetura.md):
 `src/agent/` (loop, provedores, ferramentas, política) e `src-tauri/src/llm/`
 (proxy).
@@ -264,19 +268,20 @@ pelo mesmo `llm_request`, sem o SDK.
 
 ### 4.3 Comando `llm_request`
 
-Status: planejado (M7).
+Status: implementado em `src-tauri/src/llm/mod.rs` e `src-tauri/src/egress.rs`.
+No TypeScript, `ipc.llmRequest(request, onChunk)` em `src/lib/ipc.ts`.
 
 ```rust
 #[tauri::command]
 async fn llm_request(
-    // estado do app omitido
+    window: WebviewWindow,         // só a janela principal
     run_id: String,
     provider: String,              // "anthropic" | "openai" | "openrouter" | "ollama"
     path: String,                  // por exemplo "/v1/messages"
     headers: Vec<(String, String)>,
     body: String,                  // o JSON exato que vai sair
-    on_chunk: tauri::ipc::Channel<Vec<u8>>,
-) -> AppResult<LlmResponseMeta>    // status HTTP, Retry-After, bytes
+    on_chunk: Channel<InvokeResponseBody>, // bytes crus; chegam como ArrayBuffer
+) -> AppResult<LlmResponseMeta>    // egressId, status, retryAfter, bytes, errorBody
 ```
 
 O que o Rust faz, em ordem:
@@ -284,20 +289,43 @@ O que o Rust faz, em ordem:
 1. Resolve o host a partir de `provider` numa tabela fixa: o host oficial de
    cada provedor e `localhost:11434` para o Ollama. O webview não manda URL
    livre. `path` também passa por allow-list, e só `POST` é aceito.
-2. Confere a política da investigação (provedor local obrigatório) e o
-   orçamento do run.
+2. Confere se o run existe e está `running`, a política da investigação
+   (provedor local obrigatório, seção 9) e o orçamento do run (seção 10).
 3. Grava o corpo no registro de saída (seção 11) antes de enviar.
 4. Lê a chave do keychain (`SERVICE = "com.pontes.osint"`) e põe o header do
    provedor: `x-api-key` para a Anthropic, `Authorization: Bearer` para os
-   compatíveis com OpenAI. Descarta qualquer header de autenticação vindo do
-   webview e repassa os outros por allow-list. O Ollama não tem chave, e
+   compatíveis com OpenAI. Do webview só passam `accept`, `anthropic-version`
+   e `anthropic-beta`; o resto, inclusive todo header de autenticação, é
+   descartado. O `content-type` é sempre JSON. O Ollama não tem chave, e
    `secrets.rs` não tem entrada para ele.
-5. Envia com `reqwest` em streaming e repassa os bytes pelo `Channel`.
-6. Cancela a requisição quando o run é cancelado (`llm_cancel(run_id)`,
-   planejado).
+5. Envia com `reqwest` em streaming e repassa os bytes pelo `Channel`. Não
+   segue redirect e não usa o proxy do sistema.
+6. Cancela a requisição quando o run é cancelado (`llm_cancel(run_id)`). O
+   cancelamento vale para o run inteiro, inclusive as ferramentas de rede: nada
+   mais sai por ele até o app fechar.
 
-O comando fica liberado só para a janela principal, pelas capabilities do
-Tauri 2.
+| Limite | Valor |
+|---|---|
+| Tempo total | 120 s |
+| Silêncio entre bytes | 30 s |
+| Corpo do pedido | 10 MB |
+| Resposta | 20 MB |
+| Corpo de erro | 64 KB |
+
+Detalhes que o adaptador precisa saber:
+
+- Só uma resposta 2xx passa pelo `Channel`. Nas outras o corpo vem em
+  `errorBody`, com a chave trocada por `[chave]` se o provedor a repetir.
+  Redirect chega como status 3xx.
+- Blocos grandes do `Channel` podem chegar depois da resposta do comando.
+  `ipc.llmRequest` espera todos antes de resolver.
+- Cada pedido conta como um passo no orçamento, inclusive as retentativas do
+  SDK (`maxRetries`).
+- Mensagens de erro são nossas e não trazem chave, corpo nem endereço.
+
+Só a janela principal pode chamar os comandos do agente. A checagem é em tempo
+de execução (`window.label()`), não pelas capabilities: no Tauri 2, declarar
+comandos do app no manifesto passa a exigir permissão para todos eles.
 
 ### 4.4 Adaptador compatível com OpenAI
 
@@ -522,14 +550,40 @@ automática.
 
 | Ferramenta | Base | Observação |
 |---|---|---|
-| `web_search` | comando Rust (planejado) para o fornecedor configurado | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
-| `fetch_url` | comando Rust (planejado): baixa, extrai texto, guarda o bruto no cofre e cria `evidence` com `sha256` | contamina o run; HTML nunca vai ao modelo nem à tela |
+| `web_search` | comando Rust `web_search` (implementado) para Brave, Tavily ou Exa | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
+| `fetch_url` | comando Rust `fetch_url` (implementado): baixa, extrai texto e guarda o bruto no cofre. A `evidence` com o `sha256` devolvido é criada pela ferramenta em TypeScript (planejado) | contamina o run; HTML nunca vai ao modelo nem à tela |
 | `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos; cada "found" vira conta e `claim` pendentes, nunca identidade |
 
 `username_scan` espalha o handle por cerca de 690 sites, e cada requisição
 revela o nome investigado a um terceiro. Por isso pede aprovação sempre, mesmo
 antes do taint, como define [ferramentas-osint.md](ferramentas-osint.md)
 (seções 3.10 e 4.6). O mesmo vale para os próximos adaptadores de rede.
+
+Como os comandos funcionam (`ipc.webSearch` e `ipc.fetchUrl`):
+
+- Recebem o run e a linha de `agent_tool_call`, que precisa existir com
+  `status = 'running'` e ser daquele run. Chamada negada ou à espera de
+  aprovação não sai. A aprovação em si (taint, `tainted_network`) é conferida
+  pelo loop, não pelo Rust.
+- `outcome` é `ok`, `blocked`, `rate_limited`, `refused` (nossas regras
+  barraram) ou `error`, com um código curto em `detail`. Bloqueio é resultado,
+  nunca algo a contornar.
+- `web_search`: consulta de 1 a 400 caracteres, numa linha; até 10 resultados
+  com título, endereço e trecho, sem marcação. A resposta do fornecedor não é
+  guardada, só o pedido (no registro). SearXNG não existe: falta decidir onde
+  guardar o endereço da instância.
+- `fetch_url`: só http e https, sem usuário e senha na URL. O endereço é
+  conferido depois da resolução de nome e em cada redirect (até 5), e a conexão
+  fica presa aos endereços conferidos. Barrados: loopback, privados, link-local,
+  CGNAT, multicast, documentação, reservados e metadados de nuvem. A linha do
+  registro é gravada antes da resolução de nome, que já revela o host.
+- Página: até 2 MB e 20 s por pedido (acima de 2 MB o corpo é cortado e
+  `truncated` avisa), texto até 200.000 caracteres. O HTML é lido sem executar
+  nada; o que não é texto vai para o cofre com `detail = 'no_text'`. Resposta de
+  erro não é guardada.
+- User agent fixo e honesto, o mesmo do checador; sem cookies e sem `Referer`.
+  Este documento não define regra para `robots.txt`, e os comandos não o
+  consultam.
 
 Fornecedores de busca, segundo a pesquisa (números não conferidos de novo):
 Brave a US$ 5 por mil consultas, com plano específico para guardar resultados;
@@ -640,7 +694,7 @@ editada (seção 11).
 
 ## 8. Defesa contra prompt injection
 
-Status: planejado (M7).
+Status: parcial. O Rust extrai o texto e marca o taint; o resto é planejado (M7).
 
 Premissa: nenhuma defesa por prompt é completa. Na pesquisa, ataques adaptativos
 passaram por mais de 90% das defesas publicadas que foram testadas (arXiv
@@ -652,7 +706,7 @@ de saída, fica sob controle depois do taint (a "Rule of Two" da Meta).
 |---|---|
 | Spotlighting | conteúdo não confiável entra entre delimitadores com marcador aleatório por run e datamarking; o prompt de sistema diz que aquilo é dado. No artigo (arXiv 2403.14720) o sucesso do ataque caiu de mais de 50% para menos de 2% nos testes deles; não é garantia |
 | Nada de HTML | o Rust extrai o texto; a tela mostra texto escapado pelo React; HTML buscado nunca é renderizado; imagens remotas bloqueadas pela CSP; links aparecem com o domínio completo e só abrem por clique do usuário |
-| Taint | o run fica `tainted` quando entra conteúdo não confiável (seção 6). O Rust marca o run sozinho quando devolve conteúdo de rede para ele |
+| Taint | o run fica `tainted` quando entra conteúdo não confiável (seção 6). O Rust marca o run e a chamada (`agent_run.tainted`, `agent_tool_call.tainted`) sozinho, antes de devolver o que um servidor respondeu (implementado) |
 | Rede depois do taint | toda R1 vira pedido `tainted_network`, como em [ferramentas-osint.md](ferramentas-osint.md) (seção 4.5). O cartão mostra o resultado das checagens da pesquisa: a URL apareceu literalmente antes, no prompt ou numa saída anterior; o domínio não está na deny-list; a consulta respeita o tamanho máximo; não há base64 nem blob de alta entropia; não há trechos da base privada. Opção por run, desligada por padrão: deixar busca e leitura de URL rodarem sozinhas quando passam em todas (proposta da pesquisa) |
 | Escrita depois do taint | W1 continua, porque já entra pendente; W2 sempre pede aprovação |
 | Lista por tarefa | o usuário escolhe a tarefa ("pesquisar username", "resumir evidências", "rascunhar seção"); só as ferramentas dela vão para o modelo. A lista é fixada no início do run, o que também preserva o cache |
@@ -670,7 +724,8 @@ disparar uma ferramenta privilegiada sem aprovação.
 
 ## 9. Minimização de dados
 
-Status: planejado (M7).
+Status: parcial. O registro e a exigência de provedor local existem no Rust; o
+resto é planejado (M7).
 
 O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
@@ -682,8 +737,11 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
   exato de cada requisição antes de enviar (seção 11). Modo opcional por
   investigação: confirmar cada envio ao provedor.
 - **Provedor local por investigação.** Uma investigação pode exigir Ollama; o
-  `llm_request` recusa hosts de nuvem para os runs dela. Onde guardar essa
-  configuração (chave em `setting` ou coluna nova) fica para a implementação.
+  `llm_request` recusa hosts de nuvem para os runs dela. A configuração é a chave
+  `agent.local_only.<id da investigação>` em `setting` (`localOnlyKey` em
+  `src/lib/ipc.ts`, gravada com `setSetting`); qualquer valor diferente de
+  `false` liga. Ainda não há tela para ela. Limite: se o Ollama local repassar um
+  modelo à nuvem dele, o Rust não tem como saber.
 - **Consultas externas a partir de seletores.** `web_search` e
   `username_scan` recebem um seletor específico (username, domínio, nome),
   nunca notas ou texto de evidência. Texto livre acima do teto vira pedido
@@ -695,25 +753,32 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 ## 10. Orçamentos
 
-Status: planejado (M7). Valores iniciais da pesquisa, a ajustar no spike.
+Status: parcial. O que é do Rust existe; o loop TS é planejado (M7). Valores
+iniciais da pesquisa, a ajustar no spike.
 
 | Limite | Valor inicial | Onde |
 |---|---|---|
-| Passos por run | 25 | loop TS; o Rust conta chamadas a `llm_request` por run como segunda trava |
+| Passos por run | 25 (`steps`) | loop TS; o Rust conta chamadas a `llm_request` por run como segunda trava (implementado) |
 | Tempo total do run | 15 min | loop TS |
 | Tempo por passo | 120 s | loop TS e timeout do `reqwest` |
-| Silêncio no stream | 30 s | Rust |
+| Silêncio no stream | 30 s | Rust (implementado) |
 | Tokens ou custo por run | teto configurável, sem valor definido | loop TS, somando o `usage` de cada passo |
-| Chamadas de rede por run | teto configurável, sem valor definido | Rust |
+| Chamadas de rede por run | 40 (`networkCalls`); cada redirect conta | Rust (implementado) |
 | Ferramentas em paralelo | 4 | loop TS |
-| Por domínio | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno | Rust, em memória |
+| Por domínio | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
 
 Estourou um limite: o run termina como `limit_reached`. O usuário pode estender
-e continuar.
+e continuar. O Rust só recusa o pedido, com um erro que `isRunLimit` (em
+`src/lib/ipc.ts`) reconhece; quem muda o status do run é o loop.
+
+`agent_run.budget` é um JSON com as chaves `steps` e `networkCalls`; a que falta
+usa o valor inicial. O Rust conta as linhas de `agent_egress`, que o webview não
+altera.
 
 ## 11. Registro
 
-Status: parcial. O schema está completo; faltam repositório e escrita.
+Status: parcial. O schema está completo e o Rust grava `agent_egress`; faltam
+repositório e escrita do resto.
 
 Já existe:
 
@@ -753,6 +818,8 @@ Regras:
 - `agent_egress` é escrita pelo Rust, pela conexão interna, no ponto de saída.
   O webview não forja nem pula o registro: o `authorize_bridge` nega `INSERT`,
   `UPDATE` e `DELETE` nela (implementado).
+- `http_status` nulo com `bytes_in` 0 é um pedido sem resposta: falha de rede,
+  cancelamento, endereço barrado ou chave ausente.
 - O corpo vai para o cofre, endereçado por SHA-256; a linha guarda o hash. Cada
   passo reenvia o prefixo da conversa, então o volume cresce rápido; a
   retenção é configurável.
@@ -807,10 +874,17 @@ A verificar antes de implementar:
 - Um provedor falso que obedece a uma instrução injetada numa página não
   consegue disparar W2, nem R1 depois do taint, sem aprovação.
 - O registro de saída tem o corpo exato de cada requisição, e o hash confere.
+  Coberto por `the_body_is_logged_before_it_is_sent`
+  (`src-tauri/src/llm/mod.rs`), contra um servidor local.
+- Endereço privado é recusado também depois de um redirect. Coberto por
+  `private_addresses_are_refused_also_after_a_redirect`
+  (`src-tauri/src/tools/fetch.rs`).
 - Ferramenta com ator `agent:<run>` não grava `fact`. Já coberto no banco e no
   repositório por `machines_cannot_assert_facts_and_evidence_is_immutable`
   (`src-tauri/src/db.rs`) e "blocks the agent from asserting or promoting
   facts" (`src/repo/repo.test.ts`).
 - Aprovação rejeitada não executa nada e o modelo recebe o erro.
-- Orçamento estourado termina em `limit_reached`.
-- Cancelar aborta o stream e expira as aprovações pendentes.
+- Orçamento estourado termina em `limit_reached`. No Rust, o pedido é recusado
+  (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).
+- Cancelar aborta o stream e expira as aprovações pendentes. A parte do stream é
+  coberta por `cancelling_stops_the_stream` (`src-tauri/src/llm/mod.rs`).
