@@ -1,13 +1,57 @@
 /** Choices the report editor offers. Reads only. */
 import type { SqlDriver } from "@/lib/db/driver";
-import { ATTRIBUTE_PROP_MAP } from "@/domain/model";
-import type { TimelineItem } from "@/domain/report/doc";
-import { one } from "./core";
-import { loadReportData, marks } from "./report-data";
-import { timelineEvent } from "./report-resolve";
+import { ATTRIBUTE_PROP_MAP, type Status } from "@/domain/model";
+import type { BlockNode, CitationNode, StatementRef, TimelineItem } from "@/domain/report/doc";
+import { one, type ReviewState } from "./core";
+import { citationsOfEvidence } from "./evidence";
+import { loadReportData, marks, type ReportData } from "./report-data";
+import { statementView, timelineEvent } from "./report-resolve";
 
 /** As many as a timeline holds. */
 const MAX_ITEMS = 1000;
+
+/** What these blocks point to, as the report reads it. */
+function dataOf(db: SqlDriver, investigationId: string, content: BlockNode[]): Promise<ReportData> {
+  return loadReportData(db, [{ type: "section", attrs: { key: "summary" }, content }], investigationId);
+}
+
+export interface StatementOption {
+  ref: StatementRef;
+  citationId: string;
+  text: string;
+  status: Status | null;
+  review: ReviewState;
+}
+
+/** Statements a piece of evidence is already cited for. Retracted, rejected and deleted ones stay out. */
+export async function statementOptions(
+  db: SqlDriver,
+  investigationId: string,
+  evidenceId: string,
+): Promise<StatementOption[]> {
+  const nodes = (await citationsOfEvidence(db, evidenceId)).flatMap(({ id, target_type: table, target_id }): CitationNode[] => {
+    if (table === "entity" || table === "match") return [];
+    const statement = { table, id: target_id };
+    return [{ type: "citation", attrs: { evidenceId, statement, citationId: id, evidenceSha256: null } }];
+  });
+  const data = await dataOf(db, investigationId, [{ type: "paragraph", content: nodes }]);
+  const options = new Map<string, StatementOption>();
+  for (const { attrs } of nodes) {
+    const ref = attrs.statement!;
+    const row = ref.table === "note" ? data.note.get(ref.id) : data[ref.table].get(ref.id);
+    const view = statementView(data, ref);
+    if (!row || !view || row.review_state === "rejected") continue;
+    if ("deleted_at" in row ? row.deleted_at : row.retracted_at) continue;
+    options.set(ref.id, {
+      ref,
+      citationId: attrs.citationId!,
+      text: view.text,
+      status: view.status,
+      review: row.review_state,
+    });
+  }
+  return [...options.values()];
+}
 
 export interface TimelineOption {
   item: TimelineItem;
@@ -39,12 +83,7 @@ export async function timelineOptions(db: SqlDriver, investigationId: string): P
       ...[investigationId, investigationId, MAX_ITEMS],
     ],
   );
-  const section = { type: "section" as const, attrs: { key: "timeline" as const }, content: [] };
-  const data = await loadReportData(
-    db,
-    [{ ...section, content: [{ type: "timeline", attrs: { items } }] }],
-    investigationId,
-  );
+  const data = await dataOf(db, investigationId, [{ type: "timeline", attrs: { items } }]);
   return items
     .flatMap((item) => {
       const event = timelineEvent(data, item);

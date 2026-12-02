@@ -31,6 +31,15 @@ export function insertBlock(state: EditorState, node: PMNode): Transaction | nul
   return tr.setSelection(selection).scrollIntoView();
 }
 
+/** Puts a node of the text after the selection. `null` where the text does not take it. */
+export function insertInline(state: EditorState, node: PMNode): Transaction | null {
+  const { $to } = state.selection;
+  const index = $to.index();
+  if (!$to.parent.canReplaceWith(index, index, node.type)) return null;
+  const tr = state.tr.insert($to.pos, node);
+  return tr.setSelection(Selection.near(tr.doc.resolve($to.pos + node.nodeSize))).scrollIntoView();
+}
+
 /** Swaps the current block with its neighbour. `null` at the edge of the section. */
 export function moveBlock(state: EditorState, direction: -1 | 1): Transaction | null {
   const place = currentBlock(state);

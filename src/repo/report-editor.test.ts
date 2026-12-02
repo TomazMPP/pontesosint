@@ -1,15 +1,34 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEntity } from "./entities";
 import { createEvidence, deleteEvidence } from "./evidence";
-import { imageOptions, mainCanvasId, timelineOptions } from "./report-editor";
+import { imageOptions, mainCanvasId, statementOptions, timelineOptions } from "./report-editor";
 import { previewReport } from "./report-resolve";
-import { addAttribute } from "./statements";
+import { addAttribute, retractAttribute } from "./statements";
 import { cites, docWith, HASH, para, reportFixture, words, type Fixture } from "./report-testing";
 
 let f: Fixture;
 
 beforeEach(async () => {
   f = await reportFixture();
+});
+
+describe("statementOptions", () => {
+  it("offers what the evidence is cited for, with its state", async () => {
+    const [option, ...others] = await statementOptions(f.db, f.investigation.id, f.page.id);
+    expect(others).toEqual([]);
+    expect(option).toMatchObject({
+      ref: { table: "attribute", id: f.city.id },
+      citationId: expect.any(String),
+      text: "Ana, Localização: Recife",
+      status: f.city.status,
+      review: "accepted",
+    });
+  });
+
+  it("leaves retracted statements out", async () => {
+    await retractAttribute(f.user, f.city.id, "errado");
+    expect(await statementOptions(f.db, f.investigation.id, f.page.id)).toEqual([]);
+  });
 });
 
 describe("timelineOptions", () => {

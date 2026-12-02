@@ -2,7 +2,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { para, words } from "@/repo/report-testing";
 import type { ReportIssue } from "@/repo/report-validate";
-import { insertBlock, moveBlock } from "./blocks";
+import { insertBlock, insertInline, moveBlock } from "./blocks";
 import { keepsSections } from "./guard";
 import { IssueMarks, issuePosition, positionOf, showIssues } from "./issues";
 import { outline } from "./outline";
@@ -95,6 +95,27 @@ describe("blocks", () => {
     const next = state.apply(moveBlock(state, -1)!);
     expect(shape(next.doc, "summary")).toEqual(["entityCard:", "paragraph:a"]);
     expect((next.selection as NodeSelection).node.type.name).toBe("entityCard");
+  });
+});
+
+describe("citations", () => {
+  const citation = () => schema.nodes.citation.create({ evidenceId: "ev1" });
+
+  it("go after the selected text, which stays", () => {
+    const state = cursorIn(editorState({ summary: [para(words("ab"))] }), "ab");
+    const next = state.apply(insertInline(state, citation())!);
+    next.doc.check();
+    const paragraph = next.doc.nodeAt(find(next.doc, (n) => n.textContent === "ab" && n.type.name === "paragraph"))!;
+    expect(paragraph.children.map((n) => n.type.name)).toContain("citation");
+  });
+
+  it("do not enter code nor replace a block", () => {
+    const code = editorState({ summary: [{ type: "codeBlock", content: [{ type: "text", text: "ab" }] }] });
+    expect(insertInline(cursorIn(code, "ab"), citation())).toBeNull();
+    const base = editorState({ summary: [{ type: "entityCard", attrs: { entityId: "n1", fields: [] } }] });
+    const at = find(base.doc, (n) => n.type.name === "entityCard");
+    const state = base.apply(base.tr.setSelection(NodeSelection.create(base.doc, at)));
+    expect(insertInline(state, citation())).toBeNull();
   });
 });
 
