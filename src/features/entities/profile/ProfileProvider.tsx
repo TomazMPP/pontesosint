@@ -28,7 +28,7 @@ import { FormDialog } from "./FormBody";
 import { InvestigationForm } from "./InvestigationForm";
 import { RelationForm } from "./RelationForm";
 import { statementText, type Statement } from "./statement";
-import { useInvestigations } from "./useInvestigations";
+import { useAllInvestigations } from "./useAllInvestigations";
 
 const WRITES = {
   attribute: {
@@ -74,7 +74,7 @@ function DialogBodyFor({ entity, dialog, onDone }: { entity: Entity; dialog: Pro
 }
 
 export function ProfileProvider({ entity, children }: { entity: Entity; children: ReactNode }) {
-  const investigations = useInvestigations();
+  const investigations = useAllInvestigations();
   // What is shown stays in state while the dialog closes, so it does not go blank on the way out.
   const [dialog, setDialog] = useState<{ what: ProfileDialog; open: boolean; serial: number } | null>(null);
   const [retracting, setRetracting] = useState<{ statement: Statement; open: boolean } | null>(null);

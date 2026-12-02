@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchHit, SearchKind } from "@/repo/search";
-import { GLOBAL, countText, groupHits, hasShortTerm, pickScope } from "./results";
+import { countText, groupHits, hasShortTerm } from "./results";
 
 const hit = (kind: SearchKind, refId: string): SearchHit => ({
   kind,
@@ -22,22 +22,6 @@ const hit = (kind: SearchKind, refId: string): SearchHit => ({
   score: 0,
   noteEntityId: null,
   match: "word",
-});
-
-describe("pickScope", () => {
-  const existing = [{ id: "a" }, { id: "b" }];
-
-  it("prefers the choice, then the active investigation, then the whole base", () => {
-    expect(pickScope("b", "a", existing)).toBe("b");
-    expect(pickScope(null, "a", existing)).toBe("a");
-    expect(pickScope(null, null, existing)).toBe(GLOBAL);
-    expect(pickScope(GLOBAL, "a", existing)).toBe(GLOBAL);
-  });
-
-  it("ignores an investigation that is gone", () => {
-    expect(pickScope("gone", "a", existing)).toBe(GLOBAL);
-    expect(pickScope(null, "gone", existing)).toBe(GLOBAL);
-  });
 });
 
 describe("groupHits", () => {

@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useInvestigations } from "./hooks";
+import { useInvestigations } from "@/features/investigations/scope";
 
 function LinkToEntity({ ids }: { ids: string[] }) {
   const [open, setOpen] = useState(false);
@@ -41,7 +41,7 @@ function LinkToEntity({ ids }: { ids: string[] }) {
 }
 
 function AddToInvestigation({ ids }: { ids: string[] }) {
-  const investigations = useInvestigations();
+  const { data: investigations = [] } = useInvestigations();
   const add = useAction((invId: string) => addEvidenceToInvestigation(userCtx(), invId, ids), {
     success: "Evidências adicionadas à investigação",
     error: "Não foi possível adicionar à investigação. Nada mudou.",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CLEARED, GLOBAL, isFiltered, readFilters, scopeOf, withFilters } from "./list-filters";
+import { GLOBAL } from "@/features/investigations/scope";
+import { CLEARED, isFiltered, readFilters, withFilters } from "./list-filters";
 
 const read = (s: string) => readFilters(new URLSearchParams(s), ["account", "email"]);
 
@@ -37,16 +38,5 @@ describe("list filters in the URL", () => {
     expect(isFiltered(read("scope=global"))).toBe(false);
     expect(isFiltered(read("q=%20"))).toBe(false);
     expect(isFiltered(read("deleted=1"))).toBe(true);
-  });
-
-  it("resolves the scope to an investigation that exists, or to the whole base", () => {
-    const ids = ["i1", "i2"];
-    expect(scopeOf(null, "i1", ids)).toBe("i1");
-    expect(scopeOf("i2", "i1", ids)).toBe("i2");
-    expect(scopeOf(GLOBAL, "i1", ids)).toBeNull();
-    expect(scopeOf(null, null, ids)).toBeNull();
-    // The active investigation, or the one of an old link, may have been deleted.
-    expect(scopeOf(null, "gone", ids)).toBeNull();
-    expect(scopeOf("gone", "i1", ids)).toBeNull();
   });
 });

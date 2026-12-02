@@ -1,30 +1,22 @@
 /** Actions for the selected rows of an entity list. */
 import { useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { FolderPlus, RotateCcw, Tag, Trash2 } from "lucide-react";
-import { useAction, useDb } from "@/app/query";
+import { useAction } from "@/app/query";
 import { useUi } from "@/app/store";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { MemberRole } from "@/domain/model";
+import type { Investigation, MemberRole } from "@/domain/model";
+import { useInvestigations } from "@/features/investigations/scope";
 import { confirmAction } from "@/lib/confirm";
 import { userCtx } from "@/lib/db";
 import { deleteEntities, restoreEntities } from "@/repo/entities";
-import { addToInvestigation, INVESTIGATION_SUMMARY_TABLES, listInvestigations } from "@/repo/investigations";
+import { addToInvestigation } from "@/repo/investigations";
 import { addTag } from "@/repo/tags";
 import { quantity, ROLE_OPTIONS } from "./list-format";
 import { TagInput } from "./list-tag-input";
-
-export function useInvestigationOptions() {
-  const { data, error } = useDb(
-    ["entity-lists", "investigations"],
-    (db) => listInvestigations(db),
-    INVESTIGATION_SUMMARY_TABLES,
-  );
-  return { options: data?.map((i) => ({ value: i.id, label: i.title })), error };
-}
 
 const items = (n: number) => quantity(n, "entidade", "entidades");
 
@@ -116,20 +108,20 @@ function ActionPopover({
 
 function AddToInvestigation({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   const active = useUi((s) => s.investigationId);
-  const { options } = useInvestigationOptions();
+  const { data: investigations } = useInvestigations();
   const [picked, setPicked] = useState<string | null>(null);
   const [role, setRole] = useState<MemberRole>("related");
-  const target = options?.find((o) => o.value === (picked ?? active));
+  const target = investigations?.find((i) => i.id === (picked ?? active));
   const add = useAction(
-    async ({ value, label }: { value: string; label: string }) => {
-      await addToInvestigation(userCtx(), value, ids, role);
-      toast.show(`${items(ids.length)} em ${label}`);
+    async ({ id, title }: Investigation) => {
+      await addToInvestigation(userCtx(), id, ids, role);
+      toast.show(`${items(ids.length)} em ${title}`);
       onDone();
     },
     { error: "Não foi possível adicionar à investigação" },
   );
 
-  if (options?.length === 0) {
+  if (investigations?.length === 0) {
     return <p className="text-sm text-muted-foreground">Nenhuma investigação ainda. Crie uma em Investigações.</p>;
   }
   const submit = (e: FormEvent) => {
@@ -139,7 +131,11 @@ function AddToInvestigation({ ids, onDone }: { ids: string[]; onDone: () => void
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <Field label="Investigação">
-        <Select value={target?.value ?? null} onValueChange={setPicked} options={options ?? []} />
+        <Select
+          value={target?.id ?? null}
+          onValueChange={setPicked}
+          options={(investigations ?? []).map((i) => ({ value: i.id, label: i.title }))}
+        />
       </Field>
       <Field label="Papel" hint="Quem já é membro mantém o papel atual.">
         <Select value={role} onValueChange={setRole} options={ROLE_OPTIONS} />

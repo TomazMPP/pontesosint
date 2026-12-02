@@ -13,14 +13,6 @@ export const KIND_PLURAL: Record<SearchKind, string> = {
   investigation: "Investigações",
 };
 
-/** Value of the scope filter for every investigation at once. */
-export const GLOBAL = "global";
-
-/** The scope in the URL, else the active investigation. One that no longer exists is no place to look in. */
-export function pickScope(chosen: string | null, activeId: string | null, existing: { id: string }[]): string {
-  return existing.find((i) => i.id === (chosen ?? activeId))?.id ?? GLOBAL;
-}
-
 export interface HitGroup {
   kind: SearchKind;
   hits: SearchHit[];

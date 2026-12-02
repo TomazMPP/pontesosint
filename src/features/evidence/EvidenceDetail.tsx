@@ -28,6 +28,7 @@ import {
   type EvidenceView,
 } from "@/repo/evidence";
 import { addEvidenceToInvestigation } from "@/repo/investigations";
+import { useInvestigations } from "@/features/investigations/scope";
 import { userCtx } from "@/lib/db";
 import { confirmAction } from "@/lib/confirm";
 import { ipc } from "@/lib/ipc";
@@ -57,7 +58,6 @@ import { CopyValue } from "./CopyValue";
 import { useEdits } from "./edits";
 import { KIND_OPTIONS } from "./EvidenceFields";
 import { EvidenceViewer } from "./EvidenceViewer";
-import { useInvestigations } from "./hooks";
 import { citedTarget, exportName, vaultMessage } from "./view";
 
 const NO_PATCH: EvidencePatch = {};
@@ -395,7 +395,7 @@ function History({ id }: { id: string }) {
 }
 
 function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
-  const investigations = useInvestigations();
+  const { data: investigations = [] } = useInvestigations();
   const add = useAction((invId: string) => addEvidenceToInvestigation(userCtx(), invId, [evidence.id]), {
     success: "Evidência adicionada à investigação",
     error: "Não foi possível adicionar à investigação. Nada mudou.",

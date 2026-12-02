@@ -15,15 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
+import { GLOBAL, scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
 import { BatchActions } from "./BatchActions";
 import { EvidenceDetail } from "./EvidenceDetail";
 import { KIND_OPTIONS } from "./EvidenceFields";
-import { useInvestigationsQuery, useWidth } from "./hooks";
+import { useWidth } from "./hooks";
 import { ImportDialog } from "./ImportDialog";
 import { matchesQuery } from "./view";
 
-/** The whole base, even with an investigation open. */
-const GLOBAL = "global";
 const TABLES = [...EVIDENCE_TABLES, "citation", "source", "investigation_evidence"];
 const LIMIT = 1000;
 const ALL_KINDS = [{ value: "all" as const, label: "Todos os tipos" }, ...KIND_OPTIONS];
@@ -152,14 +151,13 @@ export function EvidencePage() {
   const focusDetail = useRef(false);
   const { ref: listRef, width } = useWidth();
 
-  const { data: investigations, error: investigationsError } = useInvestigationsQuery();
-  // One that was deleted or never existed is not a place to look in.
-  const investigationId = investigations?.find((i) => i.id === (params.get("scope") ?? active))?.id;
+  const { data: investigations, error: investigationsError } = useInvestigations();
+  const investigationId = scopeOf(params.get("scope"), active, investigations ?? []);
   const { data, error: listError } = useDb(
-    ["evidence-page", investigationId ?? null, kind, deleted],
+    ["evidence-page", investigationId, kind, deleted],
     (db) =>
       listEvidence(db, {
-        investigationId,
+        investigationId: investigationId ?? undefined,
         kind: kind === "all" ? undefined : kind,
         onlyDeleted: deleted,
         limit: LIMIT,
@@ -269,16 +267,7 @@ export function EvidencePage() {
                 className="h-7 w-40"
               />
               {investigations && investigations.length > 0 && (
-                <Select
-                  value={investigationId ?? GLOBAL}
-                  onValueChange={setScope}
-                  options={[
-                    { value: GLOBAL, label: "Base global" },
-                    ...investigations.map((i) => ({ value: i.id, label: i.title })),
-                  ]}
-                  aria-label="Filtrar por investigação"
-                  className="h-7 w-44"
-                />
+                <ScopeSelect value={investigationId} investigations={investigations} onChange={setScope} />
               )}
               <Button
                 variant={deleted ? "secondary" : "ghost"}
@@ -336,7 +325,7 @@ export function EvidencePage() {
       <ImportDialog
         open={importing !== null}
         onOpenChange={(next) => setImporting(next ? 0 : null)}
-        investigationId={active}
+        investigationId={investigationId}
         drops={importing ?? 0}
       />
     </Page>

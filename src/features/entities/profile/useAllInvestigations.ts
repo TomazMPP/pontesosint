@@ -5,7 +5,7 @@ import { listInvestigations } from "@/repo/investigations";
 const NONE: Investigation[] = [];
 
 /** All of them, deleted ones included: statements may still refer to those. */
-export function useInvestigations(): Investigation[] {
+export function useAllInvestigations(): Investigation[] {
   const { data } = useDb(
     ["profile-investigations"],
     (db) => listInvestigations(db, { includeDeleted: true }),

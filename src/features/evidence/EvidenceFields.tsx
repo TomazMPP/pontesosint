@@ -3,8 +3,8 @@ import { EntityMultiPicker } from "@/components/domain/entity-picker";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { EVIDENCE_KIND_LABEL, EVIDENCE_KINDS } from "@/domain/model";
+import { useInvestigations } from "@/features/investigations/scope";
 import type { EvidenceDraft } from "./draft";
-import { useInvestigations } from "./hooks";
 import { urlError } from "./view";
 
 const NO_INVESTIGATION = "none";
@@ -20,7 +20,7 @@ export function EvidenceFields({
   onChange: (patch: Partial<EvidenceDraft>) => void;
   urlRequired?: boolean;
 }) {
-  const investigations = useInvestigations();
+  const { data: investigations = [] } = useInvestigations();
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Field label="Título" className="sm:col-span-2">

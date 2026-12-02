@@ -4,7 +4,7 @@ import { EvidencePicker } from "@/components/domain/evidence-picker";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DATE_HINT, type DraftErrors, type StatementDraft } from "./statement";
-import { useInvestigations } from "./useInvestigations";
+import { useAllInvestigations } from "./useAllInvestigations";
 
 const NONE = "none";
 
@@ -29,7 +29,7 @@ export function StatementFields({
   /** Nobody accepted the statement yet, so it cannot become a fact. */
   pending?: boolean;
 }) {
-  const investigations = useInvestigations();
+  const investigations = useAllInvestigations();
   const scopes = [
     { value: NONE, label: "Base global" },
     ...investigations

@@ -11,6 +11,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENTITY_TYPE_LABEL, ENTITY_TYPES, type Entity, type EntityType, type MemberRole } from "@/domain/model";
 import { normalizeText } from "@/domain/normalize";
+import { useInvestigations } from "@/features/investigations/scope";
 import { db, userCtx } from "@/lib/db";
 import {
   createEntity,
@@ -21,7 +22,6 @@ import {
   restoreEntities,
 } from "@/repo/entities";
 import { addToInvestigation } from "@/repo/investigations";
-import { useInvestigationOptions } from "./list-actions";
 import { isSelector, ROLE_OPTIONS } from "./list-format";
 import {
   betterType,
@@ -96,10 +96,10 @@ function NewEntityForm({
   const errors = attempted ? draftErrors(draft) : {};
 
   const active = useUi((s) => s.investigationId);
-  const { options: investigations } = useInvestigationOptions();
+  const { data: investigations } = useInvestigations();
   const wanted = pickedInvestigation ?? (investigationId === undefined ? active : investigationId);
   // The active investigation may have been deleted.
-  const investigation = investigations?.find((o) => o.value === wanted)?.value;
+  const investigation = investigations?.find((i) => i.id === wanted)?.id;
 
   const key = draftKey(draft);
   const { data: existing, refetch } = useDb(
@@ -223,7 +223,10 @@ function NewEntityForm({
           <Select
             value={investigation ?? NONE}
             onValueChange={setPickedInvestigation}
-            options={[{ value: NONE, label: "Nenhuma (base global)" }, ...(investigations ?? [])]}
+            options={[
+              { value: NONE, label: "Nenhuma (base global)" },
+              ...(investigations ?? []).map((i) => ({ value: i.id, label: i.title })),
+            ]}
           />
         </Field>
         {investigation && (

@@ -10,22 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Kbd, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
-import { ENTITY_TYPE_PLURAL, type EntityType } from "@/domain/model";
+import { ENTITY_TYPE_PLURAL, type EntityType, type Investigation } from "@/domain/model";
+import { scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
 import type { ReviewState } from "@/repo/core";
 import { ENTITY_TABLES, listEntities } from "@/repo/entities";
 import { TAG_TABLES } from "@/repo/tags";
 import { EntityTable } from "./EntityTable";
-import { SelectionActions, useInvestigationOptions } from "./list-actions";
-import {
-  CLEARED,
-  GLOBAL,
-  isFiltered,
-  readFilters,
-  REVIEW_STATES,
-  scopeOf,
-  withFilters,
-  type ListFilters,
-} from "./list-filters";
+import { SelectionActions } from "./list-actions";
+import { CLEARED, isFiltered, readFilters, REVIEW_STATES, withFilters, type ListFilters } from "./list-filters";
 import { quantity } from "./list-format";
 import { useAllTags } from "./list-tag-input";
 import { NewEntityDialog } from "./NewEntityDialog";
@@ -69,8 +61,8 @@ export function EntityList({
   const single = types.length === 1 ? types[0] : undefined;
 
   const activeId = useUi((s) => s.investigationId);
-  const { options: investigations, error: investigationsError } = useInvestigationOptions();
-  const investigationId = scopeOf(filters.scope, activeId, investigations?.map((o) => o.value) ?? []);
+  const { data: investigations, error: investigationsError } = useInvestigations();
+  const investigationId = scopeOf(filters.scope, activeId, investigations ?? []);
 
   const { data, error: listError } = useDb(
     ["entity-lists", types, type, q, review, tag, deleted, investigationId],
@@ -198,7 +190,7 @@ function FilterBar({
 }: {
   filters: ListFilters;
   types: readonly EntityType[];
-  investigations: { value: string; label: string }[];
+  investigations: Investigation[];
   /** The one the list shows. Null: the whole base. */
   investigationId: string | null;
   onScope: (scope: string) => void;
@@ -221,13 +213,7 @@ function FilterBar({
         />
       )}
       {investigations.length > 0 && (
-        <Select
-          value={investigationId ?? GLOBAL}
-          onValueChange={onScope}
-          options={[{ value: GLOBAL, label: "Base global" }, ...investigations]}
-          aria-label="Investigação"
-          className="h-7 w-44"
-        />
+        <ScopeSelect value={investigationId} investigations={investigations} onChange={onScope} />
       )}
       <Select
         value={filters.review ?? "all"}

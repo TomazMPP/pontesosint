@@ -12,9 +12,6 @@ export interface ListFilters {
   deleted: boolean;
 }
 
-/** The scope of the whole base, even with an investigation open. */
-export const GLOBAL = "global";
-
 export const REVIEW_STATES: readonly ReviewState[] = ["pending", "accepted", "rejected"];
 
 const oneOf = <T extends string>(value: string | null, options: readonly T[]): T | null =>
@@ -43,14 +40,6 @@ export function withFilters(params: URLSearchParams, patch: Partial<ListFilters>
   if (patch.tag !== undefined) put("tag", patch.tag);
   if (patch.deleted !== undefined) put("deleted", patch.deleted ? "1" : null);
   return next;
-}
-
-/**
- * The investigation the list shows, or null for the whole base. One that is not
- * in `ids`, because it was deleted or never existed, is not a place to look in.
- */
-export function scopeOf(scope: string | null, activeId: string | null, ids: readonly string[]): string | null {
-  return ids.find((id) => id === (scope ?? activeId)) ?? null;
 }
 
 /** Every filter off. The scope stays: it says where to look, not what to leave out. */

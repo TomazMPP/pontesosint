@@ -11,10 +11,10 @@ import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { STATUSES, STATUS_LABEL, type Status } from "@/domain/model";
-import { INVESTIGATION_SUMMARY_TABLES, listInvestigations } from "@/repo/investigations";
+import { GLOBAL, scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
 import { search, type SearchKind } from "@/repo/search";
 import { ResultList } from "./ResultList";
-import { GLOBAL, KIND_PLURAL, countText, groupHits, hasShortTerm, pickScope } from "./results";
+import { KIND_PLURAL, countText, groupHits, hasShortTerm } from "./results";
 
 const LIMIT = 300;
 const TABLES = [
@@ -66,24 +66,19 @@ function useSearchUrl() {
 export function SearchPage() {
   const { q, text, type, scope, setScope } = useSearchUrl();
   const activeId = useUi((s) => s.investigationId);
-  const investigations = useDb(
-    ["search-page", "investigations"],
-    (db) => listInvestigations(db),
-    INVESTIGATION_SUMMARY_TABLES,
-  );
+  const investigations = useInvestigations();
   const [kind, setKind] = useState<SearchKind | "all">("all");
   const [status, setStatus] = useState<Status | "all">("all");
   const [inactive, setInactive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const picked = pickScope(scope, activeId, investigations.data ?? []);
-  const investigationId = picked === GLOBAL ? undefined : picked;
+  const investigationId = scopeOf(scope, activeId, investigations.data ?? []);
   const { data, error } = useDb(
-    ["search-page", "hits", q, investigationId ?? null, status, inactive],
+    ["search-page", "hits", q, investigationId, status, inactive],
     (db) =>
       search(db, q, {
-        investigationId,
+        investigationId: investigationId ?? undefined,
         statuses: status === "all" ? undefined : [status],
         includeInactive: inactive,
         limit: LIMIT,
@@ -130,16 +125,11 @@ export function SearchPage() {
           />
           <div className="flex flex-wrap items-center gap-2">
             {!!investigations.data?.length && (
-              <Select
-                value={picked}
+              <ScopeSelect
+                value={investigationId}
+                investigations={investigations.data}
                 // Back to the active investigation, the search follows it again.
-                onValueChange={(v) => setScope(v === activeId ? "" : v)}
-                options={[
-                  { value: GLOBAL, label: "Base global" },
-                  ...investigations.data.map((i) => ({ value: i.id, label: i.title })),
-                ]}
-                aria-label="Filtrar por investigação"
-                className="h-7 w-48"
+                onChange={(v) => setScope(v === activeId ? "" : v)}
               />
             )}
             <Select
