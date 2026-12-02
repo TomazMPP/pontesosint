@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { NOTE_KINDS, type Relation } from "@/domain/model";
 import { anyNotByPerson, type ProvenanceTable } from "@/repo/agent";
-import { entityHistory } from "@/repo/audit";
+import { auditPayload, entityHistory } from "@/repo/audit";
 import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities";
 import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence } from "@/repo/evidence";
 import { listNotes } from "@/repo/notes";
@@ -39,11 +39,12 @@ const byMachine = (rows: { origin: string }[]) => rows.some((r) => r.origin !== 
 
 const HIT_TABLES: ProvenanceTable[] = ["entity", "attribute", "relation", "evidence", "note"];
 
-/** Evidence hits show text of the evidence, whoever registered it. */
+/** Evidence hits show text of the evidence, whoever registered it. A statement comes with the label of its entity. */
 async function hitsUntrusted(ctx: ToolCtx, hits: SearchHit[]): Promise<boolean> {
   if (hits.some((h) => h.kind === "evidence")) return true;
   for (const table of HIT_TABLES) {
     const ids = hits.filter((h) => h.kind === table).map((h) => h.refId);
+    if (table === "entity") ids.push(...hits.flatMap((h) => h.parentId ?? []));
     if (await anyNotByPerson(ctx.db, table, ids)) return true;
   }
   return false;
@@ -174,6 +175,8 @@ const getEvidenceTool = agentTool({
       citationsOfEvidence(ctx.db, evidenceId),
     ]);
     const text = withText ? evidence.content_text : null;
+    const byPerson = evidence.origin === "user" && citations.every((c) => c.target_label === null);
+    const entityIds = entities.map((e) => e.id);
     return {
       summary: withText ? "Evidência, com texto" : "Evidência, só metadados",
       forModel: json({
@@ -191,7 +194,7 @@ const getEvidenceTool = agentTool({
         cited_by: citations.map((c) => ({ type: c.target_type, id: c.target_id, stance: c.stance, label: c.target_label })),
         ...(withText && { text: text?.slice(0, MAX_TEXT) ?? null, text_cut: (text?.length ?? 0) > MAX_TEXT }),
       }),
-      untrusted: text !== null || evidence.origin !== "user" || citations.some((c) => c.target_label !== null),
+      untrusted: text !== null || !byPerson || (await anyNotByPerson(ctx.db, "entity", entityIds)),
     };
   },
 });
@@ -308,7 +311,8 @@ const entityHistoryTool = agentTool({
       after: h.after?.slice(0, 400) ?? null,
       reason: h.reason,
     }));
-    return list(view, "mudanças", rows.some((h) => h.actor !== "user"));
+    // A quote is text of the evidence, whoever cited it.
+    return list(view, "mudanças", rows.some((h) => h.actor !== "user" || auditPayload(h).after?.quote));
   },
 });
 
