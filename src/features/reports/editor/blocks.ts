@@ -1,5 +1,5 @@
 /** Inserting and moving the blocks of a section. */
-import type { Node as PMNode } from "@tiptap/pm/model";
+import type { Node as PMNode, NodeType } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
 interface Place {
@@ -31,11 +31,16 @@ export function insertBlock(state: EditorState, node: PMNode): Transaction | nul
   return tr.setSelection(selection).scrollIntoView();
 }
 
+/** Whether the text after the selection takes a node of this type. */
+export function takesInline(state: EditorState, type: NodeType): boolean {
+  const { $to } = state.selection;
+  return $to.parent.canReplaceWith($to.index(), $to.index(), type);
+}
+
 /** Puts a node of the text after the selection. `null` where the text does not take it. */
 export function insertInline(state: EditorState, node: PMNode): Transaction | null {
+  if (!takesInline(state, node.type)) return null;
   const { $to } = state.selection;
-  const index = $to.index();
-  if (!$to.parent.canReplaceWith(index, index, node.type)) return null;
   const tr = state.tr.insert($to.pos, node);
   return tr.setSelection(Selection.near(tr.doc.resolve($to.pos + node.nodeSize))).scrollIntoView();
 }

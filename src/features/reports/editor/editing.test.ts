@@ -1,7 +1,8 @@
 import { NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { para, words } from "@/repo/report-testing";
+import { cites, para, words } from "@/repo/report-testing";
 import type { ReportIssue } from "@/repo/report-validate";
+import { editableNode } from "./actions";
 import { insertBlock, insertInline, moveBlock } from "./blocks";
 import { keepsSections } from "./guard";
 import { IssueMarks, issuePosition, positionOf, showIssues } from "./issues";
@@ -116,6 +117,34 @@ describe("citations", () => {
     const at = find(base.doc, (n) => n.type.name === "entityCard");
     const state = base.apply(base.tr.setSelection(NodeSelection.create(base.doc, at)));
     expect(insertInline(state, citation())).toBeNull();
+  });
+});
+
+describe("editing", () => {
+  const base = editorState({
+    summary: [
+      para(words("texto"), cites("ev1")),
+      { type: "keyJudgment", attrs: { likelihood: "likely", confidence: "low", basis: [] }, content: [words("julgamento")] },
+      suggests(para(words("sugestão"))),
+    ],
+  });
+  const selected = (name: string) => {
+    const at = find(base.doc, (n) => n.type.name === name);
+    return base.apply(base.tr.setSelection(NodeSelection.create(base.doc, at)));
+  };
+
+  it("takes the selected node", () => {
+    expect(editableNode(selected("citation"))?.attrs.evidenceId).toBe("ev1");
+  });
+
+  it("takes the judgment around the cursor", () => {
+    expect(editableNode(cursorIn(base, "julgamento"))?.type.name).toBe("keyJudgment");
+  });
+
+  it("takes neither text nor a suggestion", () => {
+    expect(editableNode(selected("paragraph"))).toBeNull();
+    expect(editableNode(selected("suggestion"))).toBeNull();
+    expect(editableNode(cursorIn(base, "sugestão"))).toBeNull();
   });
 });
 
