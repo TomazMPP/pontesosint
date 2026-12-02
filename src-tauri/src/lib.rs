@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod error;
+mod reports;
 mod secrets;
 mod tools;
 mod vault;
@@ -37,6 +38,8 @@ pub fn run() {
             commands::wmn_cancel,
             commands::native_confirm,
             commands::app_info,
+            reports::report_export_pdf,
+            reports::report_save_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
