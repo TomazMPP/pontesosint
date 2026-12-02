@@ -1,3 +1,4 @@
+mod backup;
 mod commands;
 mod db;
 mod error;
@@ -35,6 +36,8 @@ pub fn run() {
             commands::wmn_info,
             commands::wmn_scan,
             commands::wmn_cancel,
+            commands::backup_create,
+            commands::backup_restore,
             commands::native_confirm,
             commands::app_info,
         ])

@@ -73,11 +73,55 @@ impl Vault {
         Ok(Self { root })
     }
 
-    fn blob_path(&self, sha: &str) -> AppResult<PathBuf> {
+    /// Path of a blob inside a vault: `ab/cd/<sha256>`.
+    pub fn relative(sha: &str) -> AppResult<PathBuf> {
         if !valid_hash(sha) {
             return Err(AppError::msg("invalid sha256"));
         }
-        Ok(self.root.join(&sha[0..2]).join(&sha[2..4]).join(sha))
+        Ok(Path::new(&sha[0..2]).join(&sha[2..4]).join(sha))
+    }
+
+    pub fn blob_path(&self, sha: &str) -> AppResult<PathBuf> {
+        Ok(self.root.join(Self::relative(sha)?))
+    }
+
+    /// Hash of every blob in the vault, in order. Contents are not checked.
+    pub fn list(&self) -> AppResult<Vec<String>> {
+        fn names(dir: &Path) -> AppResult<Vec<String>> {
+            let mut out = Vec::new();
+            for entry in fs::read_dir(dir)? {
+                out.extend(entry?.file_name().into_string().ok());
+            }
+            out.sort();
+            Ok(out)
+        }
+        let prefix = |n: &String| n.len() == 2;
+        let mut out = Vec::new();
+        for a in names(&self.root)?.iter().filter(|n| prefix(n)) {
+            let dir = self.root.join(a);
+            for b in names(&dir)?.iter().filter(|n| prefix(n)) {
+                let found = names(&dir.join(b))?;
+                out.extend(found.into_iter().filter(|n| valid_hash(n) && n.starts_with(&format!("{a}{b}"))));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Takes in a file that should have this hash, replacing a damaged copy.
+    pub fn adopt(&self, path: &Path, sha: &str) -> AppResult<()> {
+        if self.read(sha).is_ok() {
+            return Ok(());
+        }
+        let bytes = fs::read(path)?;
+        if sha256_hex(&bytes) != sha {
+            return Err(AppError::msg("artifact failed integrity check"));
+        }
+        let dest = self.blob_path(sha)?;
+        if dest.exists() {
+            fs::remove_file(&dest)?;
+        }
+        self.put(&bytes)?;
+        Ok(())
     }
 
     pub fn put(&self, bytes: &[u8]) -> AppResult<StoredBlob> {

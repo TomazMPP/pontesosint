@@ -22,7 +22,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.43.0", features = ["bundled", "serde_json", "hooks"] }
+rusqlite = { version = "0.43.0", features = ["backup", "bundled", "hooks", "serde_json"] }
 sha2 = "0.11.3"
 hex = "0.4.3"
 thiserror = "2.0.21"

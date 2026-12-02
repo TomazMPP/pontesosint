@@ -56,6 +56,13 @@ impl Db {
         Self::init(Connection::open_in_memory()?)
     }
 
+    /// An empty database in memory with only these migrations applied.
+    pub fn at(migrations: &[(&str, &str)]) -> AppResult<Self> {
+        let db = Self::init(Connection::open_in_memory()?)?;
+        db.apply(migrations)?;
+        Ok(db)
+    }
+
     fn init(mut conn: Connection) -> AppResult<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
@@ -84,6 +91,10 @@ impl Db {
 
     /// Applies pending migrations inside one transaction each.
     pub fn migrate(&self) -> AppResult<Vec<String>> {
+        self.apply(MIGRATIONS)
+    }
+
+    fn apply(&self, migrations: &[(&str, &str)]) -> AppResult<Vec<String>> {
         self.with_conn(|conn| {
             conn.execute_batch(
                 "CREATE TABLE IF NOT EXISTS _migrations (
@@ -92,7 +103,7 @@ impl Db {
                  );",
             )?;
             let mut applied = Vec::new();
-            for (name, sql) in MIGRATIONS {
+            for (name, sql) in migrations {
                 let done: bool = conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM _migrations WHERE name = ?1)",
                     [name],

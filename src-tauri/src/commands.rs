@@ -14,6 +14,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
+use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
 use crate::error::{AppError, AppResult};
 use crate::secrets;
@@ -148,6 +149,27 @@ pub async fn wmn_info() -> AppResult<wmn::Info> {
     wmn::info()
 }
 
+/// Holds the only scan slot and frees it however the work ends.
+struct ScanSlot<'a>(&'a Mutex<Option<watch::Sender<bool>>>);
+
+impl Drop for ScanSlot<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut scan) = self.0.lock() {
+            *scan = None;
+        }
+    }
+}
+
+fn take_scan_slot(state: &AppState) -> AppResult<(ScanSlot<'_>, watch::Receiver<bool>)> {
+    let mut scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    if scan.is_some() {
+        return Err(AppError::msg("Já há uma busca por nome de usuário em andamento."));
+    }
+    let (stop, stopped) = watch::channel(false);
+    *scan = Some(stop);
+    Ok((ScanSlot(&state.scan), stopped))
+}
+
 /// Runs the scan described by a `tool_run` row that is `running`.
 #[tauri::command]
 pub async fn wmn_scan(
@@ -155,26 +177,8 @@ pub async fn wmn_scan(
     run_id: String,
     on_event: Channel<wmn::Event>,
 ) -> AppResult<wmn::Summary> {
-    /// Frees the slot however the scan ends.
-    struct Slot<'a>(&'a Mutex<Option<watch::Sender<bool>>>);
-    impl Drop for Slot<'_> {
-        fn drop(&mut self) {
-            if let Ok(mut scan) = self.0.lock() {
-                *scan = None;
-            }
-        }
-    }
-
     let input = wmn::run_input(&state.db, &run_id)?;
-    let (stop, stopped) = watch::channel(false);
-    {
-        let mut scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
-        if scan.is_some() {
-            return Err(AppError::msg("Já há uma busca por nome de usuário em andamento."));
-        }
-        *scan = Some(stop);
-    }
-    let _slot = Slot(&state.scan);
+    let (_slot, stopped) = take_scan_slot(&state)?;
     // A closed window does not undo requests already made: keep recording.
     let emit = |e| {
         let _ = on_event.send(e);
@@ -187,6 +191,63 @@ pub async fn wmn_scan(
 pub async fn wmn_cancel(state: State<'_, AppState>) -> AppResult<bool> {
     let scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
     Ok(scan.as_ref().is_some_and(|stop| stop.send(true).is_ok()))
+}
+
+// ------------------------------------------------------------------ backup
+
+/// Writes a backup inside a folder chosen in the native dialog.
+#[tauri::command]
+pub async fn backup_create(app: AppHandle) -> AppResult<Option<Summary>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Onde guardar o backup").blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let parent = picked.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
+        let state = app.state::<AppState>();
+        let version = app.package_info().version.to_string();
+        backup::create(&state.db, &state.vault, &parent, &version).map(Some)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("task failed: {e}")))?
+}
+
+/// Replaces the base with a backup chosen and confirmed in native dialogs.
+/// Nothing in the webview can pick the folder or answer for the user.
+#[tauri::command]
+pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (_slot, _) = take_scan_slot(&state)?;
+        let Some(picked) = app.dialog().file().set_title("Escolha a pasta do backup").blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let dir = picked.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
+        let found = backup::verify(&dir)?;
+        let message = format!(
+            "Backup de {} (versão {})\n\nInvestigações: {}\nEntidades: {}\nEvidências: {}\nArquivos: {}{}\n\n\
+             Tudo o que está na base agora será substituído. Uma cópia do banco atual fica guardada na pasta de dados.",
+            found.created_at,
+            found.app_version,
+            found.investigations,
+            found.entities,
+            found.evidence,
+            found.blobs,
+            if found.missing > 0 { format!(" ({} já faltavam)", found.missing) } else { String::new() },
+        );
+        let confirmed = app
+            .dialog()
+            .message(message)
+            .title("Restaurar backup")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Restaurar".into(), "Cancelar".into()))
+            .blocking_show();
+        if !confirmed {
+            return Ok(None);
+        }
+        backup::restore(&state.db, &state.vault, &state.data_dir, &dir).map(Some)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("task failed: {e}")))?
 }
 
 // ------------------------------------------------------------------ misc
