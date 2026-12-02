@@ -203,6 +203,7 @@ export function DataTable<T>({
                   className={cn(
                     "sticky top-0 z-10 h-8 border-b border-border bg-background px-3 text-left text-2xs font-medium tracking-wide text-faint-foreground uppercase first:pl-6 last:pr-6",
                     c.align === "right" && "text-right",
+                    c.className,
                   )}
                 >
                   {c.sort ? (
