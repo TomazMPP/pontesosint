@@ -20,6 +20,7 @@ const hit = (kind: SearchKind, refId: string): SearchHit => ({
   retracted: false,
   updatedAt: null,
   score: 0,
+  noteEntityId: null,
   match: "word",
 });
 

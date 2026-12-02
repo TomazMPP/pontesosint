@@ -11,7 +11,7 @@ import { Bot, FolderPlus, Moon, PanelRight, Search, Sun, UserPlus, Shapes, type 
 import { useUi } from "@/app/store";
 import { useDb } from "@/app/query";
 import { hitHref } from "@/app/links";
-import { search } from "@/repo/search";
+import { search, type SearchHit } from "@/repo/search";
 import { normalizeText } from "@/domain/normalize";
 import { HitIcon, HitText, hitKindLabel } from "@/components/domain/search-hit";
 import { Kbd, Spinner } from "@/components/ui/misc";
@@ -56,6 +56,13 @@ export function CommandPalette() {
   const go = (to: string) => {
     close();
     navigate(to);
+  };
+
+  const openHit = (hit: SearchHit) => {
+    const href = hitHref(hit);
+    if (href) return go(href);
+    close();
+    useUi.getState().select({ kind: hit.kind, id: hit.refId });
   };
 
   const commands: Cmd[] = useMemo(() => {
@@ -145,7 +152,7 @@ export function CommandPalette() {
               {hits.length > 0 && (
                 <Command.Group heading="Resultados" className={groupClass}>
                   {hits.map((h) => (
-                    <Item key={`${h.kind}:${h.refId}`} value={`hit:${h.kind}:${h.refId}`} onSelect={() => go(hitHref(h))}>
+                    <Item key={`${h.kind}:${h.refId}`} value={`hit:${h.kind}:${h.refId}`} onSelect={() => openHit(h)}>
                       <HitIcon hit={h} />
                       <HitText hit={h} />
                       <span className="shrink-0 text-2xs text-faint-foreground">{hitKindLabel(h)}</span>

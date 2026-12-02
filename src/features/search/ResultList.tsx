@@ -52,6 +52,12 @@ export function ResultList({
   const isSelected = (h: SearchHit) => selection?.kind === h.kind && selection.id === h.refId;
   const show = (h: SearchHit) => useUi.getState().select({ kind: h.kind, id: h.refId });
 
+  const openHit = (h: SearchHit) => {
+    const href = hitHref(h);
+    if (href) navigate(href);
+    else show(h);
+  };
+
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     const options = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
     const at = options.indexOf(e.target as HTMLElement);
@@ -70,7 +76,7 @@ export function ResultList({
       else options[Math.min(step[e.key], options.length - 1)].focus();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      navigate(hitHref(hits[at]));
+      openHit(hits[at]);
     }
   };
 
@@ -97,7 +103,7 @@ export function ResultList({
                 if (!isSelected(hit)) show(hit);
               }}
               onClick={() => show(hit)}
-              onDoubleClick={() => navigate(hitHref(hit))}
+              onDoubleClick={() => openHit(hit)}
               className={cn(
                 // The margin keeps a focused row clear of the sticky heading.
                 "flex min-h-9 scroll-mt-8 cursor-default flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/60 px-6 py-1 text-sm outline-none hover:bg-accent/50 focus-visible:bg-accent",

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { hitHref } from "@/app/links";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { Ctx } from "./core";
 import { createEntity, reviewEntity } from "./entities";
 import { createEvidence } from "./evidence";
 import { createInvestigation } from "./investigations";
+import { createNote } from "./notes";
 import { findDuplicateCandidates, search } from "./search";
 import { addAttribute, addRelation, retractAttribute, retractRelation, reviewAttribute } from "./statements";
 
@@ -81,6 +83,32 @@ describe("search", () => {
     expect(all.map((h) => h.refId).sort()).toEqual([rejected.id, bad.id, gone.id].sort());
     expect(all.find((h) => h.refId === gone.id)).toMatchObject({ retracted: true, parentLabel: "Ana", snippet: "Anaclara" });
     expect(all.find((h) => h.refId === bad.id)?.reviewState).toBe("rejected");
+  });
+
+  it("finds retracted relations whatever the accents", async () => {
+    const [a, b] = [await person("Ana"), await person("Bia")];
+    const r = await addRelation(user, { sourceId: a.id, targetId: b.id, type: "knows", label: "Sócias na ÁGUA Viva" });
+    await retractRelation(user, r.id, "Engano");
+    expect(await ids("socias agua", { includeInactive: true })).toEqual([r.id]);
+    expect(await ids("ÁGUA", { includeInactive: true })).toEqual([r.id]);
+  });
+
+  it("says where a note can be opened and names it by its first words", async () => {
+    const ana = await person("Ana");
+    const inv = await createInvestigation(user, { title: "Caso" });
+    const body = "Encontro no mercado municipal com duas pessoas que ninguém reconheceu até agora";
+    const loose = await createNote(user, { body });
+    const linked = await createNote(user, { title: "Encontro", body: "x", entityIds: [ana.id] });
+    const inCase = await createNote(user, { title: "Encontro", body: "y", entityIds: [ana.id], investigationId: inv.id });
+    const hits = await search(db, "encontro");
+    const href = (id: string) => hitHref(hits.find((h) => h.refId === id)!);
+    expect(href(loose.id)).toBeNull();
+    expect(href(linked.id)).toBe(`/entity/${ana.id}?tab=notes&note=${linked.id}`);
+    expect(href(inCase.id)).toBe(`/investigations/${inv.id}?tab=notes&note=${inCase.id}`);
+    expect(hits.find((h) => h.refId === loose.id)).toMatchObject({
+      title: "Encontro no mercado municipal com duas pessoas que ninguém…",
+      titleHl: "Encontro no mercado municipal com duas pessoas que ninguém…",
+    });
   });
 
   it("finds retracted relations by label, with wildcards as plain text", async () => {

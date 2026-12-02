@@ -30,6 +30,8 @@ export interface SearchHit {
   snippet: string;
   /** Platform of an account hit, so equal handles on different sites differ. */
   platform: string | null;
+  /** An entity the note is linked to, where it can be opened when it has no investigation. */
+  noteEntityId: string | null;
   /** Attributes and relations only. */
   status: Status | null;
   confidence: number | null;
@@ -52,6 +54,7 @@ interface RawHit {
   title_hl: string;
   snippet: string;
   platform: string | null;
+  note_entity: string | null;
   status: Status | null;
   confidence: number | null;
   review_state: ReviewState | null;
@@ -131,9 +134,12 @@ async function runIndex(
   const active = opts.includeInactive ? "" : `AND coalesce(${review}, 'accepted') <> 'rejected'`;
   return db.select<RawHit>(
     `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
-            d.title, highlight(${table}, 0, ?, ?) AS title_hl,
+            CASE WHEN d.kind = 'note' AND d.title = '' THEN substr(n.body, 1, 200) ELSE d.title END AS title,
+            highlight(${table}, 0, ?, ?) AS title_hl,
             snippet(${table}, 1, ?, ?, '…', 14) AS snippet, bm25(${table}, 4.0, 1.0, 2.0) AS score,
             CASE WHEN ent.type = 'account' THEN json_extract(ent.data, '$.platform') END AS platform,
+            (SELECT ne.entity_id FROM note_entity ne JOIN entity x ON x.id = ne.entity_id
+              WHERE ne.note_id = n.id AND x.deleted_at IS NULL ORDER BY x.created_at, x.id LIMIT 1) AS note_entity,
             coalesce(att.status, rel.status) AS status,
             coalesce(att.confidence, rel.confidence, n.confidence) AS confidence,
             ${review} AS review_state,
@@ -171,30 +177,34 @@ async function retractedHits(db: SqlDriver, q: string, opts: SearchOptions): Pro
   const scope = scopeSql(opts.investigationId);
   const kinds = kindsSql(opts.kinds);
   const status = statusSql("d.status", opts.statuses);
-  return db.select<RawHit>(
+  const rows = await db.select<RawHit>(
     `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
             d.title, d.title AS title_hl, d.snippet, NULL AS platform, d.status, d.confidence,
-            d.review_state, d.origin, 1 AS retracted, d.updated_at, 0 AS score
+            NULL AS note_entity, d.review_state, d.origin, 1 AS retracted, d.updated_at, 0 AS score
      FROM (
        SELECT 'attribute' AS kind, id AS ref_id, entity_id AS parent_id, prop AS title, value AS snippet,
-              coalesce(value_norm, lower(value)) AS norm, status, confidence, review_state, origin, updated_at
+              status, confidence, review_state, origin, updated_at
        FROM attribute WHERE retracted_at IS NOT NULL
        UNION ALL
-       SELECT 'relation', id, source_id, type, coalesce(label, ''), lower(type || ' ' || coalesce(label, '')),
-              status, confidence, review_state, origin, updated_at
+       SELECT 'relation', id, source_id, type, coalesce(label, ''), status, confidence, review_state, origin, updated_at
        FROM relation WHERE retracted_at IS NOT NULL
      ) d JOIN entity p ON p.id = d.parent_id
-     WHERE p.deleted_at IS NULL ${terms.map(() => "AND d.norm LIKE ? ESCAPE '\\'").join(" ")}
-       ${kinds.sql} ${scope.sql} ${status.sql}
-     ORDER BY d.updated_at DESC LIMIT ?`,
-    [
-      ...terms.map((t) => `%${t.replace(/[\\%_]/g, (m) => `\\${m}`)}%`),
-      ...kinds.params,
-      ...scope.params,
-      ...status.params,
-      opts.limit ?? 50,
-    ],
+     WHERE p.deleted_at IS NULL ${kinds.sql} ${scope.sql} ${status.sql}
+     ORDER BY d.updated_at DESC`,
+    [...kinds.params, ...scope.params, ...status.params],
   );
+  // Compared here: SQLite's lower() folds only ASCII and keeps accents.
+  return rows
+    .filter((r) => {
+      const text = normalizeText(r.kind === "relation" ? `${r.title} ${r.snippet}` : r.snippet);
+      return terms.every((t) => text.includes(t));
+    })
+    .slice(0, opts.limit ?? 50);
+}
+
+function firstWords(text: string, max = 60): string {
+  const line = text.trim().split(/\s+/).join(" ");
+  return line.length <= max ? line : `${line.slice(0, max).replace(/\s\S*$/, "")}…`;
 }
 
 export async function search(db: SqlDriver, q: string, opts: SearchOptions = {}): Promise<SearchHit[]> {
@@ -212,6 +222,8 @@ export async function search(db: SqlDriver, q: string, opts: SearchOptions = {})
     if (seen.has(h.ref_id)) return;
     seen.add(h.ref_id);
     const isEntity = h.kind.startsWith("entity:");
+    // A note without a title goes by its first words.
+    const title = h.kind === "note" ? firstWords(h.title) : h.title;
     out.push({
       kind: (isEntity ? "entity" : h.kind) as SearchKind,
       entityType: isEntity ? (h.kind.slice(7) as EntityType) : null,
@@ -219,10 +231,11 @@ export async function search(db: SqlDriver, q: string, opts: SearchOptions = {})
       parentId: h.parent_id,
       parentLabel: h.parent_label,
       parentType: h.parent_type,
-      title: h.title,
-      titleHl: h.title_hl ?? h.title,
+      title,
+      titleHl: h.title_hl || title,
       snippet: h.snippet,
       platform: h.platform ?? null,
+      noteEntityId: h.note_entity ?? null,
       status: h.status,
       confidence: h.confidence,
       reviewState: h.review_state,
