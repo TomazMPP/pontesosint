@@ -1,7 +1,8 @@
 /**
  * Global keyboard shortcuts: Ctrl/⌘+K palette, Ctrl/⌘+B sidebar,
  * Ctrl/⌘+J agent, Ctrl/⌘+I details, and "g <key>" chords for navigation.
- * Chords are ignored while typing in a field.
+ * Chords are ignored while typing in a field. In formatted text, K, B and I
+ * are link, bold and italic.
  */
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
@@ -29,6 +30,7 @@ export function useGlobalShortcuts() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
+        if ("kbi".includes(k) && (e.target as HTMLElement | null)?.isContentEditable) return;
         if (k === "k") {
           e.preventDefault();
           ui.setPaletteOpen(!ui.paletteOpen);

@@ -21,6 +21,7 @@ export function EvidencePicker({
   onChange,
   max,
   placeholder = "Escolher evidência",
+  investigationId,
   className,
 }: {
   value: PickedEvidence[];
@@ -28,12 +29,15 @@ export function EvidencePicker({
   /** With `max={1}` a new choice replaces the current one. */
   max?: number;
   placeholder?: string;
+  /** Offers only the evidence of this investigation. */
+  investigationId?: string;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const field = useFieldProps({});
-  const { data = [] } = useDb(["evidence-picker"], (db) => listEvidence(db), EVIDENCE_TABLES, { enabled: open });
+  const key = ["evidence-picker", investigationId ?? ""];
+  const { data = [] } = useDb(key, (db) => listEvidence(db, { investigationId }), EVIDENCE_TABLES, { enabled: open });
   const rows = useMemo(() => {
     const q = normalizeText(query);
     const taken = new Set(value.map((v) => v.id));

@@ -33,6 +33,11 @@ futures-util = "0.3.34"
 url = "2.5.9"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream", "http2", "gzip", "charset"] }
 encoding_rs = "0.8"
+# Typst stays closed: typst-as-lib without features has no packages, network or system fonts.
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+typst-as-lib = { version = "0.18.0", default-features = false }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

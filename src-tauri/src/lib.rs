@@ -3,6 +3,7 @@ mod commands;
 mod db;
 mod error;
 mod export;
+mod reports;
 mod secrets;
 mod tools;
 mod vault;
@@ -48,6 +49,8 @@ pub fn run() {
             commands::investigation_export,
             commands::native_confirm,
             commands::app_info,
+            reports::report_export_pdf,
+            reports::report_save_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

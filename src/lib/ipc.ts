@@ -4,6 +4,7 @@
  */
 import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { ReportIR } from "@/domain/report/ir";
 
 /** Native commands exist only inside the desktop app (not in the browser preview). */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -161,6 +162,12 @@ export const ipc = {
     invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) }),
   /** Stops the scan in progress. `false` when there is none. */
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
+  /** Builds the PDF, asks where to save it and keeps a copy in the vault. `null` when cancelled. */
+  reportExportPdf: (report: ReportIR, filename: string) =>
+    invoke<StoredBlob | null>("report_export_pdf", { report, filename }),
+  /** The same for a file that is already text. */
+  reportSaveFile: (text: string, format: "md" | "html", filename: string) =>
+    invoke<StoredBlob | null>("report_save_file", { text, format, filename }),
 };
 
 /**

@@ -1,0 +1,135 @@
+/* The text of a report while it is edited. The size comes from the editor's class. */
+
+.report-prose {
+  outline: none;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.report-prose > section + section {
+  margin-top: 2rem;
+}
+
+.report-prose > section,
+.report-prose > section > div > *,
+.report-suggestion [data-node-view-content-react] > * {
+  scroll-margin-top: 1rem;
+}
+
+.report-prose > section > h2 {
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.375rem;
+  font-size: 1rem;
+  user-select: none;
+}
+
+.report-prose > section > div > * + *,
+.report-prose :is(li, blockquote) > * + *,
+.report-suggestion [data-node-view-content-react] > * + * {
+  margin-top: 0.625rem;
+}
+
+.report-prose > section > div :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 0.9375rem;
+}
+
+.report-prose > section > div h1 {
+  font-size: 1.0625rem;
+}
+
+.report-prose > section > div h2 {
+  font-size: 1rem;
+}
+
+.report-prose :is(ul, ol) {
+  padding-left: 1.25rem;
+}
+
+.report-prose ul {
+  list-style: disc;
+}
+
+.report-prose ol {
+  list-style: decimal;
+}
+
+.report-prose blockquote {
+  border-left: 2px solid var(--border-strong);
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.report-prose code {
+  border-radius: calc(var(--radius) - 3px);
+  background: var(--sunken);
+  padding: 0.0625rem 0.25rem;
+  font-size: 0.9em;
+}
+
+.report-prose pre {
+  border-radius: var(--radius);
+  background: var(--sunken);
+  padding: 0.625rem 0.75rem;
+  white-space: pre-wrap;
+}
+
+.report-prose pre code {
+  padding: 0;
+}
+
+.report-prose hr {
+  border-top: 1px solid var(--border-strong);
+}
+
+.report-prose hr.ProseMirror-selectednode {
+  outline: 1px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.report-prose a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The real address, next to whatever the text of the link says. */
+.report-prose a[data-host]::after {
+  content: " (" attr(data-host) ")";
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.report-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0 0.75rem 0.75rem;
+}
+
+.report-block-selected {
+  border-color: var(--ring);
+}
+
+.report-judgment {
+  margin: 0.25rem 0;
+}
+
+.report-suggestion {
+  border: 1px dashed var(--muted-foreground);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+/* Findings of the validator: a solid line blocks, a dashed one warns. */
+.report-prose :is(.issue-block, .issue-warning) {
+  border-radius: calc(var(--radius) - 3px);
+  outline: 1px dashed var(--warning);
+  outline-offset: 3px;
+}
+
+.report-prose .issue-block {
+  outline: 1px solid var(--destructive);
+}
+
+.report-prose .ProseMirror-gapcursor::after {
+  border-top-color: var(--foreground);
+}
