@@ -266,8 +266,11 @@ export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
   wmnInfo: () => invoke<WmnInfo>("wmn_info"),
   /** Runs the scan a `running` tool_run row describes, reporting each site as it answers. */
-  wmnScan: (runId: string, onEvent: (event: WmnEvent) => void) =>
-    invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) }),
+  wmnScan: async (runId: string, onEvent: (event: WmnEvent) => void) => {
+    // A Channel cannot be built outside the app: say so before making one.
+    if (!isTauri()) throw new Error(DESKTOP_ONLY);
+    return invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) });
+  },
   /** Stops the scan in progress. `false` when there is none. */
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
   /** Builds the PDF, asks where to save it and keeps a copy in the vault. `null` when cancelled. */
