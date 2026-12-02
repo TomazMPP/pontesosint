@@ -21,7 +21,7 @@ export function newSpotlight(): Spotlight {
 function mark(text: string, code: string): string {
   return text
     .replaceAll(DATAMARK, " ")
-    .replaceAll(code, "")
+    .replaceAll(code, "[marca]")
     .split(/\r?\n/)
     .map((line) => DATAMARK + line.trim().replace(/\s+/g, DATAMARK))
     .join("\n");
