@@ -1,5 +1,5 @@
 /** Title, purpose and summary of an investigation, to create or to edit one. */
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,16 +33,21 @@ export function InvestigationDialog({
   onOpenChange,
   ...form
 }: FormProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const titleRef = useRef<HTMLInputElement>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <InvestigationForm {...form} />
+      <DialogContent initialFocus={titleRef}>
+        <InvestigationForm {...form} titleRef={titleRef} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function InvestigationForm({ investigation, onSubmit }: FormProps) {
+function InvestigationForm({
+  investigation,
+  onSubmit,
+  titleRef,
+}: FormProps & { titleRef: RefObject<HTMLInputElement | null> }) {
   const [title, setTitle] = useState(investigation?.title ?? "");
   const [purpose, setPurpose] = useState(investigation?.purpose ?? "");
   const [summary, setSummary] = useState(investigation?.summary ?? "");
@@ -64,7 +69,7 @@ function InvestigationForm({ investigation, onSubmit }: FormProps) {
       <DialogBody className="flex flex-col gap-4">
         <Field label="Título" error={missing && "Informe um título."}>
           <Input
-            autoFocus
+            ref={titleRef}
             value={title}
             onChange={(e) => {
               setTitle(e.target.value);
