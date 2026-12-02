@@ -14,6 +14,7 @@ import { Input, Field } from "@/components/ui/input";
 import { Badge, SectionHeader } from "@/components/ui/misc";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, SegmentedList, SegmentedTab } from "@/components/ui/tabs";
+import { WmnAttribution } from "@/features/tools/WmnAttribution";
 import { BackupSection } from "./BackupSection";
 
 const SECRET_INFO: Record<SecretName, { label: string; use: string }> = {
@@ -165,6 +166,7 @@ export function SettingsPage() {
               <dt className="text-muted-foreground">Pasta de dados</dt>
               <dd className="font-mono text-xs break-all">{info.data?.dataDir ?? "—"}</dd>
             </dl>
+            <WmnAttribution />
           </section>
         </div>
       </PageBody>
