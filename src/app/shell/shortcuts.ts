@@ -1,19 +1,27 @@
 /**
  * Global keyboard shortcuts: Ctrl/⌘+K palette, Ctrl/⌘+B sidebar,
  * Ctrl/⌘+J agent, Ctrl/⌘+I details, and "g <key>" chords for navigation.
- * Chords are ignored while typing in a field.
+ * Chords are ignored while typing in a field. Text editors and the canvas keep
+ * their own keys: there only Ctrl/⌘+J still works.
  */
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useUi } from "@/app/store";
 import { NAV, NAV_FOOTER } from "./nav";
 
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  if (el.isContentEditable) return true;
-  const tag = el.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+/** What has the focus, as far as shortcuts care. */
+interface Focused {
+  tagName: string;
+  isContentEditable?: boolean;
+  closest(selector: string): unknown;
+}
+
+/** Whether a global shortcut may fire with the focus on `el`. */
+export function mayFire(key: string, withMod: boolean, el: Focused | null): boolean {
+  if (withMod && key === "j") return true;
+  if (!el) return true;
+  if (el.isContentEditable || el.closest(".react-flow")) return false;
+  return withMod || !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
 const CHORDS = new Map(
@@ -27,37 +35,40 @@ export function useGlobalShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState();
       const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      // Edges of the canvas are SVG elements, so not only HTMLElement.
+      const focused = e.target instanceof Element ? e.target : null;
+      if (!mayFire(key, mod, focused)) return;
       if (mod && !e.shiftKey && !e.altKey) {
-        const k = e.key.toLowerCase();
-        if (k === "k") {
+        if (key === "k") {
           e.preventDefault();
           ui.setPaletteOpen(!ui.paletteOpen);
           return;
         }
-        if (k === "b") {
+        if (key === "b") {
           e.preventDefault();
           ui.toggleSidebar();
           return;
         }
-        if (k === "j") {
+        if (key === "j") {
           e.preventDefault();
           ui.toggleRightPanel("agent");
           return;
         }
-        if (k === "i") {
+        if (key === "i") {
           e.preventDefault();
           ui.toggleRightPanel("inspector");
           return;
         }
       }
-      if (mod || e.altKey || isTyping(e.target) || ui.paletteOpen) return;
+      if (mod || e.altKey || ui.paletteOpen) return;
       if (e.key === "g") {
         pendingG = e.timeStamp;
         return;
       }
       if (pendingG && e.timeStamp - pendingG < 1200) {
         pendingG = 0;
-        const to = CHORDS.get(e.key.toLowerCase());
+        const to = CHORDS.get(key);
         if (to) {
           e.preventDefault();
           navigate(to);
