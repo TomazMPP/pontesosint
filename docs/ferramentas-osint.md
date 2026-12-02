@@ -36,8 +36,8 @@ Status: parcial. A base abaixo existe; a camada de coleta não.
 
 Lacunas que o M6 precisa fechar:
 
-1. **`tool_result.outcome` não aceita `partial`.** O `CHECK` tem `found`, `not_found`, `conflicting`, `blocked`, `rate_limited`, `error`, `skipped`. O SQLite não altera `CHECK`, então há duas saídas. Antes do primeiro release, editar `0001_init.sql` no lugar (o comentário em `src-tauri/src/db.rs` proíbe editar migração "that has shipped", e o roadmap permite a edição até o primeiro release; bancos de desenvolvimento já criados precisam ser recriados). Depois do release, uma migração `0002_*` que recrie a tabela.
-2. **Os triggers de "sem fato" cobrem só o agente.** Os de INSERT (`attribute_agent_no_fact_ins`, `relation_agent_no_fact_ins`) testam `origin = 'agent'` ou `updated_by LIKE 'agent%'`; os de UPDATE, só `updated_by LIKE 'agent%'`. Um ator `tool:<run>` é barrado apenas em TypeScript (`assertStatusAllowed` em `src/repo/statements.ts`). A mesma mudança deve estender os triggers para `origin = 'tool'` e `updated_by LIKE 'tool%'` (basta `DROP TRIGGER` e `CREATE TRIGGER`, sem recriar tabela).
+1. **`tool_result.outcome` não aceita `partial`.** O `CHECK` tem `found`, `not_found`, `conflicting`, `blocked`, `rate_limited`, `error`, `skipped`. O SQLite não altera `CHECK`, então uma migração nova recria a tabela.
+2. **Triggers de "sem fato" para ferramentas.** Fechada: a migração `0002_machine_no_fact.sql` cobre `origin = 'tool'` e `updated_by LIKE 'tool%'`.
 3. **Não há repositório TypeScript para `tool_run` e `tool_result`** (proposto: `src/repo/tools.ts`).
 4. **Não há crate de JSON Schema** em `Cargo.toml`. A pesquisa indica o crate `jsonschema`; versão a escolher e verificar antes de adicionar.
 5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Ainda não tem atribuição.
@@ -293,7 +293,7 @@ Para cada `found`:
 
 O que a ferramenta nunca faz:
 
-- **Não grava `fact`.** O TypeScript bloqueia hoje; os triggers do banco precisam passar a cobrir `tool` (lacuna 2). Promover para `fact` é ação humana via `updateAttribute`, auditada como `promote`.
+- **Não grava `fact`.** O TypeScript e os triggers do banco bloqueiam. Promover para `fact` é ação humana via `updateAttribute`, auditada como `promote`.
 - **Não cria relação `owns_account`** entre pessoa e conta.
 - **Não cria `match_judgement` positivo.** Nome de usuário idêntico nunca significa mesma pessoa. No máximo, o motor ou o agente propõe um `match_judgement` com `judgement = 'pending'` e um `match_signal` `username_exact` com `direction = 'for'`, cujo peso depende de quão raro é o nome. Os níveis verificado, provável e possível são `match_judgement.tier` (`verified`, `probable`, `possible`). Pelo comentário da migração, `decided_by` é sempre humano quando o julgamento é `positive` ou `negative`; nenhum trigger garante isso, e ainda não há repositório de `match_judgement` (planejado para M5). Proposta de merge do agente passa por `approval` com `kind = 'merge'`, e o merge é reversível (`deleted_at`), conforme `docs/modelo-de-dados.md`.
 

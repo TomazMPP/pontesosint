@@ -508,8 +508,7 @@ Regras de conteúdo:
 
 ## 11. Mudanças no schema
 
-Status: planejado (M8). Próxima migração, ou edição da `0001` enquanto não
-houver release.
+Status: planejado (M8), numa migração nova.
 
 ```sql
 -- Versão final é imutável.

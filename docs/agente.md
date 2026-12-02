@@ -54,8 +54,9 @@ Regras do spec que este documento atende:
 | Peça | Onde | Status |
 |---|---|---|
 | Ator `agent:<run>`, `isMachine()`, `defaultReviewState()` (máquina grava `pending`) | `src/repo/core.ts` | implementado |
-| Máquina não registra nem promove `fact` | `assertStatusAllowed()` em `src/repo/statements.ts`; triggers `attribute_agent_no_fact_ins/upd` e `relation_agent_no_fact_ins/upd` | implementado (os triggers só olham `agent`) |
-| Máquina não exclui nem revisa | `PermissionError` em `delete*`, `hardDelete` e `review*` | implementado |
+| Máquina não registra nem promove `fact` | `assertStatusAllowed()` em `src/repo/statements.ts`; triggers `attribute_machine_no_fact_ins/upd` e `relation_machine_no_fact_ins/upd` | implementado |
+| Máquina não exclui, revisa, retrata, restaura nem desvincula | `assertHuman` nos repositórios | implementado |
+| Máquina só edita linha da própria execução e `pending` | `assertEditable` em `src/repo/core.ts` | implementado |
 | Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql` | parcial: tabelas sem repositório |
 | Chaves no keychain (`anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
 | Diálogo nativo de confirmação | `native_confirm` em `src-tauri/src/commands.rs`; `ipc.confirm()` em `src/lib/ipc.ts` | implementado |
@@ -128,18 +129,13 @@ ao webview. Ele protege contra o modelo (o texto do diálogo é nosso e a decis�
 execute a ação depois do diálogo, o que só funciona se a escrita também sair do
 webview. Isso contraria a decisão da ponte SQL.
 
-### Lacunas a fechar antes do M7
+### Lacuna a fechar antes do M7
 
-Status: planejado (M7). Conferidas no código atual; o contexto está em
-[modelo-de-dados.md](modelo-de-dados.md), seções 6 e 7.
-
-| Lacuna | Onde | Proposta |
-|---|---|---|
-| Triggers de fato olham só `agent%`, não `tool:` | `0001_init.sql` | estender para `origin IN ('agent','tool')` e `updated_by LIKE 'tool:%'` |
-| `updateNote` não tem guarda de máquina (muda `kind` e `hypothesis_state`) | `src/repo/notes.ts` | máquina só edita nota própria e `pending` |
-| `updateAttribute` e `updateRelation` deixam máquina mudar o `value` de linha aceita ou `fact` | `src/repo/statements.ts` | máquina só edita linha própria e `pending` |
-| `retract*`, `restore*`, `restoreEntity`, `restoreEvidence`, `restoreInvestigation`, `uncite`, `unlinkEvidenceEntity`, `removeFromInvestigation`, `removeEvidenceFromInvestigation`, `setNoteEntities` e `setSourceReliability` aceitam máquina | repositórios | recusar máquina; o agente pede por `approval` |
-| `match_judgement.decided_by` não é forçado e não há repositório | schema; M5 | repositório recusa `positive` e `negative` vindos de máquina |
+Status: planejado (M5). `match_judgement.decided_by` não é forçado e não há
+repositório. O repositório do M5 recusa `positive` e `negative` vindos de
+máquina. As demais lacunas do primeiro levantamento foram fechadas nos
+repositórios e na migração `0002`
+([modelo-de-dados.md](modelo-de-dados.md), seções 6 e 7).
 
 ## 4. Arquitetura
 
@@ -548,7 +544,7 @@ de cada fornecedor: a verificar.
 
 A cadeia de proteção: o enum do zod não tem `fact`; `assertStatusAllowed()`
 recusa `fact` de máquina; `defaultReviewState()` em `src/repo/core.ts` grava
-`pending`; os triggers `*_agent_no_fact_*` barram no banco.
+`pending`; os triggers `*_machine_no_fact_*` barram no banco.
 
 | Ferramenta | Base | Regra |
 |---|---|---|
@@ -733,9 +729,7 @@ Já existe:
 - `approval`: `kind`, `title`, `payload`, `status`, `decided_at`;
 - `audit_log` para toda escrita, com ator `agent:<run>`.
 
-Proposta para a próxima migração. A `0001` ainda pode ser editada até o
-primeiro release; nesse caso o `CHECK` de `agent_message.role` ganha `system`
-no lugar, sem reconstruir a tabela.
+Proposta para uma migração nova.
 
 ```sql
 -- Um pedido ao provedor por linha.
@@ -850,7 +844,7 @@ A verificar antes de implementar:
   consegue disparar W2, nem R1 depois do taint, sem aprovação.
 - O registro de saída tem o corpo exato de cada requisição, e o hash confere.
 - Ferramenta com ator `agent:<run>` não grava `fact`. Já coberto no banco e no
-  repositório por `agent_cannot_assert_facts_and_hashes_are_immutable`
+  repositório por `machines_cannot_assert_facts_and_evidence_is_immutable`
   (`src-tauri/src/db.rs`) e "blocks the agent from asserting or promoting
   facts" (`src/repo/repo.test.ts`).
 - Aprovação rejeitada não executa nada e o modelo recebe o erro.

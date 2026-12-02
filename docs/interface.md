@@ -100,10 +100,8 @@ aresta do canvas está planejada (M3).
 
 A marca vem sempre com o rótulo em texto ou com `aria-label` "Status: …"
 (`StatusBadge` mostra a dica num tooltip). Só uma pessoa afirma `fact`: os
-triggers `attribute_agent_no_fact_*` e `relation_agent_no_fact_*` abortam a
-escrita quando o autor é o agente. Uma ferramenta (`tool:<run>`) é barrada só
-em TypeScript (`assertStatusAllowed` em `src/repo/statements.ts`); a lacuna
-está registrada em [`ferramentas-osint.md`](ferramentas-osint.md), seção 0.
+triggers `attribute_machine_no_fact_*` e `relation_machine_no_fact_*` abortam
+a escrita quando o autor é o agente ou uma ferramenta.
 
 Os outros eixos ficam separados do status:
 
@@ -615,7 +613,7 @@ Regras para as telas novas:
   spinner só aparece na primeira carga e depois de cerca de 300 ms (valor
   proposto).
 - Erros dizem o que falhou e o que continua intacto. Erros vindos dos triggers
-  (por exemplo `agent cannot assert facts`, `evidence hash is immutable`)
+  (por exemplo `machine cannot assert facts`, `evidence hash is immutable`)
   ganham mensagem em português no repositório. Status: planejado (M1).
 - Resultado de ferramenta `blocked` ou `rate_limited` não é erro do app.
 

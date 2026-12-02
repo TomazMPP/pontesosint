@@ -31,7 +31,7 @@ Feito.
   em tabelas protegidas (`src-tauri/src/db.rs`, testes
   `bridge_cannot_escape_its_sandbox` e `select_rejects_writes_and_batch_is_atomic`).
 - Os triggers impedem que um ator de máquina afirme ou promova fato e tornam o
-  hash da evidência imutável (`agent_cannot_assert_facts_and_hashes_are_immutable`).
+  hash da evidência imutável (`machines_cannot_assert_facts_and_evidence_is_immutable`).
 - O cofre grava por SHA-256, confere o hash na leitura e recusa path traversal
   (`src-tauri/src/vault.rs`).
 - As chaves de API ficam no keychain do sistema; Configurações mostra se cada
@@ -43,11 +43,9 @@ Feito.
 
 ## M1. Pessoas e identidades
 
-Repositórios feitos (`src/repo/entities.ts`, `src/repo/statements.ts`). Falta:
+Repositórios feitos (`src/repo/entities.ts`, `src/repo/statements.ts`), com as
+travas de máquina e a auditoria completas (`src/repo/guards.test.ts`). Falta:
 
-- Fechar as lacunas dos repositórios antes das telas: restauração, remoção de
-  vínculo e edição de item aceito são só humanas; toda escrita de dado tem
-  auditoria; os triggers de "sem fato" cobrem também `tool`.
 - Lista de pessoas e de entidades com tabela densa: ordenação, filtro por tipo,
   status e investigação, seleção múltipla e navegação por teclado.
 - Diálogo de criação que detecta o tipo do seletor (e-mail, URL, telefone,
@@ -202,4 +200,4 @@ evidências com os mesmos hashes.
 | Dataset do WhatsMyName arquivado fica desatualizado | Médio | Tratar como pista; mostrar a data do snapshot; outras fontes depois do MVP |
 | Banco em claro no disco até M9 | Médio | Criptografia de disco do sistema enquanto isso; SQLCipher opcional em M9 |
 | Coleta que fere termos de uso das fontes | Médio | Só dados públicos, sem contornar login, captcha ou bloqueio, sem rotação de IP ou user-agent |
-| `0001_init.sql` ainda é editado no lugar | Baixo | Permitido só até o primeiro release; depois, apenas migrações novas |
+| Editar uma migração já aplicada | Baixo | Não se edita: toda mudança de schema é um arquivo novo |

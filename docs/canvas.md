@@ -202,10 +202,8 @@ Status: tabelas base implementadas; adições e repositório planejados (M3).
 
 ### 6.1 Adições propostas
 
-Rascunho de `src-tauri/migrations/0002_canvas.sql`. As migrações rodam no
-Rust; a ponte SQL recusa DDL vinda do webview. O roadmap permite editar
-`0001_init.sql` antes do primeiro release, mas uma migração nova não quebra os
-bancos de desenvolvimento que já aplicaram a 0001.
+Rascunho da migração do canvas. As migrações rodam no Rust; a ponte SQL recusa
+DDL vinda do webview.
 
 ```sql
 -- Filtros, nível de detalhe e layout padrão de cada canvas.
@@ -478,7 +476,7 @@ depois de aceitas por uma pessoa.
 - Limites por chamada (valores propostos): 50 comandos, 100 nós, `ttlMs` de
   `highlight` até 10 s.
 - `connect` sempre cria relação pendente, com status `hypothesis`, `inference`
-  ou `claim`. Os triggers `relation_agent_no_fact_*` impedem `fact`. Aceitar é
+  ou `claim`. Os triggers `relation_machine_no_fact_*` impedem `fact`. Aceitar é
   `reviewRelation`, que recusa ator de máquina.
 - O agente não remove nós, não esconde nem retrata relações, não move nós
   fixados e não escreve texto no canvas (sem `annotate` nem `TextNode`). Texto
@@ -650,10 +648,6 @@ Status: planejado (M3).
 
 ## 15. Observações sobre o código atual
 
-- `retract` em `src/repo/statements.ts` (usado por `retractRelation` e
-  `retractAttribute`) não recusa ator de máquina, ao contrário de
-  `hardDelete` e `review`. O barramento do canvas não expõe retratação ao
-  agente; o M7 deve decidir se o repositório também passa a exigir aprovação.
 - `relationsAmong` inclui relações rejeitadas e não filtra investigação; quem
   usar para relatório precisa filtrar (ver 6.3).
 - `setNoteEntities` substitui o conjunto inteiro; o comando de ligar nota

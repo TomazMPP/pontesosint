@@ -158,6 +158,7 @@ src/
     audit.ts               histórico e configurações
     search.ts              busca FTS e candidatos a duplicata
     repo.test.ts           20 testes
+    guards.test.ts         14 testes: o que máquina não faz, cobertura da auditoria
   lib/
     db/                    driver.ts, tauri-driver.ts, index.ts, events.ts,
                            browser-driver.ts, demo-seed.ts, testing.ts
@@ -179,6 +180,7 @@ src-tauri/
     secrets.rs             keychain
     error.rs               AppError (serializado como texto)
   migrations/0001_init.sql schema completo, triggers e índices de busca
+  migrations/0002_machine_no_fact.sql  triggers "sem fato" também para tool
   capabilities/default.json
   tauri.conf.json, build.rs, Cargo.toml
 ```
@@ -194,7 +196,7 @@ src/features/<x>/          telas reais no lugar dos placeholders (M1 a M8)
 src-tauri/src/tools/       checador WMN: rede e corpos no cofre (M6)
 src/repo/tools.ts          escrita em tool_run/tool_result, com auditoria (M6)
 src-tauri/src/llm/         proxy LLM com allow-list de hosts e chave do keychain (M7)
-src-tauri/migrations/0002_*.sql e seguintes
+src-tauri/migrations/0003_*.sql e seguintes
 ```
 
 ## 5. Fluxo de uma escrita
@@ -228,7 +230,8 @@ Status: implementado. Exemplo: adicionar um atributo a uma pessoa.
    `Db::bridge_batch`: uma transação, cada comando preparado de novo sob
    `as_bridge`, com o authorizer ativo.
 7. Os triggers rodam dentro da mesma transação:
-   - `attribute_agent_no_fact_ins` aborta se um agente tentar gravar fato;
+   - `attribute_machine_no_fact_ins` aborta se um agente ou ferramenta tentar
+     gravar fato;
    - `attribute_search_ai` insere em `search_doc`;
    - `search_doc_ai` atualiza `search_fts` e `search_tri`.
 8. A transação faz commit (ou tudo volta) e o Rust devolve `ExecResult[]`
@@ -238,11 +241,9 @@ Status: implementado. Exemplo: adicionar um atributo a uma pessoa.
    essas tabelas e também as que não declaram `meta.tables`. Os `useDb`
    afetados buscam de novo.
 
-Exceções conhecidas à auditoria: `setSetting` (`src/repo/audit.ts`),
-`addEvidenceToInvestigation` e `removeEvidenceFromInvestigation`
-(`src/repo/investigations.ts`) gravam sem `auditStmt`. A tabela
-`investigation` não tem coluna de ator (`updated_by`); quem mexeu nela só
-aparece no `audit_log`. Fechar essas lacunas abre o M1 (`roadmap.md`).
+Toda escrita de dado pelos repositórios tem auditoria, inclusive vínculos e
+configurações. A tabela `investigation` não tem coluna de ator
+(`updated_by`); quem mexeu nela só aparece no `audit_log`.
 
 Leituras seguem o caminho inverso: `useDb(key, fn, tables)` chama a função do
 repositório, que usa `db.select` -> `db_select`. O Rust só aceita comandos
@@ -263,16 +264,15 @@ Status: implementado em TS; parcial no banco.
 |---|---|---|---|
 | `user` | `user` | sim | sim |
 | `system` | `import` | sim (uso interno e importação) | sim |
-| `agent:<run>` | `agent` | não (TS e triggers) | não (TS), com as exceções abaixo |
-| `tool:<nome>` | `tool` | não (só TS) | não (TS), com as exceções abaixo |
+| `agent:<run>` | `agent` | não (TS e triggers) | não (TS) |
+| `tool:<run>` | `tool` | não (TS e triggers) | não (TS) |
 
 "Apagar" aqui é a exclusão lógica de entidade, nota, evidência e
-investigação (`deleted_at`) e a exclusão definitiva de atributo e relação;
-todas recusam máquina ("Exclusão exige aprovação humana"). Ainda não recusam
-máquina: `restoreEntity`, `restoreEvidence`, `restoreInvestigation`, retratar
-e restaurar atributo ou relação, `removeFromInvestigation`,
-`removeEvidenceFromInvestigation`, `unlinkEvidenceEntity`, `uncite`,
-`setNoteEntities` e `setSourceReliability`. Fechar essas portas antes do M7.
+investigação (`deleted_at`) e a exclusão definitiva de atributo e relação.
+`assertHuman` também barra máquina em retratar, restaurar, desvincular,
+remover citação, mudar papel de membro, confiabilidade de fonte, investigação e
+configurações. `assertEditable` deixa a máquina editar só as linhas da própria
+execução que ainda estão pendentes.
 
 O ator é definido pelo nosso código TS, nunca escolhido pelo modelo. No M7 o
 modelo só age por funções de ferramenta, e essas funções montam o `Ctx` com
@@ -289,13 +289,12 @@ recusam atores de máquina ("Revisão é uma decisão humana"). `pendingReview` 
 
 Status: implementado.
 
-- `attribute_agent_no_fact_ins` e `relation_agent_no_fact_ins`: abortam um
-  `INSERT` com `status = 'fact'` quando `origin = 'agent'` ou `updated_by`
-  começa com `agent`.
-- `attribute_agent_no_fact_upd` e `relation_agent_no_fact_upd`: abortam um
+- `attribute_machine_no_fact_ins` e `relation_machine_no_fact_ins`: abortam
+  um `INSERT` com `status = 'fact'` quando `origin` é `agent` ou `tool`, ou
+  quando `updated_by` começa com `agent` ou `tool`.
+- `attribute_machine_no_fact_upd` e `relation_machine_no_fact_upd`: abortam um
   `UPDATE OF status` que muda para `fact` quando o novo `updated_by` começa
-  com `agent`. Uma pessoa pode promover uma linha de origem `agent`.
-- Os quatro cobrem só `agent`, não `tool:*`.
+  com `agent` ou `tool`. Uma pessoa pode promover uma linha de máquina.
 - `evidence_hash_immutable` e `evidence_collected_immutable`: `sha256` e
   `collected_at` não mudam depois de gravados.
 - `audit_log_append_only`: bloqueia `UPDATE` em `audit_log`. O `DELETE` é
@@ -321,7 +320,7 @@ durante comandos vindos do webview).
 A conexão abre com `foreign_keys = ON` e `trusted_schema = OFF`. Testes:
 `bridge_cannot_escape_its_sandbox`, `select_rejects_writes_and_batch_is_atomic`,
 `search_index_follows_rows_under_the_authorizer`,
-`agent_cannot_assert_facts_and_hashes_are_immutable`.
+`machines_cannot_assert_facts_and_evidence_is_immutable`.
 
 ### CSP e capabilities
 
@@ -367,8 +366,8 @@ redirects no checador, um user-agent honesto e registro em `tool_run` e
 - "O agente nunca deverá transformar automaticamente uma hipótese em fato.
   Mudanças destrutivas, consolidação de identidades e operações externas
   sensíveis deverão exigir aprovação." Hoje: fato bloqueado para máquina (TS +
-  triggers para `agent`), exclusão e revisão bloqueadas para máquina (TS),
-  com as lacunas listadas em "Atores". Aprovações (`approval`): planejado
+  triggers); exclusão, revisão, retratação e desvinculação bloqueadas para
+  máquina (TS). Aprovações (`approval`): planejado
   (M7). Consolidação: planejado (M5).
 - "As consultas devem respeitar as permissões das fontes, evitar contornar
   autenticação ou bloqueios e limitar a coleta a informações públicas
@@ -449,7 +448,7 @@ Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 
 | Comando | O que cobre | Resultado em 2026-12-02 |
 |---|---|---|
-| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, normalização, busca) | tsc limpo; 20 de 20 testes passaram |
+| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, normalização, busca) | tsc limpo; 34 de 34 testes passaram |
 | `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 731 kB |
 | `cargo test` | migrações, authorizer, triggers, índice de busca, cofre | 7 de 7 testes passaram (5 em `db.rs`, 2 em `vault.rs`) |
 | `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos (a saída pode ter vindo de cache) |

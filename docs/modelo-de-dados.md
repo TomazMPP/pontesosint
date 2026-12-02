@@ -1,7 +1,7 @@
 # Modelo de dados
 
 O banco é um único arquivo SQLite local (`pontesosint.db`, na pasta de dados do
-app). A fonte da verdade do schema é `src-tauri/migrations/0001_init.sql`. Toda
+app). A fonte da verdade do schema são os arquivos em `src-tauri/migrations/`. Toda
 regra de negócio que escreve no banco está nos repositórios TypeScript em
 `src/repo/`. Este documento descreve o schema como ele está construído hoje e
 como os repositórios o usam. O que ainda é plano está marcado como tal.
@@ -79,7 +79,7 @@ Convenções do schema:
 
 ## 2. Princípios
 
-Status: implementado, com as lacunas listadas na seção 7.
+Status: implementado, com os limites listados na seção 7.
 
 ### Base global e investigações
 
@@ -167,17 +167,15 @@ com motivo obrigatório (`retractAttribute`, `retractRelation` gravam
 `retracted_at` e `retraction_reason`, e o motivo vai para `audit_log.reason`).
 Linhas retratadas saem das listas e da busca e podem voltar com
 `restoreAttribute` / `restoreRelation`. Entidades, evidências, notas e
-investigações usam exclusão lógica (`deleted_at`). Há `restoreEntity`,
-`restoreEvidence` e `restoreInvestigation`; não há `restoreNote`, então uma
-nota excluída só volta por SQL direto (Status: planejado (M4)). Exclusão
-física só existe para atributo, relação e citação, e as duas primeiras são
-exclusivas do usuário.
+investigações usam exclusão lógica (`deleted_at`) e voltam com `restoreEntity`,
+`restoreEvidence`, `restoreNote` e `restoreInvestigation`. Exclusão física só
+existe para atributo, relação e citação. Retratar, restaurar e excluir são
+exclusivos do usuário.
 
 ### Histórico
 
 As escritas via repositório gravam em `audit_log` o ator, a ação, a tabela, o
-id, o antes, o depois e o motivo, na mesma transação. Detalhes e lacunas na
-seção 8.
+id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 
 ## 3. Mapa das tabelas
 
@@ -593,67 +591,59 @@ nas mesmas checagens que `user`.
 |---|---|---|---|
 | Criar entidade, atributo, relação, nota | `createEntity`, `addAttribute`, `addRelation`, `createNote` | sim, `accepted` | sim, `pending` |
 | Criar evidência, citação | `createEvidence`, `cite` | sim | sim |
-| Criar e editar investigação | `createInvestigation`, `updateInvestigation` | sim | sim |
+| Criar investigação | `createInvestigation` | sim | sim |
+| Editar investigação | `updateInvestigation` | sim | não |
 | Registrar ou promover `fact` | `addAttribute`, `addRelation`, `updateAttribute`, `updateRelation` | sim | não (`PermissionError`) |
-| Editar campos | `updateEntity`, `updateAttribute`, `updateRelation`, `updateNote`, `updateEvidence` | sim | sim |
-| Retratar e restaurar | `retract*`, `restore*` | sim, motivo obrigatório na retratação | sim |
+| Editar campos | `updateEntity`, `updateAttribute`, `updateRelation`, `updateNote`, `setNoteEntities`, `updateEvidence` | sim | só linha da própria execução e ainda `pending` (`assertEditable`) |
+| Retratar e restaurar | `retract*`, `restore*` | sim, motivo obrigatório na retratação | não |
 | Revisar (aceitar ou rejeitar) | `review*` | sim | não |
 | Excluir (lógico) entidade, evidência, nota, investigação | `delete*` | sim | não |
 | Excluir (físico) atributo, relação | `deleteAttribute`, `deleteRelation` | sim | não |
-| Remover citação | `uncite` | sim | sim |
-| Vincular e desvincular | `addToInvestigation`, `setMemberRole`, `removeFromInvestigation`, `addEvidenceToInvestigation`, `removeEvidenceFromInvestigation`, `linkEvidenceEntity`, `unlinkEvidenceEntity`, `setNoteEntities` | sim | sim |
-| Mudar confiabilidade da fonte | `setSourceReliability` | sim | sim |
+| Remover citação | `uncite` | sim | não |
+| Vincular | `addToInvestigation`, `addEvidenceToInvestigation`, `linkEvidenceEntity` | sim | sim |
+| Desvincular, mudar papel | `removeFromInvestigation`, `removeEvidenceFromInvestigation`, `unlinkEvidenceEntity`, `setMemberRole` | sim | não |
+| Confiabilidade da fonte, configurações | `setSourceReliability`, `setSetting` | sim | não |
 
-As linhas "sim" para máquina em editar, retratar, remover citação e
-desvincular são lacunas a fechar antes do M7 (seção 7).
+`evidence` não tem `review_state`; uma máquina edita a evidência que a própria
+execução criou.
 
 ## 7. Triggers de proteção e o que eles não cobrem
 
-Status: implementado. Os casos abaixo foram conferidos contra a `0001`.
+Status: implementado. A `0002` trocou os triggers `*_agent_no_fact_*` da
+`0001`, que não olhavam `tool`.
 
 | Trigger | Tabela | Bloqueia |
 |---|---|---|
-| `attribute_agent_no_fact_ins`, `relation_agent_no_fact_ins` | `attribute`, `relation` | `INSERT` com `status = 'fact'` quando `origin = 'agent'` ou `updated_by LIKE 'agent%'` |
-| `attribute_agent_no_fact_upd`, `relation_agent_no_fact_upd` | `attribute`, `relation` | `UPDATE OF status` para `fact` (vindo de outro status) quando `new.updated_by LIKE 'agent%'` |
+| `attribute_machine_no_fact_ins`, `relation_machine_no_fact_ins` | `attribute`, `relation` | `INSERT` com `status = 'fact'` quando `origin` é `agent` ou `tool`, ou `updated_by` começa com `agent` ou `tool` |
+| `attribute_machine_no_fact_upd`, `relation_machine_no_fact_upd` | `attribute`, `relation` | `UPDATE OF status` para `fact` (vindo de outro status) quando `new.updated_by` começa com `agent` ou `tool` |
 | `evidence_hash_immutable` | `evidence` | trocar `sha256` depois de definido (de nulo para um valor é permitido uma vez) |
 | `evidence_collected_immutable` | `evidence` | qualquer mudança em `collected_at` |
 | `audit_log_append_only` | `audit_log` | qualquer `UPDATE` |
 
 Cobertura de testes:
 
-- fato por agente (insert e promoção): `agent_cannot_assert_facts_and_hashes_are_immutable`
-  em `src-tauri/src/db.rs` e "blocks the agent from asserting or promoting
-  facts" em `src/repo/repo.test.ts`;
+- fato por agente ou ferramenta (insert e promoção):
+  `machines_cannot_assert_facts_and_evidence_is_immutable` em
+  `src-tauri/src/db.rs`, "blocks the agent from asserting or promoting facts"
+  em `src/repo/repo.test.ts` e "assert facts as a tool, below the app layer
+  too" em `src/repo/guards.test.ts`;
 - troca de `sha256`: o mesmo teste do Rust e "stores evidence with source,
   links and citations" em `repo.test.ts`;
-- `collected_at`: sem teste;
-- `audit_log_append_only`: sem teste direto. `bridge_cannot_escape_its_sandbox`
-  tenta `UPDATE` e `DELETE` em `audit_log`, mas o authorizer nega antes de o
-  trigger rodar.
+- `collected_at` e `audit_log_append_only`: "keeps the log and the collection
+  time immutable" em `guards.test.ts` (o primeiro também no teste do Rust).
 
 O que fica fora do banco (verificado):
 
-- **Ator `tool:*`**: os triggers só olham `agent`. Uma linha com
-  `origin = 'tool'` e `status = 'fact'` passa no banco; quem barra é
-  `assertStatusAllowed()` no repositório. Proposta, enquanto a `0001` ainda
-  pode ser editada: estender a condição para `origin IN ('agent','tool')` e
-  `updated_by LIKE 'tool:%'`.
 - **`DELETE` em `audit_log`**: não há trigger. O authorizer do bridge nega
   para o webview; código Rust interno, o driver de testes e o preview no
   navegador não têm essa barreira.
 - **`review_state`**: um `UPDATE` direto com ator de agente pode marcar
   `accepted`. Revisão humana é regra do repositório.
-- **Edição de afirmações aceitas**: `updateAttribute` e `updateRelation` só
-  checam o status novo. Uma máquina pode mudar o `value` de uma linha que já é
-  `fact`, sem voltar a `pending`. Mesmo caso para `updateNote` mudando
-  `hypothesis_state`.
+- **Edição de afirmações aceitas**: quem barra é `assertEditable` no
+  repositório; um `UPDATE` direto no banco passa.
 - **Confiança em `updated_by`**: os triggers confiam no ator gravado pelo
   repositório. Isso é coerente com o modelo de confiança (o webview é código
   nosso), mas código arbitrário no webview contornaria a regra.
-
-Antes do M7 (Status: planejado (M7)), o repositório deve impedir máquinas de
-editar linhas `fact` ou já aceitas por uma pessoa, e passar retratação,
-remoção de citação e desvinculação por `approval`.
 
 ## 8. Histórico: audit_log
 
@@ -665,7 +655,7 @@ Status: implementado.
 | `ts` | ISO-8601 |
 | `actor` | `user`, `agent:<run>`, `tool:<run>`, `system` |
 | `action` | ver tabela abaixo |
-| `tbl`, `row_id` | tabela e id afetados; vínculos usam `<investigation_id>:<entity_id>` e `<evidence_id>:<entity_id>` |
+| `tbl`, `row_id` | tabela e id afetados; vínculos usam `<investigation_id>:<entity_id>`, `<investigation_id>:<evidence_id>`, `<evidence_id>:<entity_id>` e `<note_id>:<entity_id>` |
 | `before`, `after` | JSON |
 | `reason` | `Ctx.reason`; obrigatório em retratação |
 
@@ -677,21 +667,20 @@ Ações (`AuditAction` em `src/repo/core.ts`) e onde aparecem hoje:
 
 | Ação | Gravada por |
 |---|---|
-| `create` | entidade, atributo, relação, evidência, citação, nota, investigação |
-| `update` | entidade, atributo, relação, evidência, nota, investigação, papel do membro, confiabilidade da fonte |
+| `create` | entidade, atributo, relação, evidência, fonte, citação, nota, investigação, canvas, configuração |
+| `update` | entidade, atributo, relação, evidência, nota, investigação, papel do membro, confiabilidade da fonte, configuração |
 | `promote` | atributo e relação passando a `fact` |
 | `retract` | atributo, relação |
-| `restore` | entidade, atributo, relação, evidência, investigação |
+| `restore` | entidade, atributo, relação, evidência, nota, investigação |
 | `delete` | entidade, evidência, nota, investigação (lógico); atributo, relação, citação (físico, com a linha inteira em `before`) |
 | `review` | entidade, atributo, relação, nota |
-| `link`, `unlink` | membros da investigação, evidência e entidade; `link` também para `note_entity` |
+| `link`, `unlink` | membros e evidências da investigação, entidades da evidência e da nota; só quando algo muda |
 | `merge`, `unmerge` | declaradas, ainda sem uso (Status: planejado (M5)) |
 
 Formato do conteúdo: em `create`, `after` é a linha inteira (para evidência,
 sem `content_text`). Em `update` e `promote`, `changed()` grava só as colunas
 que mudaram. Para colunas JSON, `before` guarda o texto cru da coluna e
-`after` guarda o objeto. Em `review`, `before` traz o `review_state` anterior,
-exceto em `reviewNote`, que grava `before` nulo e não confere se a nota existe.
+`after` guarda o objeto. Em `review`, `before` traz o `review_state` anterior.
 
 Leitura: `rowHistory(db, tbl, rowId)`, `entityHistory(db, entityId)` (a
 entidade, seus atributos, relações em que é origem ou destino, vínculos com
@@ -700,18 +689,6 @@ tabela e paginação por `id`). `auditPayload()` faz o parse do JSON.
 
 Reconstruir o estado de uma linha num instante T: partir do `after` do
 `create` e aplicar, em ordem de `id`, os `after` das ações seguintes até T.
-
-Escritas que hoje **não** geram linha própria de auditoria (lacunas):
-
-- o `canvas` criado com a investigação;
-- a `source` criada automaticamente por `createEvidence`;
-- vínculos `evidence_entity` e `investigation_evidence` criados dentro de
-  `createEvidence`, e `note_entity` dentro de `createNote`;
-- o vínculo `investigation_entity` criado por `createEntity` quando a entidade
-  é nova (quando a chave já existe, o vínculo gera `link`);
-- `addEvidenceToInvestigation` e `removeEvidenceFromInvestigation`;
-- citações criadas via `evidenceIds` em `addAttribute` e `addRelation`;
-- `setSetting`.
 
 A pesquisa recomendava triggers genéricos `AFTER INSERT/UPDATE/DELETE`
 escrevendo snapshots. Escolhemos auditar no repositório porque só ele conhece
@@ -861,8 +838,7 @@ PETS 2011).
 Status: implementado.
 
 - `MIGRATIONS` em `src-tauri/src/db.rs` é a lista ordenada de pares (nome,
-  SQL), com o SQL embutido no binário por `include_str!`. Hoje só
-  `("0001_init", ...)`.
+  SQL), com o SQL embutido no binário por `include_str!`. Hoje `0001_init` e `0002_machine_no_fact`.
 - `Db::migrate()` cria `_migrations` (`name` PK, `applied_at`) e aplica cada
   migração pendente em uma transação própria, gravando o nome. Roda na
   inicialização (`src-tauri/src/lib.rs`). O teste `migrations_apply_once`
@@ -873,14 +849,11 @@ Status: implementado.
 
 Política:
 
-1. **Até o primeiro release, a `0001` ainda pode ser editada.** Nenhum banco de
-   usuário depende dela. Atenção: `migrate()` decide pelo nome, sem conferir o
-   conteúdo, então um banco de desenvolvimento local que já aplicou a `0001`
-   não recebe a edição. É preciso apagar o `pontesosint.db` local depois de
-   mudar a `0001`.
-2. **Depois do release, só migrações novas** (`0002_...`), acrescentadas ao fim
-   de `MIGRATIONS`. O comentário em `db.rs` já diz: "Never edit a migration
-   that has shipped; append a new file instead."
+1. **Migração aplicada não é editada.** `migrate()` decide pelo nome, sem
+   conferir o conteúdo: um banco que já aplicou a `0001` não receberia a
+   edição. O comentário em `db.rs` diz o mesmo: "Never edit a migration that
+   has shipped; append a new file instead."
+2. **Toda mudança é um arquivo novo**, acrescentado ao fim de `MIGRATIONS`.
 3. **Mudar um `CHECK` exige reconstruir a tabela.** O SQLite não altera
    restrições com `ALTER TABLE`. Acrescentar um tipo de entidade, um `kind` de
    evidência ou um `stance` depois do release significa criar a tabela nova,

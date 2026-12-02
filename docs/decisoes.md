@@ -144,19 +144,15 @@ diferentes.
 **Consequências.**
 
 - Uma escrita que não passe pelos repositórios não é auditada. A disciplina
-  é do código, não do banco. Hoje três funções gravam sem `auditStmt`:
-  `setSetting`, `addEvidenceToInvestigation` e
-  `removeEvidenceFromInvestigation`.
-- A trava de máquina ainda não cobre restaurações (`restoreEntity`,
-  `restoreEvidence`, `restoreInvestigation`, restaurar atributo ou relação),
-  retratação nem remoção de vínculos (`removeFromInvestigation`,
-  `removeEvidenceFromInvestigation`, `unlinkEvidenceEntity`, `uncite`,
-  `setNoteEntities`) e `setSourceReliability`. Precisa ser fechada antes do
-  M7.
+  é do código, não do banco.
+- Máquina não retrata, restaura, desvincula nem remove citação
+  (`assertHuman`), e só edita linha da própria execução ainda pendente
+  (`assertEditable`). No M7 o agente pede essas ações por `approval`, e elas
+  rodam com o ator `user` e o motivo citando a aprovação.
 - O `audit_log` é só-acréscimo, mas não é autenticado: o ator é declarado
   pelo webview.
 - Os testes usam o mesmo código (`MemoryDriver` em `src/lib/db/testing.ts`).
-  Hoje são 20 testes em `src/repo/repo.test.ts`.
+  Hoje são 34 testes em `src/repo/repo.test.ts` e `src/repo/guards.test.ts`.
 
 ---
 
