@@ -25,7 +25,8 @@ const relFmt = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
 
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  // A date without a time is a calendar day; parsed as UTC it would show the day before.
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
   return Number.isNaN(d.getTime()) ? iso : dateFmt.format(d);
 }
 
