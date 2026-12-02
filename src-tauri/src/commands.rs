@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
-use crate::egress::{Egress, Runs, ToolCall};
+use crate::egress::{self, Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
 use crate::llm::{self, LlmResponseMeta};
@@ -278,6 +278,7 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (_slot, _) = take_scan_slot(&state)?;
+        egress::ready_for_restore(&state.db, &state.runs)?;
         let Some(picked) = app.dialog().file().set_title("Escolha a pasta do backup").blocking_pick_folder() else {
             return Ok(None);
         };
@@ -304,6 +305,8 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
         if !confirmed {
             return Ok(None);
         }
+        // The agent may have started while the dialogs were open.
+        egress::ready_for_restore(&state.db, &state.runs)?;
         backup::restore(&state.db, &state.vault, &state.data_dir, &dir).map(Some)
     })
     .await

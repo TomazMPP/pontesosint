@@ -256,6 +256,13 @@ impl Runs {
         })
     }
 
+    /// Whether a request of any run is in flight: each one follows the
+    /// cancellation of its run, from before it is logged until its answer is.
+    pub fn in_flight(&self) -> AppResult<bool> {
+        let runs = self.0.lock().map_err(|_| AppError::msg("run lock poisoned"))?;
+        Ok(runs.values().any(|r| r.cancel.receiver_count() > 0))
+    }
+
     fn with_host<T>(&self, run_id: &str, host: &str, f: impl FnOnce(&mut Host, Instant) -> T) -> AppResult<T> {
         let now = Instant::now();
         self.with(run_id, |r| {
@@ -290,6 +297,22 @@ impl Runs {
             Err(_) => h.closed = true,
         })
     }
+}
+
+/// A restore swaps the database under the agent, so it waits until the agent
+/// does nothing: no request in flight, and no run `running` in the database
+/// (its loop is about to write again; one left by a crash is closed when the
+/// agent workspace opens). A run waiting for approval does nothing until the
+/// person decides, and the app reloads after a restore, so it does not count.
+pub fn ready_for_restore(db: &Db, runs: &Runs) -> AppResult<()> {
+    let running: i64 =
+        db.with_conn(|c| Ok(c.query_row("SELECT count(*) FROM agent_run WHERE status = 'running'", [], |r| r.get(0))?))?;
+    if running > 0 || runs.in_flight()? {
+        return Err(AppError::msg(
+            "O agente está trabalhando. Pare a execução no painel do agente, ou espere que termine, antes de restaurar um backup.",
+        ));
+    }
+    Ok(())
 }
 
 /// Runs `f` until the run is cancelled.
@@ -397,6 +420,27 @@ mod tests {
         assert!(runs.cancel("busy").unwrap());
         assert!(or_cancelled(&mut cancel, std::future::pending::<()>()).await.is_err());
         runs.subscribe("another").unwrap();
+    }
+
+    #[test]
+    fn a_restore_waits_for_the_agent() {
+        let home = Home::new();
+        let ready = || ready_for_restore(&home.db, &home.runs);
+        assert!(ready().unwrap_err().to_string().contains("O agente está trabalhando"), "runs are running");
+
+        home.sql("UPDATE agent_run SET status = 'completed'");
+        ready().unwrap();
+        home.sql("UPDATE agent_run SET status = 'waiting_approval' WHERE id = 'run'");
+        ready().unwrap();
+
+        // A request still in flight, even of a run the database closed.
+        let request = home.runs.subscribe("run").unwrap();
+        assert!(ready().is_err());
+        drop(request);
+        ready().unwrap();
+
+        home.sql("UPDATE agent_run SET status = 'running' WHERE id = 'other'");
+        assert!(ready().is_err());
     }
 
     #[test]
