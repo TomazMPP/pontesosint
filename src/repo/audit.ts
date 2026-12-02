@@ -109,7 +109,7 @@ export function auditPayload(entry: AuditEntry) {
 
 // ------------------------------------------------------------------ subjects
 
-/** Reads the rows' names, one query per table. Hard-deleted rows are simply absent. */
+/** Reads the rows' names, one query per table. Statements deleted for good are read from the trail. */
 const SUBJECT_SQL: Record<string, string> = {
   entity: "SELECT id, label AS text FROM entity",
   investigation: "SELECT id, title AS text FROM investigation",
@@ -121,10 +121,16 @@ const SUBJECT_SQL: Record<string, string> = {
   report: "SELECT id, title AS text FROM report",
   tool_run: "SELECT id, json_extract(input, '$.username') AS text FROM tool_run",
   tool_result: "SELECT id, site AS text FROM tool_result",
-  attribute: "SELECT id, prop, value AS text FROM attribute",
-  relation: `SELECT id, type AS prop,
-      (SELECT label FROM entity WHERE id = source_id) AS text,
-      (SELECT label FROM entity WHERE id = target_id) AS other FROM relation`,
+  attribute: `SELECT id, prop, text FROM (
+      SELECT row_id AS id, json_extract(before, '$.prop') AS prop, json_extract(before, '$.value') AS text
+        FROM audit_log WHERE tbl = 'attribute' AND action = 'delete'
+      UNION ALL SELECT id, prop, value FROM attribute)`,
+  relation: `SELECT id, prop, (SELECT label FROM entity WHERE id = source_id) AS text,
+      (SELECT label FROM entity WHERE id = target_id) AS other FROM (
+      SELECT row_id AS id, json_extract(before, '$.type') AS prop,
+             json_extract(before, '$.source_id') AS source_id, json_extract(before, '$.target_id') AS target_id
+        FROM audit_log WHERE tbl = 'relation' AND action = 'delete'
+      UNION ALL SELECT id, type, source_id, target_id FROM relation)`,
   match_judgement: `SELECT id,
       (SELECT label FROM entity WHERE id = a_id) AS text,
       (SELECT label FROM entity WHERE id = b_id) AS other FROM match_judgement`,
@@ -163,25 +169,10 @@ function references(e: AuditEntry): [string, string][] {
   return [[e.tbl, e.row_id]];
 }
 
-/** The ends of a relation as the entry recorded them: they outlive the relation. */
-function recordedEnds(e: AuditEntry): { type: string; ends: [string, string][] } | null {
-  if (e.tbl !== "relation") return null;
-  const { after, before } = auditPayload(e);
-  const row = after?.source_id ? after : before;
-  if (!row?.source_id || !row.target_id) return null;
-  return {
-    type: String(row.type),
-    ends: [
-      ["entity", String(row.source_id)],
-      ["entity", String(row.target_id)],
-    ],
-  };
-}
-
 /** What each entry is about, in words, keyed by entry id. */
 export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promise<Map<number, string>> {
   const ids = new Map<string, Set<string>>();
-  for (const [tbl, id] of entries.flatMap((e) => [...references(e), ...(recordedEnds(e)?.ends ?? [])])) {
+  for (const [tbl, id] of entries.flatMap(references)) {
     if (!SUBJECT_SQL[tbl]) continue;
     ids.set(tbl, (ids.get(tbl) ?? new Set<string>()).add(id));
   }
@@ -210,10 +201,7 @@ export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promi
       .map(([tbl, id]) => names.get(`${tbl}:${id}`))
       .filter(Boolean)
       .join(" · ");
-    const gone = recordedEnds(e);
-    const [from, to] = gone?.ends.map(([tbl, id]) => names.get(`${tbl}:${id}`)) ?? [];
     if (text) out.set(e.id, text);
-    else if (gone && from && to) out.set(e.id, `${from} ${relationLabel(gone.type)} ${to}`);
     else {
       const { after, before } = auditPayload(e);
       const row = after ?? before;

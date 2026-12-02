@@ -8,7 +8,14 @@ import { createEntity } from "./entities";
 import { cite, createEvidence } from "./evidence";
 import { addToInvestigation, createInvestigation } from "./investigations";
 import { createNote } from "./notes";
-import { addAttribute, addRelation, deleteAttribute, deleteRelation } from "./statements";
+import {
+  addAttribute,
+  addRelation,
+  deleteAttribute,
+  deleteRelation,
+  reviewRelation,
+  updateAttribute,
+} from "./statements";
 import { addTag, listTags, removeTag, tagsByItem, tagsOf } from "./tags";
 
 let db: MemoryDriver;
@@ -88,11 +95,24 @@ describe("history", () => {
 
   it("still names a row that was deleted for good", async () => {
     const ana = await person("Ana");
+    const bia = await person("Bia");
     const attr = await addAttribute(user, { entityId: ana.id, prop: "alias", value: "Aninha" });
+    await updateAttribute(user, attr.id, { status: "fact" });
     await deleteAttribute(user, attr.id);
-    const entries = (await recentAudit(db)).filter((e) => e.row_id === attr.id);
+    const rel = await addRelation(agent, { sourceId: ana.id, targetId: bia.id, type: "knows" });
+    await reviewRelation(user, rel.id, "accepted");
+    await deleteRelation(user, rel.id);
+
+    const entries = (await recentAudit(db)).filter((e) => e.row_id === attr.id || e.row_id === rel.id);
     const subjects = await auditSubjects(db, entries);
-    expect(entries.map((e) => subjects.get(e.id))).toEqual(["Aninha", "Aninha"]);
+    expect(entries.map((e) => `${e.action}|${subjects.get(e.id)}`)).toEqual([
+      "delete|Ana conhece Bia",
+      "review|Ana conhece Bia",
+      "create|Ana conhece Bia",
+      "delete|Apelido / alias: Aninha",
+      "promote|Apelido / alias: Aninha",
+      "create|Apelido / alias: Aninha",
+    ]);
   });
 
   it("keeps what was deleted for good in the history of the entity and of the investigation", async () => {
@@ -111,8 +131,8 @@ describe("history", () => {
       const texts = entries.map((e) => `${e.tbl}|${e.action}|${subjects.get(e.id)}`);
       expect(texts).toEqual(
         expect.arrayContaining([
-          "attribute|create|Aninha",
-          "attribute|delete|Aninha",
+          "attribute|create|Apelido / alias: Aninha",
+          "attribute|delete|Apelido / alias: Aninha",
           "relation|create|Ana conhece Bia",
           "relation|delete|Ana conhece Bia",
         ]),
