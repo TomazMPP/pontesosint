@@ -336,6 +336,7 @@ export class Drive {
     await this.openCall(id, call, parsed?.success ? parsed.data : call.input);
     if (!tool || !parsed) return this.refuse(id, "Esta ferramenta não faz parte da tarefa.");
     if (!parsed.success) return this.refuse(id, invalidInput(call.input, parsed.error), "error");
+    if (await wasRejected(db, this.run.id, tool.name, parsed.data)) return this.refuse(id, REJECTED);
 
     let spec: ApprovalSpec;
     try {
@@ -348,7 +349,6 @@ export class Drive {
     } catch (error) {
       return this.refuse(id, errorText(error), "error");
     }
-    if (await wasRejected(db, this.run.id, tool.name, parsed.data)) return this.refuse(id, REJECTED);
     const request = { runId: this.run.id, toolCallId: id, tool: tool.name, input: parsed.data, spec, modelRationale };
     await createApproval(this.ctx(), request);
     return null;

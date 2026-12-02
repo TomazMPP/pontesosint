@@ -175,6 +175,22 @@ describe("network of a tainted run", () => {
     expect(await approvalsOf(runId)).toEqual([{ kind: "tainted_network", status: "pending", why: "taint" }]);
   });
 
+  it("stays waiting for what the person already refused in the run", async () => {
+    const fetchUrl = vi.spyOn(ipc, "fetchUrl").mockResolvedValue(page());
+    const again: [string, unknown] = ["fetch_url", { url: PAGE }];
+    const runId = await start(calls([READ_PAGE]), calls([again]));
+    const [approval] = await listRunApprovals(h.db, runId);
+    h.provider.add(says("Cortado.", "max_tokens"));
+    await h.runner.decide(approval.id, { status: "rejected" });
+    await h.runner.wait(runId);
+    const { budget } = await mustGetRun(h.db, runId);
+    h.provider.add(calls([again]), says("Fim."));
+    await h.runner.resume(runId, { ...budget, autoNetwork: true });
+    await h.runner.wait(runId);
+    expect(fetchUrl).toHaveBeenCalledOnce();
+    expect((await h.results(runId))[0]).toMatchObject({ isError: true, content: "rejeitado pelo usuário" });
+  });
+
   it("judges the calls of one turn by what came before it", async () => {
     const fetchUrl = vi.spyOn(ipc, "fetchUrl").mockResolvedValue(page());
     const runId = await start(calls([READ_PAGE, READ_PAGE]), says("Li."));
