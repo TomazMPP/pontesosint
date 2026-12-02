@@ -40,6 +40,7 @@ const TABLE_LABEL: Record<string, string> = {
   setting: "preferência",
   tool_run: "busca",
   tool_result: "resultado de busca",
+  database: "banco de dados",
 };
 
 const ACTION_LABEL: Record<AuditAction, string> = {
@@ -54,6 +55,7 @@ const ACTION_LABEL: Record<AuditAction, string> = {
   merge: "uniu",
   unmerge: "desfez a união de",
   promote: "promoveu a fato",
+  export: "exportou",
 };
 
 const FIELD_LABEL: Record<string, string> = {

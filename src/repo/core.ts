@@ -89,7 +89,8 @@ export type AuditAction =
   | "unlink"
   | "merge"
   | "unmerge"
-  | "promote";
+  | "promote"
+  | "export";
 
 export function auditStmt(
   ctx: Ctx,

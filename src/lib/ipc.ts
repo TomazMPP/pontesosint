@@ -61,6 +61,15 @@ export interface BackupRestored {
   previous: string;
 }
 
+export interface InvestigationExported {
+  path: string;
+  entities: number;
+  evidence: number;
+  files: number;
+  /** Files that are absent from the vault or were altered. */
+  missing: number;
+}
+
 // ------------------------------------------------------------------ username checker
 
 export const OUTCOMES = [
@@ -143,6 +152,8 @@ export const ipc = {
   createBackup: () => invoke<BackupSummary | null>("backup_create"),
   /** Asks for a backup, confirms natively and replaces the base. `null` when the user gives up. */
   restoreBackup: () => invoke<BackupRestored | null>("backup_restore"),
+  /** Asks for a folder and writes the investigation there. `null` when the user gives up. */
+  exportInvestigation: (id: string) => invoke<InvestigationExported | null>("investigation_export", { id }),
   appInfo: () => invoke<AppInfo>("app_info"),
   wmnInfo: () => invoke<WmnInfo>("wmn_info"),
   /** Runs the scan a `running` tool_run row describes, reporting each site as it answers. */

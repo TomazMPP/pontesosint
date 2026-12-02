@@ -1,7 +1,7 @@
 /** One investigation: overview, members, notes, evidence and activity. */
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { Archive, Check, Ellipsis, FolderSearch, Pencil, Trash2 } from "lucide-react";
+import { Archive, Check, Ellipsis, FolderOutput, FolderSearch, Pencil, Trash2 } from "lucide-react";
 import { useAction, useDb } from "@/app/query";
 import { useUi } from "@/app/store";
 import { AuditList } from "@/components/domain/audit-list";
@@ -17,12 +17,15 @@ import {
 import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { toast } from "@/components/ui/toast";
 import { Tip } from "@/components/ui/tooltip";
 import { INVESTIGATION_STATUS_LABEL, INVESTIGATION_STATUSES, type Investigation } from "@/domain/model";
 import { EvidenceSection } from "@/features/evidence/EvidenceSection";
 import { NotesSection } from "@/features/notes/NotesSection";
 import { confirmAction } from "@/lib/confirm";
 import { userCtx } from "@/lib/db";
+import { emitTablesChanged } from "@/lib/db/events";
+import { ipc } from "@/lib/ipc";
 import { formatDateTime } from "@/lib/utils";
 import { investigationHistory } from "@/repo/audit";
 import {
@@ -171,6 +174,21 @@ function Header({ investigation }: { investigation: InvestigationSummary }) {
     },
     { error: "Não foi possível alterar a investigação" },
   );
+  const exportFolder = useAction(
+    async () => {
+      const out = await ipc.exportInvestigation(id);
+      if (!out) return;
+      emitTablesChanged(["audit_log"]);
+      const missing =
+        out.missing === 0
+          ? ""
+          : out.missing === 1
+            ? " Um arquivo ficou de fora: não está no cofre ou mudou desde a coleta."
+            : ` ${out.missing} arquivos ficaram de fora: não estão no cofre ou mudaram desde a coleta.`;
+      toast.show("Investigação exportada", `${out.path}.${missing}`);
+    },
+    { error: "Não foi possível exportar a investigação" },
+  );
   const remove = useAction(
     async () => {
       const ok = await confirmAction(
@@ -231,6 +249,9 @@ function Header({ investigation }: { investigation: InvestigationSummary }) {
                 </DropdownMenuTrigger>
               </Tip>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={exportFolder.isPending} onClick={() => exportFolder.mutate(undefined)}>
+                  <FolderOutput /> Exportar pasta…
+                </DropdownMenuItem>
                 {status === "archived" ? (
                   <DropdownMenuItem onClick={() => update.mutate({ status: "active" })}>
                     <Archive /> Desarquivar
