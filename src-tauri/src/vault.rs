@@ -2,12 +2,14 @@
 //!
 //! Every captured artifact (page snapshot, screenshot, document, tool output)
 //! is stored once under its SHA-256: `vault/ab/cd/<sha256>`. Files are written
-//! to a temp file first and renamed, so a crash never leaves a partial blob
-//! under a valid hash. Blobs are immutable; metadata lives in SQLite.
+//! to a temp file of their own first and renamed, so a crash never leaves a
+//! partial blob under a valid hash. Blobs are immutable; metadata lives in
+//! SQLite.
 
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -130,17 +132,39 @@ impl Vault {
         }
         let sha = sha256_hex(bytes);
         let dest = self.blob_path(&sha)?;
-        if !dest.exists() {
-            fs::create_dir_all(dest.parent().expect("blob path has a parent"))?;
-            let tmp = self.root.join("tmp").join(format!("{sha}.part"));
-            {
-                let mut f = fs::File::create(&tmp)?;
-                f.write_all(bytes)?;
-                f.sync_all()?;
-            }
-            fs::rename(&tmp, &dest)?;
+        let blob = StoredBlob { sha256: sha, size: bytes.len() as u64 };
+        if dest.exists() {
+            return Ok(blob);
         }
-        Ok(StoredBlob { sha256: sha, size: bytes.len() as u64 })
+        fs::create_dir_all(dest.parent().expect("blob path has a parent"))?;
+        let (tmp, mut file) = self.temp_file(&blob.sha256)?;
+        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(e) = written.and_then(|()| fs::rename(&tmp, &dest)) {
+            let _ = fs::remove_file(&tmp);
+            // Another put of the same bytes renamed its copy first: the blob is
+            // there, whole, and that is all this put promised.
+            if !dest.exists() {
+                return Err(e.into());
+            }
+        }
+        Ok(blob)
+    }
+
+    /// A new file in `tmp/`, named for this write alone, so puts of the same
+    /// bytes running at once never share a temp file.
+    fn temp_file(&self, sha: &str) -> AppResult<(PathBuf, fs::File)> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = self.root.join("tmp").join(format!("{sha}.{}.{n}.part", std::process::id()));
+            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => return Ok((path, file)),
+                // Left by an earlier process that had the same id.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 
     /// Imports a file chosen by the user (path comes from the native dialog).
@@ -169,6 +193,8 @@ impl Vault {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Barrier;
+
     use super::*;
 
     #[test]
@@ -184,6 +210,32 @@ mod tests {
         let p = v.blob_path(&a.sha256).unwrap();
         fs::write(&p, b"tampered").unwrap();
         assert!(v.read(&a.sha256).is_err());
+    }
+
+    #[test]
+    fn concurrent_puts_of_the_same_bytes_all_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path().to_path_buf()).unwrap();
+        const THREADS: usize = 8;
+        for round in 0..10u8 {
+            let mut bytes = vec![7u8; 256 * 1024];
+            bytes[0] = round;
+            let start = Barrier::new(THREADS);
+            let hashes: Vec<String> = std::thread::scope(|s| {
+                let puts: Vec<_> = (0..THREADS)
+                    .map(|_| {
+                        s.spawn(|| {
+                            start.wait();
+                            v.put(&bytes)
+                        })
+                    })
+                    .collect();
+                puts.into_iter().map(|p| p.join().unwrap().unwrap().sha256).collect()
+            });
+            assert!(hashes.iter().all(|h| *h == hashes[0]));
+            assert_eq!(v.read(&hashes[0]).unwrap(), bytes);
+        }
+        assert_eq!(fs::read_dir(dir.path().join("tmp")).unwrap().count(), 0, "temp files left behind");
     }
 
     #[test]
