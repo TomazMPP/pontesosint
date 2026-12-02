@@ -35,6 +35,7 @@ Cada seção traz uma destas marcas:
 | Configurações (chaves no keychain, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
 | Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Núcleo do canvas (repositório, comandos com undo, layout, entrada do agente) | implementado, sem tela | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
 | Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
 
 ## 1. Princípios visuais
@@ -185,7 +186,7 @@ navegar. "Nova investigação" leva a `/investigations?new=1`.
 | `/people` | Pessoas | `g p` | placeholder | M1 |
 | `/entities` | Entidades | `g e` | placeholder | M1 |
 | `/evidence` | Evidências | `g v` | placeholder | M4 |
-| `/canvas` | Canvas | `g c` | placeholder | M3 |
+| `/canvas` | Canvas | `g c` | placeholder (núcleo pronto) | M3 |
 | `/tools` | Ferramentas | `g f` | placeholder | M6 |
 | `/reports` | Relatórios | `g r` | placeholder | M8 |
 | `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
@@ -277,20 +278,20 @@ Regras do código:
   `SELECT` ou elemento `contentEditable`, com Ctrl, ⌘ ou Alt pressionado e com
   a paleta aberta.
 - Os quatro atalhos com Ctrl/⌘ só valem sem Shift e sem Alt, disparam mesmo
-  durante a digitação e chamam `preventDefault`.
+  durante a digitação em campos comuns e chamam `preventDefault`.
+- Dentro de editores de texto (`contentEditable`) e do canvas (`.react-flow`), só
+  Ctrl/⌘+J dispara: Ctrl+K, Ctrl+B, Ctrl+I e os chords ficam para a tela. A regra
+  é a função pura `mayFire`, com teste em `src/app/shell/shortcuts.test.ts`.
 
 Consequências para as telas novas:
 
 - Nenhuma tela pode usar `g` como atalho de tecla única.
-- O editor de notas (M4) e o de relatórios (M8) vão precisar de Ctrl+B
-  (negrito), Ctrl+I (itálico) e Ctrl+K (link). Hoje esses atalhos são tomados
-  pelo shell. Decisão pendente: o handler global passa a ignorar Ctrl+B, Ctrl+I
-  e Ctrl+K dentro de `contentEditable`, e a paleta continua acessível pelo
-  botão da sidebar. Status: planejado (M4).
-- Fora de campos de texto, `g` seguido da tecla de uma rota navega em
-  qualquer tela. No canvas (M3), `g` e depois `e` ou `p` colidem com Expandir
-  e Fixar; o conflito e as saídas estão em [`canvas.md`](canvas.md), seção 12,
-  junto com os demais atalhos do canvas.
+- O editor de notas (M4) e o de relatórios (M8) podem usar Ctrl+B (negrito),
+  Ctrl+I (itálico) e Ctrl+K (link). Neles a paleta continua acessível pelo botão
+  da sidebar.
+- Fora de campos de texto, editores e canvas, `g` seguido da tecla de uma rota
+  navega em qualquer tela. Os atalhos do canvas estão em
+  [`canvas.md`](canvas.md), seção 12.
 
 ### 2.6 Links e parâmetros de URL
 
