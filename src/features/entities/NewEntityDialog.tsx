@@ -6,7 +6,7 @@ import { useAction, useDb } from "@/app/query";
 import { useUi } from "@/app/store";
 import { EvidencePicker, type PickedEvidence } from "@/components/domain/evidence-picker";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENTITY_TYPE_LABEL, ENTITY_TYPES, type Entity, type EntityType, type MemberRole } from "@/domain/model";
@@ -36,7 +36,7 @@ import {
 import { NewEntityField } from "./new-entity-field";
 import { ExistingRecord, Namesakes } from "./new-entity-known";
 import { fieldsOf, type EntityField } from "./profile/entity-fields";
-import { FormBody } from "./profile/FormBody";
+import { FormBody, FormDialog } from "./profile/FormBody";
 import { DATE_HINT } from "./profile/statement";
 
 export interface NewEntityDialogProps {
@@ -53,11 +53,11 @@ export interface NewEntityDialogProps {
 
 export function NewEntityDialog({ open, onOpenChange, ...props }: NewEntityDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <FormDialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <NewEntityForm {...props} onClose={() => onOpenChange(false)} />
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -96,7 +96,7 @@ function NewEntityForm({
   const errors = attempted ? draftErrors(draft) : {};
 
   const active = useUi((s) => s.investigationId);
-  const investigations = useInvestigationOptions();
+  const { options: investigations } = useInvestigationOptions();
   const wanted = pickedInvestigation ?? (investigationId === undefined ? active : investigationId);
   // The active investigation may have been deleted.
   const investigation = investigations?.find((o) => o.value === wanted)?.value;

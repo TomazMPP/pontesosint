@@ -18,12 +18,12 @@ import { quantity, ROLE_OPTIONS } from "./list-format";
 import { TagInput } from "./list-tag-input";
 
 export function useInvestigationOptions() {
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["entity-lists", "investigations"],
     (db) => listInvestigations(db),
     INVESTIGATION_SUMMARY_TABLES,
   );
-  return data?.map((i) => ({ value: i.id, label: i.title }));
+  return { options: data?.map((i) => ({ value: i.id, label: i.title })), error };
 }
 
 const items = (n: number) => quantity(n, "entidade", "entidades");
@@ -116,7 +116,7 @@ function ActionPopover({
 
 function AddToInvestigation({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   const active = useUi((s) => s.investigationId);
-  const options = useInvestigationOptions();
+  const { options } = useInvestigationOptions();
   const [picked, setPicked] = useState<string | null>(null);
   const [role, setRole] = useState<MemberRole>("related");
   const target = options?.find((o) => o.value === (picked ?? active));

@@ -13,11 +13,19 @@ import { Select } from "@/components/ui/select";
 import { ENTITY_TYPE_PLURAL, type EntityType } from "@/domain/model";
 import type { ReviewState } from "@/repo/core";
 import { ENTITY_TABLES, listEntities } from "@/repo/entities";
-import { getInvestigation, INVESTIGATION_TABLES } from "@/repo/investigations";
 import { TAG_TABLES } from "@/repo/tags";
 import { EntityTable } from "./EntityTable";
-import { SelectionActions } from "./list-actions";
-import { CLEARED, isFiltered, readFilters, REVIEW_STATES, withFilters, type ListFilters } from "./list-filters";
+import { SelectionActions, useInvestigationOptions } from "./list-actions";
+import {
+  CLEARED,
+  GLOBAL,
+  isFiltered,
+  readFilters,
+  REVIEW_STATES,
+  scopeOf,
+  withFilters,
+  type ListFilters,
+} from "./list-filters";
 import { quantity } from "./list-format";
 import { useAllTags } from "./list-tag-input";
 import { NewEntityDialog } from "./NewEntityDialog";
@@ -61,15 +69,10 @@ export function EntityList({
   const single = types.length === 1 ? types[0] : undefined;
 
   const activeId = useUi((s) => s.investigationId);
-  const { data: active } = useDb(
-    ["entity-lists", "active", activeId],
-    (db) => (activeId ? getInvestigation(db, activeId) : Promise.resolve(null)),
-    INVESTIGATION_TABLES,
-  );
-  const investigation = active && !active.deleted_at ? active : null;
-  const investigationId = investigation && !filters.global ? investigation.id : undefined;
+  const { options: investigations, error: investigationsError } = useInvestigationOptions();
+  const investigationId = scopeOf(filters.scope, activeId, investigations?.map((o) => o.value) ?? []);
 
-  const { data, error } = useDb(
+  const { data, error: listError } = useDb(
     ["entity-lists", types, type, q, review, tag, deleted, investigationId],
     (db) =>
       listEntities(db, {
@@ -78,13 +81,14 @@ export function EntityList({
         reviewState: review ?? undefined,
         tagId: tag ?? undefined,
         deletedOnly: deleted,
-        investigationId,
+        investigationId: investigationId ?? undefined,
         // One more than shown tells whether the list was cut.
         limit: LIMIT + 1,
       }),
     [...ENTITY_TABLES, ...TAG_TABLES, "investigation_entity"],
-    { enabled: active !== undefined, keepPrevious: true },
+    { enabled: investigations !== undefined, keepPrevious: true },
   );
+  const error = listError ?? investigationsError;
   const rows = useMemo(() => data?.slice(0, LIMIT) ?? [], [data]);
   const cut = (data?.length ?? 0) > LIMIT;
 
@@ -114,7 +118,15 @@ export function EntityList({
   return (
     <Page>
       <PageHeader title={title} description={description} actions={newButton}>
-        <FilterBar filters={filters} types={types} investigationTitle={investigation?.title} onChange={update} />
+        <FilterBar
+          filters={filters}
+          types={types}
+          investigations={investigations ?? []}
+          investigationId={investigationId}
+          // Back to the active investigation, the list follows it again.
+          onScope={(scope) => update({ scope: scope === activeId ? null : scope })}
+          onChange={update}
+        />
       </PageHeader>
       <PageBody>
         {error && !data ? (
@@ -170,7 +182,7 @@ export function EntityList({
         open={params.get("new") === "1"}
         onOpenChange={setNew}
         initialType={single ?? type ?? undefined}
-        investigationId={filters.global ? null : undefined}
+        investigationId={investigationId}
       />
     </Page>
   );
@@ -179,12 +191,17 @@ export function EntityList({
 function FilterBar({
   filters,
   types,
-  investigationTitle,
+  investigations,
+  investigationId,
+  onScope,
   onChange,
 }: {
   filters: ListFilters;
   types: readonly EntityType[];
-  investigationTitle?: string;
+  investigations: { value: string; label: string }[];
+  /** The one the list shows. Null: the whole base. */
+  investigationId: string | null;
+  onScope: (scope: string) => void;
   onChange: (patch: Partial<ListFilters>) => void;
 }) {
   const { data: tags = [] } = useAllTags();
@@ -203,15 +220,12 @@ function FilterBar({
           className="h-7 w-36"
         />
       )}
-      {investigationTitle && (
+      {investigations.length > 0 && (
         <Select
-          value={filters.global ? "global" : "investigation"}
-          onValueChange={(v) => onChange({ global: v === "global" })}
-          options={[
-            { value: "investigation" as const, label: investigationTitle },
-            { value: "global" as const, label: "Base global" },
-          ]}
-          aria-label="Escopo"
+          value={investigationId ?? GLOBAL}
+          onValueChange={onScope}
+          options={[{ value: GLOBAL, label: "Base global" }, ...investigations]}
+          aria-label="Investigação"
           className="h-7 w-44"
         />
       )}
