@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ipc } from "@/lib/ipc";
+import { ipc, type WmnEvent, type WmnInfo, type WmnSummary } from "@/lib/ipc";
 import { listToolCalls, mustGetRun } from "@/repo/agent";
 import { getApproval, listRunApprovals } from "@/repo/approvals";
 import { setSetting } from "@/repo/audit";
@@ -283,6 +283,52 @@ describe("editing what will run", () => {
     const editedInput = { query: `outra ${LONG}`.trim() };
     await h.runner.decide(approval.id, { status: "approved", editedInput });
     expect(h.dialogs[0].message).toContain(`Conteúdo: ${editedInput.query}`);
+  });
+});
+
+describe("an approved scan", () => {
+  const INFO = { version: "1", datasetSha: "a" } as WmnInfo;
+
+  async function approveScan() {
+    const runId = await h.run({}, calls([["username_scan", { username: "ana_souza" }]]));
+    await h.runner.decide((await onlyApproval(runId)).id, { status: "approved" });
+    return runId;
+  }
+
+  it("does not begin after the run is cancelled", async () => {
+    let give = (_: WmnInfo) => {};
+    const wmnInfo = vi.spyOn(ipc, "wmnInfo").mockReturnValue(new Promise((resolve) => (give = resolve)));
+    const wmnScan = vi.spyOn(ipc, "wmnScan");
+    const runId = await approveScan();
+    await vi.waitFor(() => expect(wmnInfo).toHaveBeenCalledOnce());
+    const cancelled = h.runner.cancel(runId);
+    give(INFO);
+    await cancelled;
+    expect(wmnScan).not.toHaveBeenCalled();
+  });
+
+  it("stops even when the cancel came before the native side could hear it", async () => {
+    vi.spyOn(ipc, "wmnInfo").mockResolvedValue(INFO);
+    let listening = false;
+    let stop = (_: Error) => {};
+    const wmnCancel = vi.spyOn(ipc, "wmnCancel").mockImplementation(async () => {
+      if (listening) stop(new Error("Parado."));
+      return listening;
+    });
+    let begin = (_: WmnEvent) => {};
+    const wmnScan = vi.spyOn(ipc, "wmnScan").mockImplementation((_, onEvent) => {
+      begin = onEvent;
+      return new Promise<WmnSummary>((_, reject) => (stop = reject));
+    });
+    const runId = await approveScan();
+    await vi.waitFor(() => expect(wmnScan).toHaveBeenCalledOnce());
+    const cancelled = h.runner.cancel(runId);
+    expect(wmnCancel).toHaveBeenCalledOnce();
+    listening = true;
+    begin({ type: "started", total: 1 });
+    expect(wmnCancel).toHaveBeenCalledTimes(2);
+    stop(new Error("Parado."));
+    await cancelled;
   });
 });
 

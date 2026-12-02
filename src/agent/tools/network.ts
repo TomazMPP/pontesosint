@@ -100,7 +100,10 @@ const usernameScan = agentTool({
     const stop = () => void ipc.wmnCancel().catch(() => undefined);
     ctx.signal.addEventListener("abort", stop);
     try {
+      ctx.signal.throwIfAborted();
       const summary = await ipc.wmnScan(run.id, (event) => {
+        // A cancel before the scan could hear it is said again.
+        if (ctx.signal.aborted) stop();
         if (event.type === "result") observations.push(event.observation);
       });
       await recordWmnRun(ctx.db, run.id, observations, summary);
