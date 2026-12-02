@@ -1,9 +1,11 @@
-import { Outlet } from "react-router";
+import { useRef } from "react";
+import { Outlet, useLocation } from "react-router";
 import { Group, Panel, Separator, useDefaultLayout, type LayoutStorage } from "react-resizable-panels";
 import { useUi } from "@/app/store";
 import { CommandPalette } from "@/app/palette";
 import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
+import { useFocusKeeper } from "./focus";
 import { useGlobalShortcuts } from "./shortcuts";
 
 const layoutStorage: LayoutStorage = {
@@ -23,6 +25,16 @@ const layoutStorage: LayoutStorage = {
   },
 };
 
+function Main() {
+  const ref = useRef<HTMLElement>(null);
+  useFocusKeeper(ref, useLocation().pathname);
+  return (
+    <main ref={ref} className="h-full min-w-0 overflow-hidden">
+      <Outlet />
+    </main>
+  );
+}
+
 export function AppShell() {
   useGlobalShortcuts();
   const rightPanel = useUi((s) => s.rightPanel);
@@ -37,9 +49,7 @@ export function AppShell() {
       <Sidebar />
       <Group orientation="horizontal" defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} className="min-w-0 flex-1">
         <Panel id="main" minSize="420px">
-          <main className="h-full min-w-0 overflow-hidden">
-            <Outlet />
-          </main>
+          <Main />
         </Panel>
         {rightPanel && (
           <>
