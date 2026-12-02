@@ -33,8 +33,9 @@ Cada seção traz uma destas marcas:
 | Tabela densa (ordenação, seleção simples, teclado) | implementado | `src/components/domain/data-table.tsx` |
 | Marcas de status, confiança, origem e revisão | implementado | `src/components/domain/status.tsx` |
 | Configurações (chaves no keychain, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx` |
+| Ferramentas (busca por nome de usuário, histórico e triagem) | implementado | `src/features/tools/` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
-| Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Investigações, Pessoas, Entidades, Evidências, Canvas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
 | Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
 
 ## 1. Princípios visuais
@@ -186,7 +187,7 @@ navegar. "Nova investigação" leva a `/investigations?new=1`.
 | `/entities` | Entidades | `g e` | placeholder | M1 |
 | `/evidence` | Evidências | `g v` | placeholder | M4 |
 | `/canvas` | Canvas | `g c` | placeholder | M3 |
-| `/tools` | Ferramentas | `g f` | placeholder | M6 |
+| `/tools` | Ferramentas | `g f` | implementado | M6 |
 | `/reports` | Relatórios | `g r` | placeholder | M8 |
 | `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
 | `/search` | Busca (rodapé) | `g b` | placeholder | M5 |
@@ -504,16 +505,18 @@ Página planejada (`/search?q=`):
 
 ### 3.7 Rodar uma ferramenta OSINT e triar os achados
 
-Status: planejado (M6). Existem as tabelas `tool_run` e `tool_result`. Os
-detalhes do checador estão em [`ferramentas-osint.md`](ferramentas-osint.md).
+Status: implementado (M6) em `src/features/tools/`; a triagem pela Revisão e o
+pedido pelo agente (M7) não existem. Ainda não foi conferido em navegador nem
+com uma busca real. Os detalhes do checador estão em
+[`ferramentas-osint.md`](ferramentas-osint.md).
 
-Passos planejados:
-
-1. Ferramentas, "Verificar nome de usuário". O usuário informa o handle e a
-   investigação.
-2. Antes de rodar, a tela mostra o alcance: quantos sites serão consultados,
-   que cada um recebe o handle, e que sites adultos ficam fora salvo opção
-   explícita.
+1. Ferramentas, "Nova busca". O usuário informa o nome, escolhe categorias,
+   decide se inclui sites adultos (fora por padrão) e, se há investigação
+   ativa, se guarda a busca nela.
+2. "Continuar" mostra o alcance antes de qualquer pedido: até quantos sites
+   recebem o nome, o que fica fora e por quê, o user-agent, a data do dataset
+   e a atribuição. Só "Buscar em até N sites" começa. O foco cai no resumo, não
+   no botão, para um Enter ainda pressionado não confirmar.
 3. O checador roda em Rust com user-agent fixo e honesto, limites por host e
    sem contornar bloqueio. Regra do escopo:
 
@@ -521,25 +524,36 @@ Passos planejados:
    > autenticação ou bloqueios e limitar a coleta a informações públicas
    > legitimamente acessíveis."
 
-4. Progresso em tabela com o resultado de cada site: `found`, `not_found`,
-   `conflicting`, `blocked`, `rate_limited`, `error`, `skipped` (o `CHECK`
-   atual de `tool_result.outcome`; `ferramentas-osint.md` propõe `partial`,
-   que exige mudar o schema). `blocked` e `rate_limited` aparecem como
-   resultados neutros, não como falha do app.
-5. O manifesto da execução vira evidência `tool_output` no cofre, com hash. O
-   corpo de cada `found` ou `conflicting` vira evidência `webpage` ou
-   `api_response`; dos demais sites fica só o hash, em
+4. A busca vive fora da página (`scan-store.ts`): sair da tela não a perde.
+   Uma faixa mostra o progresso e "Cancelar"; as linhas aparecem conforme os
+   sites respondem. Fechar ou recarregar a janela perde os resultados: na
+   próxima abertura da página a execução fica `failed`.
+5. A execução (`/tools?run=<id>`) lista um site por linha, com filtros por
+   resultado: Encontrados, Incertos (`conflicting` e `partial`), Não
+   encontrados, Bloqueados ou limitados, Erros, Não consultados e Todos. Uma
+   linha diz o que cada filtro prova e não prova. Incerto nunca conta como
+   encontrado; `blocked` e `rate_limited` são neutros.
+6. O manifesto da execução vira evidência `tool_output` no cofre, com hash. O
+   corpo de cada `found`, `conflicting` ou `partial` vira evidência `webpage`
+   ou `api_response`; dos demais sites fica só o hash, em
    `tool_result.body_sha256`.
-6. Cada `found` vira proposta pendente com ator `tool:<run>`: uma entidade
+7. Cada `found` vira proposta pendente com ator `tool:<run>`: uma entidade
    `account` com `review_state = 'pending'` (ou a conta que já existe) e uma
    alegação `claim` que cita a evidência do corpo. Ligar a conta a uma pessoa
-   é outra decisão do usuário (3.2 e 3.5).
-7. Triar na própria tela (`tool_result.triage`: `new`, `accepted`,
-   `dismissed`) ou na Revisão; as duas mostram o mesmo estado.
+   é outra decisão do usuário (3.2 e 3.5), e a tela diz isso junto da triagem.
+8. Triar por linha ou em lote: aceitar ou descartar. A coluna Triagem mostra
+   `tool_result.triage` e a coluna Conta mostra o estado de revisão da conta,
+   que outra tela pode mudar. Um resultado aceito só se muda na conta. Clicar
+   na linha abre a conta (ou a evidência) no painel Detalhes; o botão de
+   documento abre a evidência; Enter abre a página.
 
-Quando o agente pede uma varredura, ela espera aprovação (`external_scan`).
-O dataset do WhatsMyName foi arquivado em 2026-11-09 (dataset final, CC BY-SA
-4.0): a tela mostra a data do snapshot e a atribuição.
+O histórico mostra as 100 buscas mais recentes. Na prévia do navegador não há
+comandos nativos: a página diz isso em uma linha, desliga "Nova busca" e mostra
+o histórico. Em painel estreito as tabelas trocam colunas por marcas sob o
+nome.
+
+Planejado (M7): quando o agente pede uma varredura, ela espera aprovação
+(`external_scan`).
 
 ### 3.8 Gerar relatório
 
@@ -651,7 +665,8 @@ Planejado:
   de tela e uma vista em lista equivalente (ver [`canvas.md`](canvas.md),
   seção 13). Status: planejado (M3).
 - Anunciar por `aria-live` o resultado de ações em lote e de runs de
-  ferramenta. Status: planejado (M5, M6).
+  ferramenta. Status: parcial. A busca por nome de usuário anuncia a fase, o
+  fim e a triagem em lote (M6); as outras ações em lote são do M5.
 
 ## 7. Temas claro e escuro
 

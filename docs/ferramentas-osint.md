@@ -2,7 +2,7 @@
 
 Este documento define como o Pontes OSINT vai coletar dados de fontes externas: as regras de coleta, quais ferramentas de terceiros entram e quais ficam de fora, a especificação do checador de nomes de usuário (M6) e o contrato de adaptadores para as integrações seguintes.
 
-**Status geral: parcial (M6).** O checador de nomes de usuário existe: motor e comandos em Rust, gravação e triagem em `src/repo/tools.ts`. Falta a tela (`src/features/tools/ToolsPage.tsx` é um placeholder). Não há processo filho nem adaptador externo.
+**Status geral: parcial (M6).** O checador de nomes de usuário existe: motor e comandos em Rust, gravação e triagem em `src/repo/tools.ts`, tela em `src/features/tools/`. A tela tem testes da lógica pura; falta conferi-la em navegador e com uma busca real. "Verificar dataset" (3.9) não existe. Não há processo filho nem adaptador externo.
 
 Fontes: `docs/pesquisa/username-tools.md` e `docs/pesquisa/other-osint-tools.md`, verificadas em 2026-12-02. Datas, versões e licenças de terceiros vêm dessas pesquisas. Itens marcados **UNVERIFIED** não foram confirmados na pesquisa e continuam assim. Os números do dataset do WhatsMyName foram reconferidos contra o arquivo fixado em 2026-12-02 (seção 3.2).
 
@@ -17,11 +17,11 @@ Fontes: `docs/pesquisa/username-tools.md` e `docs/pesquisa/other-osint-tools.md`
 
 ## 0. Base existente e lacunas
 
-Status: parcial. A base abaixo, o checador em Rust e o repositório existem; a tela, ainda não.
+Status: implementado, menos o que as lacunas abaixo listam.
 
 | Peça | Onde | Status |
 |---|---|---|
-| Tabelas `tool_run` e `tool_result` | `src-tauri/migrations/0001_init.sql`, `0005_tool_outcomes.sql`; `src/repo/tools.ts` | implementado, com testes; sem tela |
+| Tabelas `tool_run` e `tool_result` | `src-tauri/migrations/0001_init.sql`, `0005_tool_outcomes.sql`; `src/repo/tools.ts` | implementado, com testes |
 | Evidência `kind = 'tool_output'`, colunas `tool`, `tool_version`, `sha256`, `collector`, `derived_from` | `0001_init.sql`, tabela `evidence` | implementado |
 | Triggers `evidence_hash_immutable` e `evidence_collected_immutable` | `0001_init.sql` | implementado |
 | Cofre endereçado por conteúdo (`Vault::put`, `Vault::read` com verificação de hash, teto de 200 MB) | `src-tauri/src/vault.rs` | implementado |
@@ -34,7 +34,7 @@ Status: parcial. A base abaixo, o checador em Rust e o repositório existem; a t
 | Checador WMN e comandos `wmn_info`, `wmn_scan`, `wmn_cancel` | `src-tauri/src/tools/wmn.rs`, `src-tauri/src/commands.rs` | implementado, com testes |
 | Dataset fixado e overrides | `src-tauri/resources/wmn/` | implementado |
 | CSP com `connect-src` restrito a `ipc: http://ipc.localhost`; capability do webview só com `core:default` e `opener:default` | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json` | implementado |
-| Página Ferramentas | `src/features/tools/ToolsPage.tsx` | placeholder |
+| Página Ferramentas | `src/features/tools/` | implementado, com testes da lógica pura |
 
 Lacunas que o M6 precisa fechar:
 
@@ -42,7 +42,7 @@ Lacunas que o M6 precisa fechar:
 2. **Triggers de "sem fato" para ferramentas.** Fechada: a migração `0002_machine_no_fact.sql` cobre `origin = 'tool'` e `updated_by LIKE 'tool%'`.
 3. **Repositório de `tool_run` e `tool_result`.** Fechada: `src/repo/tools.ts`, com testes em `src/repo/tools.test.ts`.
 4. **JSON Schema.** Fechada sem crate novo: o arquivo só carrega com o SHA-256 fixado, e o parse tipado (`deny_unknown_fields`) recusa campo desconhecido, ausente ou de outro tipo. Validar o mesmo arquivo contra um schema não acrescentaria nada.
-5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Ainda não tem atribuição.
+5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Fechada: agora mostra também a atribuição (`src/features/tools/WmnAttribution.tsx`).
 6. **`secrets::ALLOWED`** só tem `anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`. Chaves de ferramentas OSINT exigem estender essa lista e o tipo `SecretName` em `src/lib/ipc.ts`.
 
 ## 1. Regras de coleta
@@ -93,7 +93,7 @@ Regras da especificação:
 
 ## 2. Comparativo de ferramentas
 
-Status: planejado (M6 para o WMN; o resto depois do MVP). Comparativo da pesquisa de 2026-12-02. As decisões são planos; nenhuma integração existe. O roadmap põe ExifTool, captura web, hash perceptual e Maigret ou Sherlock em "Depois do MVP"; "pós-MVP" abaixo quer dizer isso.
+Status: WMN implementado (M6); o resto depois do MVP. Comparativo da pesquisa de 2026-12-02. As decisões são planos; das integrações, só o checador WMN existe. O roadmap põe ExifTool, captura web, hash perceptual e Maigret ou Sherlock em "Depois do MVP"; "pós-MVP" abaixo quer dizer isso.
 
 Legenda da decisão:
 
@@ -163,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. Faltam a tela e a atribuição (3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. A tela (3.10) e a atribuição no app (3.11) também. Faltam "Verificar dataset" (3.9), o agente (M7) e a atribuição nos relatórios (M8).
 
 ### 3.1 Decisão e motivo
 
@@ -338,18 +338,18 @@ Status: planejado (M6).
 
 ### 3.10 Interface
 
-Status: comandos e repositório prontos; tela no M6; agente no M7.
+Status: comandos, repositório e tela implementados; agente no M7. A tela ainda não foi conferida em navegador nem com uma busca real.
 
 - **Comandos Tauri** (implementados): `wmn_scan` recebe só o `run_id` e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
-- **Tela:** `src/features/tools/ToolsPage.tsx` ganha formulário, tabela de resultados por categoria e triagem.
-- **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; a varredura só existe no app desktop.
+- **Tela** (implementada, `src/features/tools/`): formulário em dois passos, com o alcance antes de confirmar; progresso fora da página (`scan-store.ts`); histórico; resultados filtrados por resultado, com a categoria numa coluna; triagem por linha e em lote. Detalhes em `interface.md`, seção 3.7.
+- **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; a varredura só existe no app desktop. A página explica e mostra o histórico; os dados fictícios trazem uma execução de exemplo (`src/lib/db/demo-seed.ts`).
 - **Agente (M7):** ferramenta `username_scan` com `agent_tool_call.permission = 'network'`. Cria uma `approval` com `kind = 'external_scan'` e confirma por `native_confirm`. O agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos.
 
 ### 3.11 Atribuição CC BY-SA
 
-Status: planejado (M6). A seção "Sobre" ainda não tem atribuição.
+Status: implementado no app ("Sobre" e página Ferramentas); nos relatórios, planejado (M8). Os valores ficam em `src/domain/wmn-dataset.ts`, e um teste os compara com os arquivos fixados.
 
-**Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) junto dos resultados na página Ferramentas (proposta).
+**Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) na página Ferramentas, junto dos resultados e antes de confirmar uma busca.
 
 **O que a licença exige.** CC BY-SA 4.0, Seção 3(a)(1), ao compartilhar o material (inclusive modificado):
 
@@ -371,7 +371,7 @@ Creative Commons, PO Box 1866, Mountain View, CA 94042, USA.
 
 O dataset não traz aviso de isenção de garantias. Incluímos um mesmo assim, por precaução.
 
-Texto proposto para "Sobre":
+Conteúdo de "Sobre" (implementado; a ordem na tela é outra, e os endereços são texto para selecionar, não links):
 
 ```text
 WhatsMyName: dados usados pelo verificador de nomes de usuário.
@@ -589,7 +589,7 @@ A aprovação usa `native_confirm`, para que conteúdo renderizado no webview n�
 
 ## 5. Ordem de integração depois do M6
 
-Status: planejado (M6 para a primeira linha; o resto depois do MVP). Esforço e risco vêm da pesquisa. "Não estimado" e "não avaliado" marcam o que ela não deu; "nossa avaliação" marca nota deste documento. As duas pesquisas tinham listas separadas; a junção é deste documento.
+Status: primeira linha implementada (M6, menos 3.9); o resto planejado, depois do MVP. Esforço e risco vêm da pesquisa. "Não estimado" e "não avaliado" marcam o que ela não deu; "nossa avaliação" marca nota deste documento. As duas pesquisas tinham listas separadas; a junção é deste documento.
 
 | Ordem | Item | Esforço | Risco | Notas |
 |---|---|---|---|---|
