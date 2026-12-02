@@ -1,7 +1,41 @@
 /** Inside of a dialog with a form: header, fields, error line, Enter or Ctrl+Enter to submit. */
-import { useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import { DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+const Busy = createContext<RefObject<boolean> | null>(null);
+
+/** Dialog of a `FormBody`. It stays open while the form saves, so that the end of a run finds its own dialog. */
+export function FormDialog({
+  open,
+  onOpenChange,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const busy = useRef(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && busy.current) details.cancel();
+        else onOpenChange(next);
+      }}
+    >
+      <Busy value={busy}>{children}</Busy>
+    </Dialog>
+  );
+}
 
 export function FormBody({
   title,
@@ -24,10 +58,16 @@ export function FormBody({
   const form = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const dialogBusy = useContext(Busy);
+
+  const changeBusy = (next: boolean) => {
+    setBusy(next);
+    if (dialogBusy) dialogBusy.current = next;
+  };
 
   const submit = async () => {
     if (busy || disabled) return;
-    setBusy(true);
+    changeBusy(true);
     setError(null);
     try {
       if ((await onSubmit()) !== false) onDone();
@@ -35,7 +75,7 @@ export function FormBody({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      changeBusy(false);
     }
   };
 
@@ -67,7 +107,9 @@ export function FormBody({
             {error}
           </p>
         )}
-        <DialogClose render={<Button variant="ghost" type="button" />}>Cancelar</DialogClose>
+        <DialogClose disabled={busy} render={<Button variant="ghost" type="button" />}>
+          Cancelar
+        </DialogClose>
         <Button type="submit" variant="default" disabled={busy || disabled}>
           {submitLabel}
         </Button>

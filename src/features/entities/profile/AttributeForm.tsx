@@ -1,12 +1,18 @@
 /** Creates an attribute, or edits one. The property of an existing attribute does not change. */
 import { useState } from "react";
 import { useUi } from "@/app/store";
-import { ACCOUNT_STATUS_LABEL, ACCOUNT_STATUSES, ATTRIBUTE_PROP_MAP, propLabel, type Attribute } from "@/domain/model";
+import {
+  ACCOUNT_STATUS_LABEL,
+  ACCOUNT_STATUSES,
+  ATTRIBUTE_PROP_MAP,
+  propLabel,
+  type Attribute,
+  type Entity,
+} from "@/domain/model";
 import { addAttribute, updateAttribute } from "@/repo/statements";
 import { userCtx } from "@/lib/db";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { useProfile } from "./context";
 import { parseDateInput } from "./dates";
 import { confirmNewFact, confirmPromotion } from "./fact";
 import { FormBody } from "./FormBody";
@@ -56,15 +62,17 @@ function ValueField({
 }
 
 export function AttributeForm({
+  entity,
   attribute,
   initialProp,
   onDone,
 }: {
+  /** Whose attribute it is. */
+  entity: Pick<Entity, "id" | "type" | "label">;
   attribute?: Attribute;
   initialProp?: string;
   onDone: () => void;
 }) {
-  const { entity } = useProfile();
   const investigationId = useUi((s) => s.investigationId);
   const props = propsFor(entity.type);
   const [prop, setProp] = useState(attribute?.prop ?? initialProp ?? props[0].prop);

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useUi } from "@/app/store";
-import { ENTITY_TYPE_LABEL, relationLabel, RELATION_TYPE_MAP, type EntityType } from "@/domain/model";
+import { ENTITY_TYPE_LABEL, relationLabel, RELATION_TYPE_MAP, type Entity, type EntityType } from "@/domain/model";
 import { addRelation, updateRelation, type RelationView } from "@/repo/statements";
 import { userCtx } from "@/lib/db";
 import { EntityPicker, type PickedEntity } from "@/components/domain/entity-picker";
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { NewEntityDialog } from "@/features/entities/NewEntityDialog";
-import { useProfile } from "./context";
 import { confirmNewFact, confirmPromotion } from "./fact";
 import { FormBody } from "./FormBody";
 import { StatementFields } from "./StatementFields";
@@ -32,8 +31,16 @@ function otherTypes(type: string, direction: Direction): EntityType[] | undefine
   return direction === "out" ? def?.to : def?.from;
 }
 
-export function RelationForm({ relation, onDone }: { relation?: RelationView; onDone: () => void }) {
-  const { entity } = useProfile();
+export function RelationForm({
+  entity,
+  relation,
+  onDone,
+}: {
+  /** The end the relation is seen from. */
+  entity: Pick<Entity, "id" | "type" | "label">;
+  relation?: RelationView;
+  onDone: () => void;
+}) {
   const investigationId = useUi((s) => s.investigationId);
   const [direction, setDirection] = useState<Direction>(relation?.direction ?? "out");
   const [type, setType] = useState(relation?.type ?? relationTypesFor(entity.type, "out")[0].type);

@@ -3,8 +3,8 @@ import { CREDIBILITY_LABEL, STATUS_HINT, STATUS_LABEL, STATUSES } from "@/domain
 import { EvidencePicker } from "@/components/domain/evidence-picker";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { useProfile } from "./context";
 import { DATE_HINT, type DraftErrors, type StatementDraft } from "./statement";
+import { useInvestigations } from "./useInvestigations";
 
 const NONE = "none";
 
@@ -29,7 +29,7 @@ export function StatementFields({
   /** Nobody accepted the statement yet, so it cannot become a fact. */
   pending?: boolean;
 }) {
-  const { investigations } = useProfile();
+  const investigations = useInvestigations();
   const scopes = [
     { value: NONE, label: "Base global" },
     ...investigations
