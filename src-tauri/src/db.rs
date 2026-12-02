@@ -1,0 +1,382 @@
+//! SQLite access for the app.
+//!
+//! One connection behind a mutex. Domain logic lives in TypeScript and talks
+//! to SQLite through three thin commands (`db_select`, `db_execute`,
+//! `db_batch`). Statements arriving through that bridge are compiled under a
+//! SQLite authorizer that only permits plain reads and row writes: no DDL,
+//! ATTACH, PRAGMA, transaction control or extension loading, and no tampering
+//! with the audit log or the migration ledger. Rust-internal statements
+//! (migrations, maintenance) run without those limits.
+//!
+//! Migrations are plain SQL files shared with the TypeScript test suite and
+//! embedded here at compile time.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{Connection, params_from_iter};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json};
+
+use crate::error::{AppError, AppResult};
+
+/// Ordered list of migrations. Never edit a migration that has shipped;
+/// append a new file instead.
+pub const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("../migrations/0001_init.sql")),
+];
+
+/// Upper bound on rows a single bridge SELECT may return.
+const MAX_ROWS: usize = 50_000;
+
+pub type Row = Map<String, Json>;
+
+pub struct Db {
+    conn: Mutex<Connection>,
+    /// True while a bridge statement is being prepared or stepped.
+    bridge: Arc<AtomicBool>,
+}
+
+impl Db {
+    pub fn open(path: &Path) -> AppResult<Self> {
+        Self::init(Connection::open(path)?)
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> AppResult<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> AppResult<Self> {
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;
+             PRAGMA trusted_schema = OFF;",
+        )?;
+        let bridge = Arc::new(AtomicBool::new(false));
+        let flag = bridge.clone();
+        conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if flag.load(Ordering::SeqCst) { authorize_bridge(&ctx.action) } else { Authorization::Allow }
+        }))?;
+        Ok(Self { conn: Mutex::new(conn), bridge })
+    }
+
+    pub fn with_conn<T>(&self, f: impl FnOnce(&mut Connection) -> AppResult<T>) -> AppResult<T> {
+        let mut guard = self.conn.lock().map_err(|_| AppError::msg("database lock poisoned"))?;
+        f(&mut guard)
+    }
+
+    /// Applies pending migrations inside one transaction each.
+    pub fn migrate(&self) -> AppResult<Vec<String>> {
+        self.with_conn(|conn| {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS _migrations (
+                    name TEXT PRIMARY KEY,
+                    applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                 );",
+            )?;
+            let mut applied = Vec::new();
+            for (name, sql) in MIGRATIONS {
+                let done: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM _migrations WHERE name = ?1)",
+                    [name],
+                    |r| r.get(0),
+                )?;
+                if done {
+                    continue;
+                }
+                let tx = conn.transaction()?;
+                tx.execute_batch(sql)?;
+                tx.execute("INSERT INTO _migrations(name) VALUES (?1)", [name])?;
+                tx.commit()?;
+                applied.push((*name).to_string());
+            }
+            Ok(applied)
+        })
+    }
+
+    /// Runs `f` with the bridge restrictions active.
+    fn as_bridge<T>(&self, f: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+        struct Reset<'a>(&'a AtomicBool);
+        impl Drop for Reset<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        self.bridge.store(true, Ordering::SeqCst);
+        let _reset = Reset(&self.bridge);
+        f()
+    }
+
+    pub fn bridge_select(&self, stmt: &Statement) -> AppResult<Vec<Row>> {
+        self.with_conn(|conn| self.as_bridge(|| select(conn, stmt)))
+    }
+
+    pub fn bridge_execute(&self, stmt: &Statement) -> AppResult<ExecResult> {
+        self.with_conn(|conn| self.as_bridge(|| execute(conn, stmt)))
+    }
+
+    /// Runs every statement in one transaction; all or nothing.
+    pub fn bridge_batch(&self, stmts: &[Statement]) -> AppResult<Vec<ExecResult>> {
+        self.with_conn(|conn| {
+            let tx = conn.transaction()?;
+            let mut results = Vec::with_capacity(stmts.len());
+            for s in stmts {
+                results.push(self.as_bridge(|| execute(&tx, s))?);
+            }
+            tx.commit()?;
+            Ok(results)
+        })
+    }
+}
+
+const READ_PRAGMAS: &[&str] = &["data_version", "page_size", "page_count", "freelist_count", "schema_version"];
+
+/// Policy for statements that come from the webview.
+fn authorize_bridge(action: &AuthAction<'_>) -> Authorization {
+    use AuthAction::*;
+    const PROTECTED: &[&str] = &["_migrations", "sqlite_master", "sqlite_schema"];
+    match action {
+        Select | Read { .. } | Recursive => Authorization::Allow,
+        Insert { table_name } => {
+            if PROTECTED.contains(table_name) { Authorization::Deny } else { Authorization::Allow }
+        }
+        Update { table_name, .. } | Delete { table_name } => {
+            if PROTECTED.contains(table_name) || *table_name == "audit_log" {
+                Authorization::Deny
+            } else {
+                Authorization::Allow
+            }
+        }
+        Function { function_name } => {
+            if function_name.eq_ignore_ascii_case("load_extension") {
+                Authorization::Deny
+            } else {
+                Authorization::Allow
+            }
+        }
+        // FTS5 reads a few pragmas internally while the bridge statement runs.
+        // Reads only: a pragma with a value is a write and is denied.
+        Pragma { pragma_name, pragma_value: None } if READ_PRAGMAS.contains(pragma_name) => Authorization::Allow,
+        // DDL, ATTACH/DETACH, other PRAGMAs, transactions, savepoints, VACUUM
+        // and anything unknown stay on the Rust side.
+        _ => Authorization::Deny,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Statement {
+    pub sql: String,
+    #[serde(default)]
+    pub params: Vec<Json>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecResult {
+    pub changes: usize,
+    pub last_insert_rowid: i64,
+}
+
+fn to_sql_value(v: &Json) -> AppResult<Value> {
+    Ok(match v {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Integer(i64::from(*b)),
+        Json::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Value::Integer(i)
+            } else if let Some(f) = n.as_f64() {
+                Value::Real(f)
+            } else {
+                return Err(AppError::msg("numeric parameter out of range"));
+            }
+        }
+        Json::String(s) => Value::Text(s.clone()),
+        // Arrays and objects are stored as JSON text (SQLite JSON1 reads them).
+        other => Value::Text(other.to_string()),
+    })
+}
+
+fn to_json(v: ValueRef<'_>) -> Json {
+    match v {
+        ValueRef::Null => Json::Null,
+        ValueRef::Integer(i) => Json::from(i),
+        ValueRef::Real(f) => Json::from(f),
+        ValueRef::Text(t) => Json::String(String::from_utf8_lossy(t).into_owned()),
+        // Blobs never cross the bridge as raw bytes; evidence lives in the vault.
+        ValueRef::Blob(b) => Json::String(hex::encode(b)),
+    }
+}
+
+fn params(stmt: &Statement) -> AppResult<Vec<Value>> {
+    stmt.params.iter().map(to_sql_value).collect()
+}
+
+// Bridge statements are prepared fresh (not cached) so every one of them is
+// compiled under the authorizer that is active at that moment.
+
+fn select(conn: &Connection, stmt: &Statement) -> AppResult<Vec<Row>> {
+    let mut prepared = conn.prepare(&stmt.sql)?;
+    if !prepared.readonly() {
+        return Err(AppError::msg("db_select only accepts read-only statements"));
+    }
+    let names: Vec<String> = prepared.column_names().map(str::to_string).collect();
+    let mut rows = prepared.query(params_from_iter(params(stmt)?))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        if out.len() == MAX_ROWS {
+            return Err(AppError::msg(format!("query returned more than {MAX_ROWS} rows; add a LIMIT")));
+        }
+        let mut obj = Map::with_capacity(names.len());
+        for (i, name) in names.iter().enumerate() {
+            obj.insert(name.clone(), to_json(row.get_ref(i)?));
+        }
+        out.push(obj);
+    }
+    Ok(out)
+}
+
+fn execute(conn: &Connection, stmt: &Statement) -> AppResult<ExecResult> {
+    let mut prepared = conn.prepare(&stmt.sql)?;
+    let changes = prepared.execute(params_from_iter(params(stmt)?))?;
+    Ok(ExecResult { changes, last_insert_rowid: conn.last_insert_rowid() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn st(sql: &str, params: Vec<Json>) -> Statement {
+        Statement { sql: sql.into(), params }
+    }
+
+    fn db() -> Db {
+        let db = Db::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        db
+    }
+
+    const NOW: &str = "2026-12-02T00:00:00.000Z";
+
+    #[test]
+    fn migrations_apply_once() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.migrate().unwrap().len(), MIGRATIONS.len());
+        assert!(db.migrate().unwrap().is_empty());
+    }
+
+    #[test]
+    fn select_rejects_writes_and_batch_is_atomic() {
+        let db = db();
+        let ins = "INSERT INTO tag (id, name) VALUES (?1, ?2)";
+        assert!(db.bridge_select(&st(ins, vec![json!("a"), json!("x")])).is_err());
+        let bad = vec![st(ins, vec![json!("a"), json!("x")]), st(ins, vec![json!("a"), json!("y")])];
+        assert!(db.bridge_batch(&bad).is_err());
+        let rows = db.bridge_select(&st("SELECT count(*) AS n FROM tag", vec![])).unwrap();
+        assert_eq!(rows[0]["n"], json!(0));
+        db.bridge_batch(&[st(ins, vec![json!("b"), json!("y")])]).unwrap();
+        let rows = db.bridge_select(&st("SELECT id, name FROM tag", vec![])).unwrap();
+        assert_eq!(rows[0]["name"], json!("y"));
+    }
+
+    #[test]
+    fn bridge_cannot_escape_its_sandbox() {
+        let db = db();
+        for sql in [
+            "DROP TABLE entity",
+            "CREATE TABLE x (a)",
+            "ALTER TABLE entity ADD COLUMN x",
+            "ATTACH DATABASE 'evil.db' AS evil",
+            "PRAGMA foreign_keys = OFF",
+            "PRAGMA writable_schema = ON",
+            "BEGIN",
+            "COMMIT",
+            "SAVEPOINT s",
+            "VACUUM",
+            "DELETE FROM audit_log",
+            "UPDATE audit_log SET actor = 'x'",
+            "DELETE FROM _migrations",
+            "SELECT load_extension('x')",
+            "CREATE TRIGGER t AFTER INSERT ON tag BEGIN SELECT 1; END",
+        ] {
+            assert!(db.bridge_execute(&st(sql, vec![])).is_err(), "bridge accepted: {sql}");
+        }
+        // BEGIN is "read-only" to SQLite, so db_select must refuse it too.
+        assert!(db.bridge_select(&st("BEGIN", vec![])).is_err());
+        // Internal statements are not restricted.
+        db.with_conn(|c| Ok(c.execute_batch("PRAGMA foreign_keys = ON;")?)).unwrap();
+    }
+
+    #[test]
+    fn search_index_follows_rows_under_the_authorizer() {
+        let db = db();
+        let insert = st(
+            "INSERT INTO entity (id, type, label, data, created_at, updated_at)
+             VALUES (?1, 'account', ?2, ?3, ?4, ?4)",
+            vec![json!("e1"), json!("João Silva"), json!({"handle": "jsilva_88"}), json!(NOW)],
+        );
+        db.bridge_execute(&insert).unwrap();
+        let q = |m: &str, table: &str| {
+            let sql = format!(
+                "SELECT d.ref_id FROM {table} f JOIN search_doc d ON d.rowid = f.rowid WHERE {table} MATCH ?1"
+            );
+            db.bridge_select(&st(&sql, vec![json!(m)])).unwrap().len()
+        };
+        assert_eq!(q("joao", "search_fts"), 1, "diacritics are folded");
+        assert_eq!(q("silva_8", "search_tri"), 1, "trigram substring match");
+
+        db.bridge_execute(&st("UPDATE entity SET label = 'Maria' WHERE id = 'e1'", vec![])).unwrap();
+        assert_eq!(q("joao", "search_fts"), 0);
+        assert_eq!(q("maria", "search_fts"), 1);
+
+        db.bridge_execute(&st("UPDATE entity SET deleted_at = ?1 WHERE id = 'e1'", vec![json!(NOW)]))
+            .unwrap();
+        assert_eq!(q("maria", "search_fts"), 0, "soft-deleted rows leave the index");
+
+        db.bridge_execute(&st("DELETE FROM entity WHERE id = 'e1'", vec![])).unwrap();
+        let n = db.bridge_select(&st("SELECT count(*) AS n FROM search_doc", vec![])).unwrap();
+        assert_eq!(n[0]["n"], json!(0));
+    }
+
+    #[test]
+    fn agent_cannot_assert_facts_and_hashes_are_immutable() {
+        let db = db();
+        db.bridge_execute(&st(
+            "INSERT INTO entity (id, type, label, created_at, updated_at) VALUES ('p', 'person', 'P', ?1, ?1)",
+            vec![json!(NOW)],
+        ))
+        .unwrap();
+        let fact = st(
+            "INSERT INTO attribute (id, entity_id, prop, value, status, origin, updated_by, created_at, updated_at)
+             VALUES ('a1', 'p', 'full_name', 'X', 'fact', 'agent', 'agent:run1', ?1, ?1)",
+            vec![json!(NOW)],
+        );
+        assert!(db.bridge_execute(&fact).is_err());
+        db.bridge_execute(&st(
+            "INSERT INTO attribute (id, entity_id, prop, value, status, origin, updated_by, created_at, updated_at)
+             VALUES ('a2', 'p', 'full_name', 'X', 'claim', 'agent', 'agent:run1', ?1, ?1)",
+            vec![json!(NOW)],
+        ))
+        .unwrap();
+        let promote = st("UPDATE attribute SET status = 'fact', updated_by = 'agent:run1' WHERE id = 'a2'", vec![]);
+        assert!(db.bridge_execute(&promote).is_err());
+        let human = st("UPDATE attribute SET status = 'fact', updated_by = 'user' WHERE id = 'a2'", vec![]);
+        db.bridge_execute(&human).unwrap();
+
+        let sha = "a".repeat(64);
+        db.bridge_execute(&st(
+            "INSERT INTO evidence (id, kind, title, collected_at, sha256, created_at, updated_at)
+             VALUES ('ev', 'text', 'T', ?1, ?2, ?1, ?1)",
+            vec![json!(NOW), json!(sha)],
+        ))
+        .unwrap();
+        let tamper = st("UPDATE evidence SET sha256 = ?1 WHERE id = 'ev'", vec![json!("b".repeat(64))]);
+        assert!(db.bridge_execute(&tamper).is_err());
+    }
+}
