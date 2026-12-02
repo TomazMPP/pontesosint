@@ -47,7 +47,9 @@ describe("sessions", () => {
   it("are started by a person and listed by scope", async () => {
     await expect(createSession(machine(), { ...session, investigationId: null })).rejects.toThrow(PermissionError);
     expect(session.title).toBe("Pesquisa");
-    expect((await listSessions(db, null)).map((s) => s.id)).toEqual([session.id]);
+    expect(await listSessions(db, null)).toEqual([{ ...session, run_status: null }]);
+    await newRun();
+    expect(await listSessions(db, null)).toMatchObject([{ id: session.id, run_status: "running" }]);
     expect(await listSessions(db, "outra")).toEqual([]);
   });
 

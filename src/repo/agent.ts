@@ -71,9 +71,17 @@ export function getSession(db: SqlDriver, id: string): Promise<AgentSession | nu
   return one<AgentSession>(db, "SELECT * FROM agent_session WHERE id = ?", [id]);
 }
 
-export function listSessions(db: SqlDriver, investigationId: string | null): Promise<AgentSession[]> {
-  return db.select<AgentSession>(
-    `SELECT * FROM agent_session WHERE investigation_id IS ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC`,
+export interface SessionItem extends AgentSession {
+  /** Status of the latest run. */
+  run_status: AgentRunStatus | null;
+}
+
+export function listSessions(db: SqlDriver, investigationId: string | null): Promise<SessionItem[]> {
+  return db.select<SessionItem>(
+    `SELECT s.*, (SELECT r.status FROM agent_run r WHERE r.session_id = s.id ORDER BY r.id DESC LIMIT 1) AS run_status
+     FROM agent_session s
+     WHERE s.investigation_id IS ? AND s.deleted_at IS NULL
+     ORDER BY s.updated_at DESC, s.id DESC`,
     [investigationId],
   );
 }
