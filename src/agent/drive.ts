@@ -402,6 +402,7 @@ export class Drive {
     if (JSON.stringify(now.diff?.before) !== JSON.stringify(approval.payload.diff?.before)) {
       throw new Error("O registro mudou depois do pedido. Nada foi feito.");
     }
+    this.signal.throwIfAborted();
     return tool.execute(input, this.deps.userCtx(reason));
   }
 

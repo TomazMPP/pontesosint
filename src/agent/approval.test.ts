@@ -137,6 +137,24 @@ describe("approving", () => {
     });
   });
 
+  it("does nothing once the run is cancelled", async () => {
+    const runId = await ask(calls([askFact()]));
+    const approval = await onlyApproval(runId);
+    const select = h.db.select.bind(h.db);
+    let cancelled: Promise<void> | null = null;
+    vi.spyOn(h.db, "select").mockImplementation(async (sql, params) => {
+      const rows = await select(sql, params);
+      if (sql.includes("FROM attribute") && h.runner.isActive(runId)) cancelled ??= h.runner.cancel(runId);
+      return rows as never;
+    });
+    await h.runner.decide(approval.id, { status: "approved" });
+    await h.runner.wait(runId);
+    await cancelled;
+    expect(cancelled).not.toBeNull();
+    expect(await statusOf(runId)).toBe("cancelled");
+    expect(await attributeStatus()).toBe("claim");
+  });
+
   it("is final: the same request is not decided twice", async () => {
     const runId = await ask(calls([askFact()]));
     const approval = await onlyApproval(runId);
