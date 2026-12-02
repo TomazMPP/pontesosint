@@ -220,8 +220,9 @@ o inspector quando nenhum painel está aberto. Os tipos de seleção são
 | Nada selecionado | "Nada selecionado" | igual |
 
 **Agente.** Placeholder. O texto na tela diz "chega na etapa 8 do MVP"; o
-comentário do componente fixa o marco M7 (M0 é a primeira etapa). Planejado
-(M7, especificação em [`agente.md`](agente.md)): conversa, plano, chamadas de
+comentário do componente fixa o marco M7 (M0 é a primeira etapa). O runtime
+existe em `src/agent/` (loop, ferramentas e fila de aprovação) e nenhuma tela o
+usa. Planejado (M7, especificação em [`agente.md`](agente.md)): conversa, plano, chamadas de
 ferramenta com sua classe de permissão (`read`, `write`, `destructive`,
 `network`, `sensitive`, como em `agent_tool_call.permission`), aprovações
 pendentes e o registro do que foi enviado ao provedor.
