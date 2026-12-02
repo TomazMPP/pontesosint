@@ -46,6 +46,7 @@ export function EvidencePicker({
   const pick = (e: PickedEvidence) => {
     const next = max === 1 ? [e] : [...value, e];
     onChange(next);
+    setQuery("");
     if (max != null && next.length >= max) setOpen(false);
   };
 
@@ -56,7 +57,9 @@ export function EvidencePicker({
           {value.map((e) => (
             <li key={e.id} className="flex h-7 items-center gap-2 rounded-sm bg-accent pr-0.5 pl-2 text-sm">
               <Paperclip className="size-3 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{e.title}</span>
+              <span className="min-w-0 flex-1 truncate" title={e.title}>
+                {e.title}
+              </span>
               <button
                 type="button"
                 aria-label={`Remover ${e.title}`}
@@ -83,7 +86,7 @@ export function EvidencePicker({
               placeholder="Título, URL, ferramenta ou hash"
               className={pickerInput}
             />
-            <Command.List className={pickerList}>
+            <Command.List label="Resultados" className={pickerList}>
               <Command.Empty className="px-3 py-6 text-center text-sm text-muted-foreground">
                 Nenhuma evidência encontrada.
               </Command.Empty>
@@ -95,7 +98,9 @@ export function EvidencePicker({
                   className={pickerItem}
                 >
                   <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{e.title}</span>
+                  <span className="min-w-0 flex-1 truncate" title={e.title}>
+                    {e.title}
+                  </span>
                   <span className="shrink-0 text-2xs text-faint-foreground">
                     {EVIDENCE_KIND_LABEL[e.kind]} · {formatDate(e.collected_at)}
                   </span>

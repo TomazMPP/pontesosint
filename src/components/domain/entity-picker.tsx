@@ -64,7 +64,7 @@ export function EntitySearchList({
         />
         {isFetching && <Spinner className="absolute top-2.5 right-2.5" />}
       </div>
-      <Command.List className={pickerList}>
+      <Command.List label="Resultados" className={pickerList}>
         <Command.Empty className="px-3 py-6 text-center text-sm text-muted-foreground">Nada encontrado.</Command.Empty>
         {rows.map((e) => (
           <Command.Item
