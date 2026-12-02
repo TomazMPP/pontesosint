@@ -7,6 +7,7 @@ import { nowIso } from "@/lib/utils";
 import type { Investigation, MemberRole } from "@/domain/model";
 import { membershipStmts } from "./entities";
 import { evidenceMembershipStmts } from "./evidence";
+import type { PendingCounts } from "./review";
 import {
   assertHuman,
   auditStmt,
@@ -23,12 +24,32 @@ import {
 
 export const INVESTIGATION_TABLES = ["investigation", "search_doc"];
 
+/** Tables behind `InvestigationSummary`. */
+export const INVESTIGATION_SUMMARY_TABLES = [
+  "investigation",
+  "investigation_entity",
+  "investigation_evidence",
+  "entity",
+  "evidence",
+  "note",
+];
+
 export interface InvestigationSummary extends Investigation {
   entity_count: number;
   person_count: number;
   evidence_count: number;
   note_count: number;
 }
+
+const SUMMARY_SELECT = `SELECT i.*,
+       (SELECT count(*) FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
+         WHERE ie.investigation_id = i.id AND e.deleted_at IS NULL) AS entity_count,
+       (SELECT count(*) FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
+         WHERE ie.investigation_id = i.id AND e.deleted_at IS NULL AND e.type = 'person') AS person_count,
+       (SELECT count(*) FROM investigation_evidence ie JOIN evidence ev ON ev.id = ie.evidence_id
+         WHERE ie.investigation_id = i.id AND ev.deleted_at IS NULL) AS evidence_count,
+       (SELECT count(*) FROM note n WHERE n.investigation_id = i.id AND n.deleted_at IS NULL) AS note_count
+     FROM investigation i`;
 
 export async function listInvestigations(
   db: SqlDriver,
@@ -42,15 +63,7 @@ export async function listInvestigations(
     params.push(...f.status);
   }
   return db.select<InvestigationSummary>(
-    `SELECT i.*,
-       (SELECT count(*) FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
-         WHERE ie.investigation_id = i.id AND e.deleted_at IS NULL) AS entity_count,
-       (SELECT count(*) FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
-         WHERE ie.investigation_id = i.id AND e.deleted_at IS NULL AND e.type = 'person') AS person_count,
-       (SELECT count(*) FROM investigation_evidence ie JOIN evidence ev ON ev.id = ie.evidence_id
-         WHERE ie.investigation_id = i.id AND ev.deleted_at IS NULL) AS evidence_count,
-       (SELECT count(*) FROM note n WHERE n.investigation_id = i.id AND n.deleted_at IS NULL) AS note_count
-     FROM investigation i
+    `${SUMMARY_SELECT}
      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
      ORDER BY CASE i.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'closed' THEN 2 ELSE 3 END,
               i.updated_at DESC`,
@@ -60,6 +73,47 @@ export async function listInvestigations(
 
 export async function getInvestigation(db: SqlDriver, id: string): Promise<Investigation | null> {
   return one<Investigation>(db, "SELECT * FROM investigation WHERE id = ?", [id]);
+}
+
+/** One investigation with its counts. Deleted ones are returned too, so the page can offer to restore them. */
+export async function getInvestigationSummary(db: SqlDriver, id: string): Promise<InvestigationSummary | null> {
+  return one<InvestigationSummary>(db, `${SUMMARY_SELECT} WHERE i.id = ?`, [id]);
+}
+
+/** Proposals waiting for a decision here: members, what was said about them and the notes. */
+export async function investigationPending(db: SqlDriver, id: string): Promise<PendingCounts> {
+  const [row] = await db.select<Omit<PendingCounts, "total">>(
+    `WITH member AS (
+       SELECT ie.entity_id AS id FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
+       WHERE ie.investigation_id = ? AND e.deleted_at IS NULL)
+     SELECT
+       (SELECT count(*) FROM entity WHERE review_state = 'pending' AND id IN (SELECT id FROM member)) AS entities,
+       (SELECT count(*) FROM attribute WHERE review_state = 'pending' AND retracted_at IS NULL
+         AND (investigation_id = ? OR (investigation_id IS NULL AND entity_id IN (SELECT id FROM member)))) AS attributes,
+       (SELECT count(*) FROM relation WHERE review_state = 'pending' AND retracted_at IS NULL
+         AND (investigation_id = ? OR (investigation_id IS NULL
+           AND (source_id IN (SELECT id FROM member) OR target_id IN (SELECT id FROM member))))) AS relations,
+       (SELECT count(*) FROM note WHERE review_state = 'pending' AND deleted_at IS NULL AND investigation_id = ?) AS notes`,
+    [id, id, id, id],
+  );
+  return { ...row, total: row.entities + row.attributes + row.relations + row.notes };
+}
+
+export interface InvestigationCanvas {
+  id: string;
+  name: string;
+  updated_at: string;
+  node_count: number;
+}
+
+export async function investigationCanvases(db: SqlDriver, id: string): Promise<InvestigationCanvas[]> {
+  return db.select<InvestigationCanvas>(
+    `SELECT c.id, c.name, c.updated_at,
+       (SELECT count(*) FROM canvas_node n WHERE n.canvas_id = c.id) AS node_count
+     FROM canvas c WHERE c.investigation_id = ? AND c.deleted_at IS NULL
+     ORDER BY c.updated_at DESC, c.id`,
+    [id],
+  );
 }
 
 export interface NewInvestigation {
@@ -179,40 +233,45 @@ export async function addToInvestigation(
   );
 }
 
-async function memberRole(db: SqlDriver, investigationId: string, entityId: string): Promise<MemberRole | null> {
-  const row = await one<{ role: MemberRole }>(
-    db,
-    "SELECT role FROM investigation_entity WHERE investigation_id = ? AND entity_id = ?",
-    [investigationId, entityId],
-  );
-  return row?.role ?? null;
-}
-
-export async function setMemberRole(ctx: Ctx, investigationId: string, entityId: string, role: MemberRole) {
+/** Changes the role of one or more members, all in one transaction. */
+export async function setMemberRole(
+  ctx: Ctx,
+  investigationId: string,
+  entityIds: string | string[],
+  role: MemberRole,
+): Promise<void> {
   assertHuman(ctx, "Mudar o papel na investigação exige aprovação humana");
-  const before = await memberRole(ctx.db, investigationId, entityId);
-  if (!before) throw new Error("A entidade não faz parte desta investigação");
-  if (before === role) return;
+  const members = await memberRoles(ctx.db, investigationId);
+  const ids = [...new Set([entityIds].flat())];
+  if (ids.some((id) => !members.has(id))) throw new Error("A entidade não faz parte desta investigação");
+  const moving = ids.filter((id) => members.get(id) !== role);
+  if (moving.length === 0) return;
   await commit(
     ctx,
-    [
-      updateStmt("investigation_entity", { investigation_id: investigationId, entity_id: entityId }, { role }),
-      auditStmt(ctx, "update", "investigation_entity", `${investigationId}:${entityId}`, { role: before }, { role }),
-    ],
+    moving.flatMap((id) => [
+      updateStmt("investigation_entity", { investigation_id: investigationId, entity_id: id }, { role }),
+      auditStmt(ctx, "update", "investigation_entity", `${investigationId}:${id}`, { role: members.get(id) }, { role }),
+    ]),
     ["investigation_entity"],
   );
 }
 
-export async function removeFromInvestigation(ctx: Ctx, investigationId: string, entityId: string) {
+/** Takes members out of the investigation. The entities stay in the global base. */
+export async function removeFromInvestigation(
+  ctx: Ctx,
+  investigationId: string,
+  entityIds: string | string[],
+): Promise<void> {
   assertHuman(ctx, "Remover da investigação exige aprovação humana");
-  const role = await memberRole(ctx.db, investigationId, entityId);
-  if (!role) return;
+  const members = await memberRoles(ctx.db, investigationId);
+  const leaving = [...new Set([entityIds].flat())].filter((id) => members.has(id));
+  if (leaving.length === 0) return;
   await commit(
     ctx,
-    [
-      deleteStmt("investigation_entity", { investigation_id: investigationId, entity_id: entityId }),
-      auditStmt(ctx, "unlink", "investigation_entity", `${investigationId}:${entityId}`, { role }, null),
-    ],
+    leaving.flatMap((id) => [
+      deleteStmt("investigation_entity", { investigation_id: investigationId, entity_id: id }),
+      auditStmt(ctx, "unlink", "investigation_entity", `${investigationId}:${id}`, { role: members.get(id) }, null),
+    ]),
     ["investigation_entity"],
   );
 }

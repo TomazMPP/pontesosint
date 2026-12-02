@@ -5,24 +5,35 @@ import type { SqlDriver } from "@/lib/db/driver";
 import { propLabel, relationLabel, type AuditEntry } from "@/domain/model";
 import { assertHuman, auditStmt, commit, one, parseJson, type Ctx } from "./core";
 
-/** Full history of an entity: the row, its statements, citations, tags and links. */
+/**
+ * Full history of an entity: the row, its statements, citations, tags and
+ * links. What was deleted for good is found through the trail itself.
+ */
 export async function entityHistory(db: SqlDriver, entityId: string, limit = 500): Promise<AuditEntry[]> {
   return db.select<AuditEntry>(
-    `WITH attr AS (SELECT id FROM attribute WHERE entity_id = ?),
-          rel AS (SELECT id FROM relation WHERE source_id = ? OR target_id = ?)
+    `WITH attr AS (
+            SELECT id FROM attribute WHERE entity_id = ?
+            UNION SELECT row_id FROM audit_log
+             WHERE tbl = 'attribute' AND action = 'delete' AND json_extract(before, '$.entity_id') = ?),
+          rel AS (
+            SELECT id FROM relation WHERE source_id = ? OR target_id = ?
+            UNION SELECT row_id FROM audit_log
+             WHERE tbl = 'relation' AND action = 'delete'
+               AND (json_extract(before, '$.source_id') = ? OR json_extract(before, '$.target_id') = ?))
      SELECT * FROM audit_log
      WHERE (tbl = 'entity' AND row_id = ?)
         OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attr))
         OR (tbl = 'relation' AND row_id IN (SELECT id FROM rel))
         OR (tbl = 'citation' AND row_id IN (
-             SELECT id FROM citation
-             WHERE (target_type = 'attribute' AND target_id IN (SELECT id FROM attr))
-                OR (target_type = 'relation' AND target_id IN (SELECT id FROM rel))
-                OR (target_type = 'entity' AND target_id = ?)))
+             SELECT row_id FROM audit_log
+             WHERE tbl = 'citation' AND action = 'create'
+               AND (json_extract(after, '$.target_id') = ?
+                 OR json_extract(after, '$.target_id') IN (SELECT id FROM attr)
+                 OR json_extract(after, '$.target_id') IN (SELECT id FROM rel))))
         OR (tbl = 'match_judgement' AND row_id IN (SELECT id FROM match_judgement WHERE a_id = ? OR b_id = ?))
         OR (tbl IN ('investigation_entity', 'evidence_entity', 'note_entity', 'tagging') AND row_id LIKE ?)
      ORDER BY id DESC LIMIT ?`,
-    [entityId, entityId, entityId, entityId, entityId, entityId, entityId, `%:${entityId}`, limit],
+    [...Array<string>(10).fill(entityId), `%:${entityId}`, limit],
   );
 }
 
@@ -39,10 +50,18 @@ export async function investigationHistory(
         OR (tbl IN ('investigation_entity', 'investigation_evidence') AND row_id LIKE ?)
         OR (tbl = 'note' AND row_id IN (SELECT id FROM note WHERE investigation_id = ?))
         OR (tbl = 'entity' AND row_id IN (SELECT id FROM member))
-        OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attribute WHERE entity_id IN (SELECT id FROM member)))
+        OR (tbl = 'attribute' AND row_id IN (
+             SELECT id FROM attribute WHERE entity_id IN (SELECT id FROM member)
+             UNION SELECT row_id FROM audit_log
+              WHERE tbl = 'attribute' AND action = 'delete'
+                AND json_extract(before, '$.entity_id') IN (SELECT id FROM member)))
         OR (tbl = 'relation' AND row_id IN (
              SELECT id FROM relation
-             WHERE source_id IN (SELECT id FROM member) AND target_id IN (SELECT id FROM member)))
+             WHERE source_id IN (SELECT id FROM member) AND target_id IN (SELECT id FROM member)
+             UNION SELECT row_id FROM audit_log
+              WHERE tbl = 'relation' AND action = 'delete'
+                AND json_extract(before, '$.source_id') IN (SELECT id FROM member)
+                AND json_extract(before, '$.target_id') IN (SELECT id FROM member)))
      ORDER BY id DESC LIMIT ?`,
     [investigationId, investigationId, `${investigationId}:%`, investigationId, limit],
   );
@@ -131,9 +150,10 @@ function references(e: AuditEntry): [string, string][] {
   }
   if (e.tbl === "tagging") {
     const [tag, item] = e.row_id.split(":");
+    const { after, before } = auditPayload(e);
     return [
       ["tag", tag],
-      ["entity", item],
+      [String((after ?? before)?.item_type ?? "entity"), item],
     ];
   }
   if (e.tbl === "citation") {
@@ -143,10 +163,25 @@ function references(e: AuditEntry): [string, string][] {
   return [[e.tbl, e.row_id]];
 }
 
+/** The ends of a relation as the entry recorded them: they outlive the relation. */
+function recordedEnds(e: AuditEntry): { type: string; ends: [string, string][] } | null {
+  if (e.tbl !== "relation") return null;
+  const { after, before } = auditPayload(e);
+  const row = after?.source_id ? after : before;
+  if (!row?.source_id || !row.target_id) return null;
+  return {
+    type: String(row.type),
+    ends: [
+      ["entity", String(row.source_id)],
+      ["entity", String(row.target_id)],
+    ],
+  };
+}
+
 /** What each entry is about, in words, keyed by entry id. */
 export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promise<Map<number, string>> {
   const ids = new Map<string, Set<string>>();
-  for (const [tbl, id] of entries.flatMap(references)) {
+  for (const [tbl, id] of entries.flatMap((e) => [...references(e), ...(recordedEnds(e)?.ends ?? [])])) {
     if (!SUBJECT_SQL[tbl]) continue;
     ids.set(tbl, (ids.get(tbl) ?? new Set<string>()).add(id));
   }
@@ -175,7 +210,10 @@ export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promi
       .map(([tbl, id]) => names.get(`${tbl}:${id}`))
       .filter(Boolean)
       .join(" · ");
+    const gone = recordedEnds(e);
+    const [from, to] = gone?.ends.map(([tbl, id]) => names.get(`${tbl}:${id}`)) ?? [];
     if (text) out.set(e.id, text);
+    else if (gone && from && to) out.set(e.id, `${from} ${relationLabel(gone.type)} ${to}`);
     else {
       const { after, before } = auditPayload(e);
       const row = after ?? before;

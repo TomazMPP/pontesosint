@@ -6,7 +6,7 @@
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { normalizeDomain } from "@/domain/normalize";
-import type { Citation, CitationTarget, Evidence, EvidenceKind, Source, Stance } from "@/domain/model";
+import type { AuditEntry, Citation, CitationTarget, Evidence, EvidenceKind, Source, Stance, Status } from "@/domain/model";
 import {
   assertEditable,
   assertHuman,
@@ -131,6 +131,8 @@ export interface EvidenceView extends Evidence {
   source_name: string | null;
   source_reliability: Source["reliability"] | null;
   citation_count: number;
+  /** In a list by entity: 1 when linked to it, 0 when only cited by what is said about it. */
+  linked?: 0 | 1;
 }
 
 export interface EvidenceFilter {
@@ -141,6 +143,17 @@ export interface EvidenceFilter {
   limit?: number;
 }
 
+/** Evidence about an entity: linked to it, or cited by it or by its live statements. */
+export const EVIDENCE_ABOUT = `SELECT evidence_id FROM evidence_entity WHERE entity_id = ?
+       UNION SELECT evidence_id FROM citation WHERE target_type = 'entity' AND target_id = ?
+       UNION SELECT c.evidence_id FROM citation c JOIN attribute a ON a.id = c.target_id
+         WHERE c.target_type = 'attribute' AND a.entity_id = ? AND a.retracted_at IS NULL AND a.review_state <> 'rejected'
+       UNION SELECT c.evidence_id FROM citation c JOIN relation r ON r.id = c.target_id
+         WHERE c.target_type = 'relation' AND (r.source_id = ? OR r.target_id = ?)
+           AND r.retracted_at IS NULL AND r.review_state <> 'rejected'`;
+
+export const aboutParams = (entityId: string): string[] => Array<string>(5).fill(entityId);
+
 export async function listEvidence(db: SqlDriver, f: EvidenceFilter = {}): Promise<EvidenceView[]> {
   const where: string[] = [];
   const params: SqlParam[] = [];
@@ -150,8 +163,10 @@ export async function listEvidence(db: SqlDriver, f: EvidenceFilter = {}): Promi
     params.push(f.investigationId);
   }
   if (f.entityId) {
-    from += " JOIN evidence_entity ee ON ee.evidence_id = ev.id AND ee.entity_id = ?";
+    from += " LEFT JOIN evidence_entity ee ON ee.evidence_id = ev.id AND ee.entity_id = ?";
     params.push(f.entityId);
+    where.push(`ev.id IN (${EVIDENCE_ABOUT})`);
+    params.push(...aboutParams(f.entityId));
   }
   if (!f.includeDeleted) where.push("ev.deleted_at IS NULL");
   if (f.kind) {
@@ -166,7 +181,7 @@ export async function listEvidence(db: SqlDriver, f: EvidenceFilter = {}): Promi
             NULL AS content_text, ev.description, ev.origin, ev.origin_ref, ev.derived_from,
             ev.created_at, ev.updated_at, ev.updated_by, ev.deleted_at,
             s.name AS source_name, s.reliability AS source_reliability,
-            (SELECT count(*) FROM citation c WHERE c.evidence_id = ev.id) AS citation_count
+            (SELECT count(*) FROM citation c WHERE c.evidence_id = ev.id) AS citation_count${f.entityId ? ", ee.entity_id IS NOT NULL AS linked" : ""}
      FROM ${from} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
      ORDER BY ev.collected_at DESC LIMIT ?`,
     params,
@@ -180,6 +195,37 @@ export async function getEvidence(db: SqlDriver, id: string): Promise<EvidenceVi
             (SELECT count(*) FROM citation c WHERE c.evidence_id = ev.id) AS citation_count
      FROM evidence ev LEFT JOIN source s ON s.id = ev.source_id WHERE ev.id = ?`,
     [id],
+  );
+}
+
+export interface EvidenceCopy {
+  id: string;
+  title: string;
+  sha256: string;
+  deleted_at: string | null;
+}
+
+/** Evidence that already holds one of these blobs, live rows first. */
+export async function evidenceByHash(db: SqlDriver, hashes: string[]): Promise<EvidenceCopy[]> {
+  if (hashes.length === 0) return [];
+  return db.select<EvidenceCopy>(
+    `SELECT id, title, sha256, deleted_at FROM evidence
+     WHERE sha256 IN (${hashes.map(() => "?").join(", ")})
+     ORDER BY deleted_at IS NOT NULL, collected_at`,
+    hashes,
+  );
+}
+
+/** Full history of an evidence: the row, its links, tags, memberships and citations, removed ones included. */
+export async function evidenceHistory(db: SqlDriver, evidenceId: string, limit = 500): Promise<AuditEntry[]> {
+  return db.select<AuditEntry>(
+    `SELECT * FROM audit_log
+     WHERE (tbl = 'evidence' AND row_id = ?)
+        OR (tbl = 'evidence_entity' AND row_id LIKE ?)
+        OR (tbl IN ('investigation_evidence', 'tagging') AND row_id LIKE ?)
+        OR (tbl = 'citation' AND json_extract(coalesce(after, before), '$.evidence_id') = ?)
+     ORDER BY id DESC LIMIT ?`,
+    [evidenceId, `${evidenceId}:%`, `%:${evidenceId}`, evidenceId, limit],
   );
 }
 
@@ -324,6 +370,7 @@ export interface CitationView extends Citation {
   evidence_kind: EvidenceKind;
   evidence_url: string | null;
   evidence_collected_at: string;
+  evidence_deleted_at: string | null;
   source_reliability: Source["reliability"] | null;
 }
 
@@ -331,7 +378,8 @@ export async function citationsFor(db: SqlDriver, targetType: CitationTarget, ta
   if (targetIds.length === 0) return [] as CitationView[];
   return db.select<CitationView>(
     `SELECT c.*, ev.title AS evidence_title, ev.kind AS evidence_kind, ev.url AS evidence_url,
-            ev.collected_at AS evidence_collected_at, s.reliability AS source_reliability
+            ev.collected_at AS evidence_collected_at, ev.deleted_at AS evidence_deleted_at,
+            s.reliability AS source_reliability
      FROM citation c JOIN evidence ev ON ev.id = c.evidence_id LEFT JOIN source s ON s.id = ev.source_id
      WHERE c.target_type = ? AND c.target_id IN (${targetIds.map(() => "?").join(", ")})
      ORDER BY c.created_at`,
@@ -339,17 +387,46 @@ export async function citationsFor(db: SqlDriver, targetType: CitationTarget, ta
   );
 }
 
+/** A citation read from the evidence side: what it is about and who owns that. */
+export interface CitationUse extends Citation {
+  /** The value, the note's title, or the name of the entity; `null` when the target is gone. */
+  target_label: string | null;
+  /** Attribute property or relation type, as stored. */
+  prop: string | null;
+  /** The entity (attribute, relation, entity, match) or investigation (note) to open. */
+  owner_id: string | null;
+  owner_label: string | null;
+  /** The other end of a relation or of a match. */
+  other_label: string | null;
+  retracted_at: string | null;
+  /** Epistemic status, for attributes and relations. */
+  status: Status | null;
+}
+
 /** What an evidence item supports or contradicts. */
-export async function citationsOfEvidence(db: SqlDriver, evidenceId: string) {
-  return db.select<Citation & { target_label: string | null }>(
+export async function citationsOfEvidence(db: SqlDriver, evidenceId: string): Promise<CitationUse[]> {
+  return db.select<CitationUse>(
     `SELECT c.*,
-       CASE c.target_type
-         WHEN 'attribute' THEN (SELECT a.prop || ': ' || a.value FROM attribute a WHERE a.id = c.target_id)
-         WHEN 'relation' THEN (SELECT r.type FROM relation r WHERE r.id = c.target_id)
-         WHEN 'note' THEN (SELECT coalesce(n.title, substr(n.body, 1, 80)) FROM note n WHERE n.id = c.target_id)
-         WHEN 'entity' THEN (SELECT e.label FROM entity e WHERE e.id = c.target_id)
-       END AS target_label
-     FROM citation c WHERE c.evidence_id = ? ORDER BY c.created_at`,
+            coalesce(a.value, rs.label, n.title, substr(n.body, 1, 80), e.label, ma.label) AS target_label,
+            coalesce(a.prop, r.type) AS prop,
+            coalesce(a.entity_id, r.source_id, n.investigation_id, e.id, m.a_id) AS owner_id,
+            coalesce(ao.label, rs.label, i.title, e.label, ma.label) AS owner_label,
+            coalesce(rt.label, mb.label) AS other_label,
+            coalesce(a.retracted_at, r.retracted_at) AS retracted_at,
+            coalesce(a.status, r.status) AS status
+     FROM citation c
+     LEFT JOIN attribute a ON c.target_type = 'attribute' AND a.id = c.target_id
+     LEFT JOIN entity ao ON ao.id = a.entity_id
+     LEFT JOIN relation r ON c.target_type = 'relation' AND r.id = c.target_id
+     LEFT JOIN entity rs ON rs.id = r.source_id
+     LEFT JOIN entity rt ON rt.id = r.target_id
+     LEFT JOIN note n ON c.target_type = 'note' AND n.id = c.target_id
+     LEFT JOIN investigation i ON i.id = n.investigation_id
+     LEFT JOIN entity e ON c.target_type = 'entity' AND e.id = c.target_id
+     LEFT JOIN match_judgement m ON c.target_type = 'match' AND m.id = c.target_id
+     LEFT JOIN entity ma ON ma.id = m.a_id
+     LEFT JOIN entity mb ON mb.id = m.b_id
+     WHERE c.evidence_id = ? ORDER BY c.created_at`,
     [evidenceId],
   );
 }

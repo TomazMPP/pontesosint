@@ -8,7 +8,7 @@ import { createEntity } from "./entities";
 import { cite, createEvidence } from "./evidence";
 import { addToInvestigation, createInvestigation } from "./investigations";
 import { createNote } from "./notes";
-import { addAttribute, addRelation, deleteAttribute } from "./statements";
+import { addAttribute, addRelation, deleteAttribute, deleteRelation } from "./statements";
 import { addTag, listTags, removeTag, tagsByItem, tagsOf } from "./tags";
 
 let db: MemoryDriver;
@@ -93,6 +93,40 @@ describe("history", () => {
     const entries = (await recentAudit(db)).filter((e) => e.row_id === attr.id);
     const subjects = await auditSubjects(db, entries);
     expect(entries.map((e) => subjects.get(e.id))).toEqual(["Aninha", "Aninha"]);
+  });
+
+  it("keeps what was deleted for good in the history of the entity and of the investigation", async () => {
+    const ana = await person("Ana");
+    const bia = await person("Bia");
+    const inv = await createInvestigation(user, { title: "Caso" });
+    await addToInvestigation(user, inv.id, [ana.id, bia.id], "subject");
+    const ev = await createEvidence(user, { kind: "text", title: "Página" });
+    const attr = await addAttribute(user, { entityId: ana.id, prop: "alias", value: "Aninha", evidenceIds: [ev.id] });
+    const rel = await addRelation(user, { sourceId: ana.id, targetId: bia.id, type: "knows" });
+    await deleteAttribute(user, attr.id);
+    await deleteRelation(user, rel.id);
+
+    for (const entries of [await entityHistory(db, ana.id), await investigationHistory(db, inv.id)]) {
+      const subjects = await auditSubjects(db, entries);
+      const texts = entries.map((e) => `${e.tbl}|${e.action}|${subjects.get(e.id)}`);
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          "attribute|create|Aninha",
+          "attribute|delete|Aninha",
+          "relation|create|Ana conhece Bia",
+          "relation|delete|Ana conhece Bia",
+        ]),
+      );
+    }
+    expect((await entityHistory(db, ana.id)).map((e) => `${e.tbl}|${e.action}`)).toContain("citation|create");
+    expect((await entityHistory(db, bia.id)).map((e) => e.row_id)).not.toContain(attr.id);
+  });
+
+  it("names the evidence a tag was put on", async () => {
+    const ev = await createEvidence(user, { kind: "text", title: "Print do perfil" });
+    await addTag(user, "evidence", [ev.id], "Prioridade");
+    const entries = (await recentAudit(db)).filter((e) => e.tbl === "tagging");
+    expect((await auditSubjects(db, entries)).get(entries[0].id)).toBe("Prioridade · Print do perfil");
   });
 
   it("reads a name for every table it knows", async () => {

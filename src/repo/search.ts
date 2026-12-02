@@ -6,7 +6,9 @@
  * as dedupe keys and hashes: searchable, never shown).
  */
 import type { SqlDriver, SqlParam } from "@/lib/db/driver";
-import type { EntityType } from "@/domain/model";
+import type { EntityType, Status } from "@/domain/model";
+import { normalizeText } from "@/domain/normalize";
+import type { Origin, ReviewState } from "./core";
 
 /** Snippet highlight markers. Control characters never occur in user text. */
 export const HL_START = "\u0002";
@@ -28,6 +30,14 @@ export interface SearchHit {
   snippet: string;
   /** Platform of an account hit, so equal handles on different sites differ. */
   platform: string | null;
+  /** Attributes and relations only. */
+  status: Status | null;
+  confidence: number | null;
+  /** Null for evidence and investigations, which nobody reviews. */
+  reviewState: ReviewState | null;
+  origin: Origin | null;
+  retracted: boolean;
+  updatedAt: string | null;
   score: number;
   match: "word" | "substring";
 }
@@ -42,6 +52,12 @@ interface RawHit {
   title_hl: string;
   snippet: string;
   platform: string | null;
+  status: Status | null;
+  confidence: number | null;
+  review_state: ReviewState | null;
+  origin: Origin | null;
+  retracted: number;
+  updated_at: string | null;
   score: number;
 }
 
@@ -70,6 +86,10 @@ export function trigramQuery(q: string): string | null {
 export interface SearchOptions {
   kinds?: SearchKind[];
   investigationId?: string;
+  /** Keeps only statements with one of these; other kinds have no status. */
+  statuses?: Status[];
+  /** Adds rejected items and retracted statements. */
+  includeInactive?: boolean;
   limit?: number;
 }
 
@@ -93,6 +113,11 @@ function kindsSql(kinds: SearchKind[] | undefined): { sql: string; params: SqlPa
   return { sql: `AND (${parts.join(" OR ")})`, params: kinds.filter((k) => k !== "entity") };
 }
 
+function statusSql(column: string, statuses: Status[] | undefined): { sql: string; params: SqlParam[] } {
+  if (!statuses?.length) return { sql: "", params: [] };
+  return { sql: `AND ${column} IN (${statuses.map(() => "?").join(", ")})`, params: statuses };
+}
+
 async function runIndex(
   db: SqlDriver,
   table: "search_fts" | "search_tri",
@@ -101,17 +126,74 @@ async function runIndex(
 ): Promise<RawHit[]> {
   const scope = scopeSql(opts.investigationId);
   const kinds = kindsSql(opts.kinds);
+  const status = statusSql("coalesce(att.status, rel.status)", opts.statuses);
+  const review = "coalesce(att.review_state, rel.review_state, ent.review_state, n.review_state)";
+  const active = opts.includeInactive ? "" : `AND coalesce(${review}, 'accepted') <> 'rejected'`;
   return db.select<RawHit>(
     `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
             d.title, highlight(${table}, 0, ?, ?) AS title_hl,
             snippet(${table}, 1, ?, ?, '…', 14) AS snippet, bm25(${table}, 4.0, 1.0, 2.0) AS score,
-            CASE WHEN d.kind = 'entity:account' THEN json_extract(self.data, '$.platform') END AS platform
+            CASE WHEN ent.type = 'account' THEN json_extract(ent.data, '$.platform') END AS platform,
+            coalesce(att.status, rel.status) AS status,
+            coalesce(att.confidence, rel.confidence, n.confidence) AS confidence,
+            ${review} AS review_state,
+            coalesce(att.origin, rel.origin, ent.origin, n.origin, ev.origin) AS origin,
+            0 AS retracted,
+            coalesce(att.updated_at, rel.updated_at, ent.updated_at, n.updated_at, ev.collected_at) AS updated_at
      FROM ${table} JOIN search_doc d ON d.rowid = ${table}.rowid
      LEFT JOIN entity p ON p.id = d.parent_id
-     LEFT JOIN entity self ON self.id = d.ref_id AND d.kind = 'entity:account'
-     WHERE ${table} MATCH ? AND (p.id IS NULL OR p.deleted_at IS NULL) ${kinds.sql} ${scope.sql}
+     LEFT JOIN entity ent ON ent.id = d.ref_id
+     LEFT JOIN attribute att ON att.id = d.ref_id
+     LEFT JOIN relation rel ON rel.id = d.ref_id
+     LEFT JOIN note n ON n.id = d.ref_id
+     LEFT JOIN evidence ev ON ev.id = d.ref_id
+     WHERE ${table} MATCH ? AND (p.id IS NULL OR p.deleted_at IS NULL) ${active}
+       ${kinds.sql} ${scope.sql} ${status.sql}
      ORDER BY score LIMIT ?`,
-    [HL_START, HL_END, HL_START, HL_END, match, ...kinds.params, ...scope.params, opts.limit ?? 50],
+    [
+      HL_START,
+      HL_END,
+      HL_START,
+      HL_END,
+      match,
+      ...kinds.params,
+      ...scope.params,
+      ...status.params,
+      opts.limit ?? 50,
+    ],
+  );
+}
+
+/** Retracted statements leave the index, so they are read from their tables. */
+async function retractedHits(db: SqlDriver, q: string, opts: SearchOptions): Promise<RawHit[]> {
+  const terms = normalizeText(q).split(" ").filter(Boolean);
+  if (terms.length === 0) return [];
+  const scope = scopeSql(opts.investigationId);
+  const kinds = kindsSql(opts.kinds);
+  const status = statusSql("d.status", opts.statuses);
+  return db.select<RawHit>(
+    `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
+            d.title, d.title AS title_hl, d.snippet, NULL AS platform, d.status, d.confidence,
+            d.review_state, d.origin, 1 AS retracted, d.updated_at, 0 AS score
+     FROM (
+       SELECT 'attribute' AS kind, id AS ref_id, entity_id AS parent_id, prop AS title, value AS snippet,
+              coalesce(value_norm, lower(value)) AS norm, status, confidence, review_state, origin, updated_at
+       FROM attribute WHERE retracted_at IS NOT NULL
+       UNION ALL
+       SELECT 'relation', id, source_id, type, coalesce(label, ''), lower(type || ' ' || coalesce(label, '')),
+              status, confidence, review_state, origin, updated_at
+       FROM relation WHERE retracted_at IS NOT NULL
+     ) d JOIN entity p ON p.id = d.parent_id
+     WHERE p.deleted_at IS NULL ${terms.map(() => "AND d.norm LIKE ? ESCAPE '\\'").join(" ")}
+       ${kinds.sql} ${scope.sql} ${status.sql}
+     ORDER BY d.updated_at DESC LIMIT ?`,
+    [
+      ...terms.map((t) => `%${t.replace(/[\\%_]/g, (m) => `\\${m}`)}%`),
+      ...kinds.params,
+      ...scope.params,
+      ...status.params,
+      opts.limit ?? 50,
+    ],
   );
 }
 
@@ -119,9 +201,10 @@ export async function search(db: SqlDriver, q: string, opts: SearchOptions = {})
   const fts = ftsQuery(q);
   const tri = trigramQuery(q);
   if (!fts && !tri) return [];
-  const [words, subs] = await Promise.all([
+  const [words, subs, retracted] = await Promise.all([
     fts ? runIndex(db, "search_fts", fts, opts).catch(() => [] as RawHit[]) : Promise.resolve([] as RawHit[]),
     tri ? runIndex(db, "search_tri", tri, opts).catch(() => [] as RawHit[]) : Promise.resolve([] as RawHit[]),
+    opts.includeInactive ? retractedHits(db, q, opts) : Promise.resolve([] as RawHit[]),
   ]);
   const seen = new Set<string>();
   const out: SearchHit[] = [];
@@ -140,12 +223,19 @@ export async function search(db: SqlDriver, q: string, opts: SearchOptions = {})
       titleHl: h.title_hl ?? h.title,
       snippet: h.snippet,
       platform: h.platform ?? null,
+      status: h.status,
+      confidence: h.confidence,
+      reviewState: h.review_state,
+      origin: h.origin,
+      retracted: h.retracted === 1,
+      updatedAt: h.updated_at,
       score: h.score,
       match,
     });
   };
   for (const h of words) push(h, "word");
   for (const h of subs) push(h, "substring");
+  for (const h of retracted) push(h, "substring");
   return out.slice(0, opts.limit ?? 50);
 }
 
@@ -185,30 +275,29 @@ const IDENTIFYING_PROPS = ["full_name", "username", "alias", "platform_id", "ava
  * equal names or usernames never prove two records are the same person.
  */
 export async function findDuplicateCandidates(db: SqlDriver, limit = 200): Promise<DuplicateGroup[]> {
-  const labelRows = await db.select<{ type: EntityType; norm: string; ids: string; labels: string }>(
-    `SELECT type, lower(trim(label)) AS norm, group_concat(id, char(31)) AS ids, group_concat(label, char(31)) AS labels
-     FROM entity WHERE deleted_at IS NULL AND dedupe_key IS NULL AND type IN ('person', 'organization')
-     GROUP BY type, norm HAVING count(*) > 1 LIMIT ?`,
-    [limit],
+  const named = await db.select<{ id: string; label: string; type: EntityType }>(
+    `SELECT id, label, type FROM entity
+     WHERE deleted_at IS NULL AND dedupe_key IS NULL AND review_state <> 'rejected'
+       AND type IN ('person', 'organization') ORDER BY label`,
   );
+  // Grouped here: SQLite's lower() folds only ASCII and keeps accents.
+  const byName = new Map<string, DuplicateGroup>();
+  for (const e of named) {
+    const key = `${e.type}:${normalizeText(e.label)}`;
+    const group = byName.get(key);
+    if (group) group.entities.push(e);
+    else byName.set(key, { reason: "same_label", prop: null, value: e.label, entities: [e] });
+  }
   const attrRows = await db.select<{ prop: string; value: string; ids: string }>(
     `SELECT a.prop, min(a.value) AS value, group_concat(DISTINCT e.id) AS ids
      FROM attribute a JOIN entity e ON e.id = a.entity_id
      WHERE a.retracted_at IS NULL AND e.deleted_at IS NULL AND a.value_norm IS NOT NULL
+       AND a.review_state <> 'rejected' AND e.review_state <> 'rejected'
        AND a.prop IN (${IDENTIFYING_PROPS.map(() => "?").join(", ")})
      GROUP BY a.prop, a.value_norm HAVING count(DISTINCT e.id) > 1 LIMIT ?`,
     [...IDENTIFYING_PROPS, limit],
   );
-  const groups: DuplicateGroup[] = labelRows.map((r) => {
-    const ids = r.ids.split("\u001f");
-    const labels = r.labels.split("\u001f");
-    return {
-      reason: "same_label",
-      prop: null,
-      value: labels[0] ?? r.norm,
-      entities: ids.map((id, i) => ({ id, label: labels[i] ?? "", type: r.type })),
-    };
-  });
+  const groups = [...byName.values()].filter((g) => g.entities.length > 1).slice(0, limit);
   for (const r of attrRows) {
     const ids = r.ids.split(",");
     const entities = await db.select<{ id: string; label: string; type: EntityType }>(

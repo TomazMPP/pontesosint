@@ -185,6 +185,16 @@ describe("investigations, evidence and notes", () => {
     expect((await search(db, "desenvolvedora")).some((h) => h.kind === "evidence")).toBe(true);
   });
 
+  it("lists the evidence linked to an entity and the evidence its statements cite", async () => {
+    const { entity } = await createEntity(user, { type: "person", label: "Ana" });
+    const linked = await createEvidence(user, { kind: "text", title: "Ligada", entityIds: [entity.id] });
+    const cited = await createEvidence(user, { kind: "text", title: "Citada" });
+    await createEvidence(user, { kind: "text", title: "Alheia" });
+    await addAttribute(user, { entityId: entity.id, prop: "alias", value: "a", evidenceIds: [cited.id, linked.id] });
+    const list = await listEvidence(db, { entityId: entity.id });
+    expect(new Map(list.map((e) => [e.title, e.linked]))).toEqual(new Map([["Ligada", 1], ["Citada", 0]]));
+  });
+
   it("keeps hypotheses open by default", async () => {
     const inv = await createInvestigation(user, { title: "Caso C" });
     await createNote(agent, { investigationId: inv.id, kind: "hypothesis", body: "Mesma pessoa?" });

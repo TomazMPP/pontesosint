@@ -11,7 +11,7 @@
 import type { SqlDriver, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { normalizeText } from "@/domain/normalize";
-import type { Attribute, EntityType, Relation, Status } from "@/domain/model";
+import type { Attribute, EntityData, EntityType, Evidence, Relation, Status } from "@/domain/model";
 import {
   assertEditable,
   assertHuman,
@@ -31,6 +31,7 @@ import {
   updateStmt,
   type Ctx,
 } from "./core";
+import { aboutParams, EVIDENCE_ABOUT } from "./evidence";
 
 export const ATTRIBUTE_TABLES = ["attribute", "search_doc"];
 export const RELATION_TABLES = ["relation", "search_doc"];
@@ -166,6 +167,7 @@ export interface AttributePatch {
   credibility?: number | null;
   validFrom?: string | null;
   validTo?: string | null;
+  investigationId?: string | null;
   rank?: Attribute["rank"];
   qualifiers?: Record<string, unknown>;
 }
@@ -184,6 +186,7 @@ export async function updateAttribute(ctx: Ctx, id: string, patch: AttributePatc
     credibility: patch.credibility === undefined ? undefined : clampCredibility(patch.credibility),
     valid_from: patch.validFrom === undefined ? undefined : patch.validFrom || null,
     valid_to: patch.validTo === undefined ? undefined : patch.validTo || null,
+    investigation_id: patch.investigationId,
     rank: patch.rank,
     qualifiers: patch.qualifiers,
   };
@@ -344,6 +347,39 @@ export async function listRelations(
   return rows.map((r) => parseStatement<RelationView>(r));
 }
 
+/** What an account row of a profile shows about the account itself. */
+export interface AccountDetails {
+  data: EntityData;
+  /** Latest live `account_status` attribute, when the account has one. */
+  statusClaim: string | null;
+}
+
+/** Profile fields of a set of accounts, by id. */
+export async function accountDetails(db: SqlDriver, accountIds: string[]): Promise<Map<string, AccountDetails>> {
+  if (accountIds.length === 0) return new Map();
+  const rows = await db.select<{ id: string; data: string; status_claim: string | null }>(
+    `SELECT e.id, e.data,
+       (SELECT a.value FROM attribute a
+         WHERE a.entity_id = e.id AND a.prop = 'account_status' AND a.retracted_at IS NULL AND a.review_state = 'accepted'
+         ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS status_claim
+     FROM entity e WHERE e.id IN (${accountIds.map(() => "?").join(", ")})`,
+    accountIds,
+  );
+  return new Map(rows.map((r) => [r.id, { data: parseJson<EntityData>(r.data, {}), statusClaim: r.status_claim }]));
+}
+
+export type DatedEvidence = Pick<Evidence, "id" | "kind" | "title" | "published_at" | "collected_at">;
+
+/** Evidence about an entity: linked to it, or cited by it or by its live statements. */
+export async function evidenceAbout(db: SqlDriver, entityId: string): Promise<DatedEvidence[]> {
+  return db.select<DatedEvidence>(
+    `SELECT ev.id, ev.kind, ev.title, ev.published_at, ev.collected_at FROM evidence ev
+     WHERE ev.deleted_at IS NULL AND ev.id IN (${EVIDENCE_ABOUT})
+     ORDER BY ev.collected_at, ev.id`,
+    aboutParams(entityId),
+  );
+}
+
 /** Relations among a set of entities (canvas edges, report graph). */
 export async function relationsAmong(db: SqlDriver, entityIds: string[]): Promise<Relation[]> {
   if (entityIds.length < 2) return [];
@@ -364,6 +400,7 @@ export interface RelationPatch {
   credibility?: number | null;
   validFrom?: string | null;
   validTo?: string | null;
+  investigationId?: string | null;
   qualifiers?: Record<string, unknown>;
 }
 
@@ -379,6 +416,7 @@ export async function updateRelation(ctx: Ctx, id: string, patch: RelationPatch)
     credibility: patch.credibility === undefined ? undefined : clampCredibility(patch.credibility),
     valid_from: patch.validFrom === undefined ? undefined : patch.validFrom || null,
     valid_to: patch.validTo === undefined ? undefined : patch.validTo || null,
+    investigation_id: patch.investigationId,
     qualifiers: patch.qualifiers,
   };
   const diff = changed(current, next);

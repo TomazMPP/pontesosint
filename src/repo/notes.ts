@@ -17,6 +17,7 @@ import {
   insertStmt,
   mustGet,
   newId,
+  one,
   originOf,
   originRef,
   updateStmt,
@@ -79,6 +80,21 @@ export interface NoteView extends Note {
   entity_ids: string | null;
 }
 
+export type NoteWithEntities = Note & { entityIds: string[] };
+
+const NOTE_VIEW = `SELECT n.*, (SELECT group_concat(entity_id) FROM note_entity ne WHERE ne.note_id = n.id) AS entity_ids
+     FROM note n`;
+
+function withEntities({ entity_ids, ...n }: NoteView): NoteWithEntities {
+  return { ...n, entityIds: entity_ids ? entity_ids.split(",") : [] };
+}
+
+/** One note, deleted or not. */
+export async function getNote(db: SqlDriver, id: string): Promise<NoteWithEntities | null> {
+  const row = await one<NoteView>(db, `${NOTE_VIEW} WHERE n.id = ?`, [id]);
+  return row ? withEntities(row) : null;
+}
+
 export interface NoteFilter {
   investigationId?: string;
   entityId?: string;
@@ -86,7 +102,7 @@ export interface NoteFilter {
   includeDeleted?: boolean;
 }
 
-export async function listNotes(db: SqlDriver, f: NoteFilter = {}): Promise<(Note & { entityIds: string[] })[]> {
+export async function listNotes(db: SqlDriver, f: NoteFilter = {}): Promise<NoteWithEntities[]> {
   const where: string[] = [];
   const params: SqlParam[] = [];
   if (!f.includeDeleted) where.push("n.deleted_at IS NULL");
@@ -104,12 +120,10 @@ export async function listNotes(db: SqlDriver, f: NoteFilter = {}): Promise<(Not
     params.push(...kinds);
   }
   const rows = await db.select<NoteView>(
-    `SELECT n.*, (SELECT group_concat(entity_id) FROM note_entity ne WHERE ne.note_id = n.id) AS entity_ids
-     FROM note n ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-     ORDER BY n.updated_at DESC`,
+    `${NOTE_VIEW} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY n.updated_at DESC`,
     params,
   );
-  return rows.map(({ entity_ids, ...n }) => ({ ...n, entityIds: entity_ids ? entity_ids.split(",") : [] }));
+  return rows.map(withEntities);
 }
 
 export interface NotePatch {
@@ -118,11 +132,16 @@ export interface NotePatch {
   kind?: NoteKind;
   hypothesisState?: HypothesisState | null;
   confidence?: number | null;
+  /** Replaces the linked entities, in the same transaction. */
+  entityIds?: string[];
 }
 
 export async function updateNote(ctx: Ctx, id: string, patch: NotePatch): Promise<void> {
   const current = await mustGet<Record<string, unknown>>(ctx.db, "note", id);
   assertEditable(ctx, current);
+  const title = patch.title === undefined ? current.title : patch.title;
+  const body = patch.body ?? current.body;
+  if (!String(title ?? "").trim() && !String(body).trim()) throw new Error("A nota está vazia");
   const kind = patch.kind ?? (current.kind as NoteKind);
   const next = {
     title: patch.title === undefined ? undefined : patch.title?.trim() || null,
@@ -142,15 +161,15 @@ export async function updateNote(ctx: Ctx, id: string, patch: NotePatch): Promis
           : Math.max(0, Math.min(100, Math.round(patch.confidence))),
   };
   const diff = changed(current, next);
-  if (!diff.any) return;
-  await commit(
-    ctx,
-    [
-      updateStmt("note", { id }, { ...next, updated_at: nowIso(), updated_by: ctx.actor }),
-      auditStmt(ctx, "update", "note", id, diff.before, diff.after),
-    ],
-    NOTE_TABLES,
-  );
+  const links = patch.entityIds ? await relinkStmts(ctx, id, patch.entityIds) : [];
+  if (!diff.any && links.length === 0) return;
+  const stmts = diff.any
+    ? [
+        updateStmt("note", { id }, { ...next, updated_at: nowIso(), updated_by: ctx.actor }),
+        auditStmt(ctx, "update", "note", id, diff.before, diff.after),
+      ]
+    : [];
+  await commit(ctx, [...stmts, ...links], links.length ? [...NOTE_TABLES, "note_entity"] : NOTE_TABLES);
 }
 
 export async function deleteNote(ctx: Ctx, id: string): Promise<void> {
@@ -196,8 +215,8 @@ export async function reviewNote(ctx: Ctx, id: string, state: "accepted" | "reje
   );
 }
 
-export async function setNoteEntities(ctx: Ctx, noteId: string, entityIds: string[]): Promise<void> {
-  assertEditable(ctx, await mustGet<Note>(ctx.db, "note", noteId));
+/** Statements that make the linked entities exactly `entityIds`. */
+async function relinkStmts(ctx: Ctx, noteId: string, entityIds: string[]): Promise<Statement[]> {
   const rows = await ctx.db.select<{ entity_id: string }>("SELECT entity_id FROM note_entity WHERE note_id = ?", [
     noteId,
   ]);
@@ -214,6 +233,12 @@ export async function setNoteEntities(ctx: Ctx, noteId: string, entityIds: strin
   for (const entityId of after) {
     if (!before.has(entityId)) stmts.push(...noteEntityStmts(ctx, noteId, entityId));
   }
+  return stmts;
+}
+
+export async function setNoteEntities(ctx: Ctx, noteId: string, entityIds: string[]): Promise<void> {
+  assertEditable(ctx, await mustGet<Note>(ctx.db, "note", noteId));
+  const stmts = await relinkStmts(ctx, noteId, entityIds);
   if (stmts.length === 0) return;
   await commit(ctx, stmts, ["note_entity"]);
 }

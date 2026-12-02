@@ -5,7 +5,7 @@
  */
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
-import { dedupeKey, defaultLabel } from "@/domain/normalize";
+import { dedupeKey, defaultLabel, normalizeText } from "@/domain/normalize";
 import type { Entity, EntityData, EntityType } from "@/domain/model";
 import {
   assertEditable,
@@ -25,6 +25,7 @@ import {
   type Ctx,
   type ReviewState,
 } from "./core";
+import { ftsQuery } from "./search";
 
 export const ENTITY_TABLES = ["entity", "search_doc"];
 
@@ -69,8 +70,11 @@ export interface EntityFilter {
   type?: EntityType | EntityType[];
   investigationId?: string;
   includeDeleted?: boolean;
+  /** Only the deleted ones, so they can be restored. */
+  deletedOnly?: boolean;
   reviewState?: ReviewState;
-  /** Case-insensitive substring on label or dedupe key. */
+  tagId?: string;
+  /** Substring of the label or dedupe key, or words of the label in any case and without accents. */
   q?: string;
   limit?: number;
   offset?: number;
@@ -79,7 +83,8 @@ export interface EntityFilter {
 export async function listEntities(db: SqlDriver, f: EntityFilter = {}): Promise<Entity[]> {
   const where: string[] = [];
   const params: SqlParam[] = [];
-  if (!f.includeDeleted) where.push("e.deleted_at IS NULL");
+  if (f.deletedOnly) where.push("e.deleted_at IS NOT NULL");
+  else if (!f.includeDeleted) where.push("e.deleted_at IS NULL");
   if (f.type) {
     const types = Array.isArray(f.type) ? f.type : [f.type];
     where.push(`e.type IN (${types.map(() => "?").join(", ")})`);
@@ -89,10 +94,22 @@ export async function listEntities(db: SqlDriver, f: EntityFilter = {}): Promise
     where.push("e.review_state = ?");
     params.push(f.reviewState);
   }
+  if (f.tagId) {
+    where.push("EXISTS (SELECT 1 FROM tagging g WHERE g.item_type = 'entity' AND g.item_id = e.id AND g.tag_id = ?)");
+    params.push(f.tagId);
+  }
   if (f.q?.trim()) {
-    where.push("(e.label LIKE ? ESCAPE '\\' OR e.dedupe_key LIKE ? ESCAPE '\\')");
     const like = `%${f.q.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const match = ["e.label LIKE ? ESCAPE '\\'", "e.dedupe_key LIKE ? ESCAPE '\\'"];
     params.push(like, like);
+    // The index ignores accents, but it holds no substrings and no deleted rows.
+    const words = ftsQuery(f.q);
+    if (words) {
+      match.push(`e.id IN (SELECT d.ref_id FROM search_fts JOIN search_doc d ON d.rowid = search_fts.rowid
+        WHERE search_fts MATCH ? AND d.kind LIKE 'entity:%')`);
+      params.push(`title : (${words})`);
+    }
+    where.push(`(${match.join(" OR ")})`);
   }
   let from = "entity e";
   if (f.investigationId) {
@@ -118,6 +135,28 @@ export async function countEntitiesByType(db: SqlDriver, investigationId?: strin
         "SELECT type, count(*) AS n FROM entity WHERE deleted_at IS NULL GROUP BY type",
       );
   return Object.fromEntries(rows.map((r) => [r.type, r.n])) as Partial<Record<EntityType, number>>;
+}
+
+/** Live people with this name in any case, with or without accents. Equal names never prove the same person. */
+export async function peopleNamed(db: SqlDriver, name: string): Promise<Entity[]> {
+  const wanted = normalizeText(name);
+  if (!wanted) return [];
+  const rows = await db.select<EntityRow>(
+    "SELECT * FROM entity WHERE type = 'person' AND deleted_at IS NULL ORDER BY updated_at DESC",
+  );
+  return rows.filter((r) => normalizeText(r.label) === wanted).map(parseEntity);
+}
+
+/** How many investigations each entity belongs to. Entities in none are absent. */
+export async function investigationCounts(db: SqlDriver, ids: string[]): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.select<{ entity_id: string; n: number }>(
+    `SELECT ie.entity_id, count(*) AS n FROM investigation_entity ie
+     JOIN investigation i ON i.id = ie.investigation_id AND i.deleted_at IS NULL
+     WHERE ie.entity_id IN (${ids.map(() => "?").join(", ")}) GROUP BY ie.entity_id`,
+    ids,
+  );
+  return new Map(rows.map((r) => [r.entity_id, r.n]));
 }
 
 /** The membership row and its audit row. */
@@ -231,35 +270,38 @@ export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Pr
   return mustGetEntity(ctx.db, id);
 }
 
-/** Soft delete: hides the entity everywhere but keeps it recoverable. */
-export async function deleteEntity(ctx: Ctx, id: string): Promise<void> {
+/** Soft delete: hides the entities everywhere but keeps them recoverable. */
+export async function deleteEntities(ctx: Ctx, ids: string[]): Promise<void> {
   assertHuman(ctx, "Exclusão exige aprovação humana");
-  const current = await mustGet<EntityRow>(ctx.db, "entity", id);
-  if (current.deleted_at) return;
-  const now = nowIso();
-  await commit(
-    ctx,
-    [
-      updateStmt("entity", { id }, { deleted_at: now, updated_at: now, updated_by: ctx.actor }),
-      auditStmt(ctx, "delete", "entity", id, { deleted_at: null }, { deleted_at: now }),
-    ],
-    [...ENTITY_TABLES, "investigation_entity"],
-  );
+  await setDeleted(ctx, ids, nowIso());
+}
+
+export async function restoreEntities(ctx: Ctx, ids: string[]): Promise<void> {
+  assertHuman(ctx, "Restauração exige aprovação humana");
+  await setDeleted(ctx, ids, null);
+}
+
+export async function deleteEntity(ctx: Ctx, id: string): Promise<void> {
+  await deleteEntities(ctx, [id]);
 }
 
 export async function restoreEntity(ctx: Ctx, id: string): Promise<void> {
-  assertHuman(ctx, "Restauração exige aprovação humana");
-  const current = await mustGet<EntityRow>(ctx.db, "entity", id);
-  if (!current.deleted_at) return;
+  await restoreEntities(ctx, [id]);
+}
+
+async function setDeleted(ctx: Ctx, ids: string[], deletedAt: string | null): Promise<void> {
+  const action = deletedAt ? "delete" : "restore";
   const now = nowIso();
-  await commit(
-    ctx,
-    [
-      updateStmt("entity", { id }, { deleted_at: null, updated_at: now, updated_by: ctx.actor }),
-      auditStmt(ctx, "restore", "entity", id, { deleted_at: current.deleted_at }, { deleted_at: null }),
-    ],
-    [...ENTITY_TABLES, "investigation_entity"],
-  );
+  const stmts: Statement[] = [];
+  for (const id of new Set(ids)) {
+    const { deleted_at } = await mustGet<EntityRow>(ctx.db, "entity", id);
+    if (!!deleted_at === !!deletedAt) continue;
+    stmts.push(
+      updateStmt("entity", { id }, { deleted_at: deletedAt, updated_at: now, updated_by: ctx.actor }),
+      auditStmt(ctx, action, "entity", id, { deleted_at }, { deleted_at: deletedAt }),
+    );
+  }
+  if (stmts.length > 0) await commit(ctx, stmts, [...ENTITY_TABLES, "investigation_entity"]);
 }
 
 /** Accepts or rejects an entity proposed by the agent or a tool. Human only. */
