@@ -1,0 +1,605 @@
+# Decisões de arquitetura
+
+Registro curto das decisões (ADRs). Cada uma diz o que foi decidido, por quê,
+o que ficou de fora e o que isso custa. A visão de conjunto está em
+[arquitetura.md](arquitetura.md); as notas de pesquisa citadas estão em
+[pesquisa/](pesquisa/README.md).
+
+Todas foram registradas em 2026-12-02. "Implementação" diz se a decisão já
+está no código: implementado, parcial ou planejado (Mx).
+
+Índice:
+
+| ADR | Decisão | Implementação |
+|---|---|---|
+| 001 | Tauri 2 em vez de Electron | implementado |
+| 002 | Ponte SQL protegida em vez de comandos Rust tipados | implementado |
+| 003 | Repositórios em TS com ator explícito e commit auditado | implementado |
+| 004 | FTS5 duplo (unicode61 + trigram) e coluna `keys` | implementado |
+| 005 | Base UI em vez de shadcn/Radix | implementado |
+| 006 | Criptografia do banco adiada para o M9 | planejado (M9) |
+| 007 | Python fora do MVP | implementado (por ausência) |
+| 008 | Checador WMN nativo em Rust | planejado (M6) |
+| 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | planejado (M7) |
+| 010 | React Flow + elkjs no canvas; Sigma/graphology só pós-MVP | planejado (M3, pós-MVP) |
+| 011 | Pré-visualização no navegador com SQLite WASM | implementado |
+| 012 | Resolução de identidade só por decisão humana e reversível | parcial |
+| 013 | Chaves no keychain do SO, só escrita a partir do webview | implementado |
+| 014 | Rede só pelo núcleo Rust | planejado (M6, M7) |
+
+---
+
+## ADR-001. Tauri 2 em vez de Electron
+
+**Contexto.** O app é desktop, local e de um usuário só. Precisa de disco,
+keychain do SO e, mais tarde, de rede controlada para ferramentas e LLMs. O
+escopo cita Playwright para captura de páginas.
+
+**Decisão.** Tauri 2 (crate 2.13.0, Rust edition 2024). Playwright fica para
+depois, como helper externo opcional, fora do processo do app.
+
+**Alternativas consideradas.**
+
+- Electron (a pesquisa cita 45.6.0): pacote de cerca de 100 MB ou mais,
+  rebuild de módulos nativos a cada versão e um Node inteiro no processo onde
+  agentes vão agir. Os pontos fortes dele (PDF e captura fiel de página) são
+  cobertos por Typst e pelo helper do Playwright (`pesquisa/desktop-stack.md`).
+- Tauri 3: ainda em alpha (3.0.0-alpha.6 segundo a pesquisa), com muitas
+  quebras de API.
+- App web local: sem keychain, sem diálogos nativos, sem fronteira de
+  processo para segredos.
+
+**Consequências.**
+
+- O núcleo Rust é dono do disco, do keychain e, no futuro, da rede. O webview
+  fica sem Node.
+- O webview muda por SO (WebView2, WKWebView, WebKitGTK). Só o Windows foi
+  usado até agora; macOS e Linux não foram testados.
+- O plugin Stronghold está descontinuado; os segredos usam o crate `keyring`
+  (ADR-013).
+
+---
+
+## ADR-002. Ponte SQL protegida em vez de comandos Rust tipados
+
+**Contexto.** `pesquisa/desktop-stack.md` recomendou só comandos tipados, com
+bindings gerados por `tauri-specta` (ainda release candidate) e nenhuma ponte
+SQL crua. Ao mesmo tempo, a mesma lógica de domínio precisa rodar no app, nos
+testes (Node) e na pré-visualização no navegador.
+
+**Decisão.** Três comandos genéricos (`db_select`, `db_execute`, `db_batch`)
+recebem SQL parametrizado do webview. Eles rodam sob o authorizer
+`authorize_bridge` (`src-tauri/src/db.rs`). A lógica de domínio fica nos
+repositórios TS de `src/repo`. As invariantes-chave ficam no banco, abaixo da
+camada do app:
+
+- authorizer: sem DDL, `ATTACH`, escrita de `PRAGMA`, controle de transação,
+  `load_extension`, escrita em `_migrations` ou no schema, `UPDATE` ou
+  `DELETE` em `audit_log`;
+- triggers: agente não grava nem promove fato (só `agent`, não `tool:*`),
+  hash e data de coleta da evidência são imutáveis, `audit_log` não aceita
+  `UPDATE`;
+- `db_select` só aceita comandos `readonly()` e até 50 000 linhas;
+  `db_batch` roda tudo numa transação, até 10 000 comandos.
+
+Por quê: uma única camada de repositórios roda sem mudança sobre a ponte Rust,
+sobre better-sqlite3 nos testes e sobre SQLite WASM no navegador.
+
+**Alternativas consideradas.**
+
+- Comandos tipados com `tauri-specta` (recomendação da pesquisa). Exigiria
+  escrever a lógica em Rust e testar só em `cargo test`, ou duplicá-la em TS
+  para os testes e a pré-visualização. Dependeria também de um pacote ainda
+  em release candidate.
+- Ponte sem authorizer. Mais simples, mas qualquer bug no TS poderia mudar o
+  schema ou apagar o histórico.
+
+**Consequências.**
+
+- O webview pode executar qualquer SQL que o authorizer permita. Por isso o
+  webview tem que continuar sendo código confiável: nada de conteúdo de
+  terceiros executando nele, nada de HTML coletado renderizado.
+- Um XSS teria acesso total ao banco dentro dessas regras (ver riscos em
+  `arquitetura.md`, seção 6).
+- O authorizer só existe no Rust; os drivers de teste e da pré-visualização
+  aplicam os triggers, mas não o authorizer.
+- Reavaliar se o webview passar a exibir conteúdo externo rico, se houver
+  plugins de terceiros ou se o agente precisar de garantia contra um webview
+  comprometido. O caminho seria mover operações sensíveis (promover a fato,
+  consolidar, apagar) para comandos Rust específicos que conferem a aprovação.
+
+---
+
+## ADR-003. Repositórios em TS com ator explícito e commit auditado
+
+**Contexto.** Cada dado precisa de origem, estado de revisão e histórico.
+Pessoas, agentes e ferramentas vão escrever no mesmo banco, com permissões
+diferentes.
+
+**Decisão.**
+
+- Toda escrita passa por uma função de repositório que recebe
+  `Ctx { db, actor, reason? }` (`src/repo/core.ts`).
+- `Actor` é `"user" | "system" | "agent:<id>" | "tool:<id>"`.
+- O repositório monta os comandos de dados e o `auditStmt` (ação, tabela,
+  linha, antes, depois, motivo) no mesmo lote.
+- `commit(ctx, statements, tables)` envia o lote numa transação e depois
+  anuncia as tabelas tocadas para a invalidação do TanStack Query.
+- Regras para atores de máquina (`isMachine`):
+  - o que criam entra com `review_state = 'pending'`;
+  - não podem gravar fato (`PermissionError`);
+  - não podem excluir entidade, nota, evidência ou investigação (exclusão
+    lógica) nem atributo ou relação ("Exclusão exige aprovação humana");
+  - não podem revisar ("Revisão é uma decisão humana").
+- Retratar exige motivo. Promover a fato registra a ação `promote`.
+
+**Alternativas consideradas.**
+
+- Auditoria só por triggers no banco. Pegaria até escritas fora dos
+  repositórios, mas o trigger não sabe o motivo nem, num `DELETE`, quem
+  apagou. Também exigiria um trigger com JSON de antes e depois para cada
+  tabela.
+- Auditoria no Rust. Exigiria comandos tipados (ADR-002).
+
+**Consequências.**
+
+- Uma escrita que não passe pelos repositórios não é auditada. A disciplina
+  é do código, não do banco. Hoje três funções gravam sem `auditStmt`:
+  `setSetting`, `addEvidenceToInvestigation` e
+  `removeEvidenceFromInvestigation`.
+- A trava de máquina ainda não cobre restaurações (`restoreEntity`,
+  `restoreEvidence`, `restoreInvestigation`, restaurar atributo ou relação),
+  retratação nem remoção de vínculos (`removeFromInvestigation`,
+  `removeEvidenceFromInvestigation`, `unlinkEvidenceEntity`, `uncite`,
+  `setNoteEntities`) e `setSourceReliability`. Precisa ser fechada antes do
+  M7.
+- O `audit_log` é só-acréscimo, mas não é autenticado: o ator é declarado
+  pelo webview.
+- Os testes usam o mesmo código (`MemoryDriver` em `src/lib/db/testing.ts`).
+  Hoje são 20 testes em `src/repo/repo.test.ts`.
+
+---
+
+## ADR-004. FTS5 duplo (unicode61 + trigram) e coluna `keys`
+
+**Contexto.** A busca precisa achar palavras em nomes e notas, ignorando
+acentos. Também precisa achar trechos dentro de usernames, URLs, hashes e
+IDs, que não têm fronteira de palavra.
+
+**Decisão.**
+
+- Uma tabela de documentos, `search_doc (rowid, kind, ref_id, parent_id,
+  title, body, keys)`, mantida por triggers em `entity`, `attribute`,
+  `relation`, `evidence`, `note` e `investigation`. Linhas apagadas
+  logicamente ou retratadas saem do índice.
+- Dois índices FTS5 externos sobre ela:
+  - `search_fts`, com `unicode61 remove_diacritics 2`, ranqueado por
+    `bm25(4.0, 1.0, 2.0)`;
+  - `search_tri`, com `trigram remove_diacritics 1`, para substrings.
+- `keys` guarda valores de máquina. Exemplos: `dedupe_key` e valores do JSON
+  `data` da entidade, `value_norm` do atributo, `sha256` da evidência. São
+  buscáveis, mas nunca exibidos; `title` e `body` são o texto legível usado
+  nos snippets.
+- `src/repo/search.ts`:
+  - `ftsQuery` põe aspas em cada termo e acrescenta `*` (prefixo), o que
+    neutraliza a sintaxe FTS digitada;
+  - `trigramQuery` usa só termos com 3 caracteres ou mais, unidos por `AND`;
+  - `search()` junta os acertos por palavra e depois os por substring, sem
+    repetir `ref_id`.
+
+**Alternativas consideradas.**
+
+- Só unicode61: não acha `silva` dentro de `joao.silva88`.
+- Só trigram: não ranqueia bem por palavra e não serve para termos curtos.
+- `LIKE '%termo%'`: varredura completa a cada tecla.
+- Motor de busca externo: mais um processo, sem necessidade no volume de um
+  usuário.
+
+**Consequências.**
+
+- Cada escrita dispara mais triggers e o índice trigram ocupa mais espaço. O
+  tamanho real não foi medido.
+- Termos com menos de 3 caracteres só aparecem pelo índice de palavras.
+- `remove_diacritics` no tokenizer trigram depende da versão do SQLite. A
+  pesquisa não confirmou em qual versão a opção entrou. Funciona nas versões
+  usadas hoje: o teste `search_index_follows_rows_under_the_authorizer` passa
+  no Rust e os testes de busca passam no better-sqlite3.
+
+---
+
+## ADR-005. Base UI em vez de shadcn/Radix
+
+**Contexto.** O escopo pedia shadcn/ui. A interface quer ser densa,
+monocromática, com tokens próprios. A pesquisa registrou que o CLI 4 do
+shadcn passou a usar Base UI como padrão em julho de 2026.
+
+**Decisão.**
+
+- Primitivas próprias em `src/components/ui` (dialog, menu, popover, select,
+  tabs, toast, tooltip) sobre `@base-ui/react` 1.9.0.
+- Estilo com tokens do Tailwind v4 em `src/styles/globals.css` e variantes
+  com `class-variance-authority`.
+- Sem cópia de componentes do shadcn e sem Radix como dependência direta.
+
+**Alternativas consideradas.**
+
+- shadcn/ui com Radix: duas bibliotecas de primitivas no mesmo app quando
+  Base UI virou o padrão.
+- CLI do shadcn com Base UI: o código gerado seria reescrito para os nossos
+  tokens de qualquer forma.
+
+**Consequências.**
+
+- Nós mantemos as primitivas, incluindo acessibilidade e foco.
+- `cmdk` 1.1.1 (paleta) depende de Radix por dentro, então pacotes
+  `@radix-ui/*` continuam no `node_modules` como dependência transitiva.
+  Trocar a paleta por um combobox do Base UI eliminaria isso; não é
+  prioridade.
+
+---
+
+## ADR-006. Criptografia do banco adiada para o M9
+
+**Contexto.** O escopo diz que a criptografia é opcional. A pesquisa
+recomendou SQLCipher desde o primeiro dia (`bundled-sqlcipher-vendored-openssl`
+no `rusqlite`). No Windows esse build exige Perl (Strawberry Perl) e `nmake`
+do MSVC; NASM é opcional (`pesquisa/desktop-stack.md`).
+
+**Decisão.** Até o M9 o banco é SQLite em texto claro (`bundled`). O M9 traz
+SQLCipher como opção.
+
+Por quê:
+
+- mantém o build simples no Windows durante a fundação;
+- mantém o mesmo SQLite nos três drivers (better-sqlite3 e SQLite WASM não
+  têm SQLCipher);
+- o escopo trata a criptografia como opcional.
+
+**Alternativas consideradas.**
+
+- SQLCipher desde o dia 1 (recomendação da pesquisa).
+- Só a criptografia de disco do SO.
+- Criptografia campo a campo: quebra a busca FTS e os índices.
+
+**Consequências.**
+
+- Até o M9, banco e cofre ficam legíveis por quem tiver acesso à conta do
+  usuário no SO. Recomendação: BitLocker, FileVault ou LUKS ligados.
+- Custo da migração no M9. Nada disso foi testado:
+  - trocar a feature do `rusqlite` e preparar o build no Windows (Perl,
+    OpenSSL vendorizado);
+  - gerar uma chave aleatória e guardá-la no keychain (ADR-013). A pesquisa
+    sugere, no Linux sem Secret Service, uma chave derivada de senha;
+  - converter o arquivo existente uma vez, no Rust e fora da ponte (a ponte
+    nega `ATTACH`):
+
+    ```sql
+    ATTACH DATABASE 'pontesosint.enc.db' AS enc KEY '<chave>';
+    SELECT sqlcipher_export('enc');
+    DETACH DATABASE enc;
+    ```
+
+    Depois: conferir, guardar o original como backup e trocar os arquivos.
+- O cofre (`vault/`) continua em texto claro mesmo com SQLCipher. Cifrar os
+  blobs precisa de decisão própria: o nome do arquivo é o SHA-256 do conteúdo
+  original, e isso precisa continuar verificável.
+- Os drivers de teste e da pré-visualização seguem sem criptografia, o que é
+  aceitável porque não guardam dados reais.
+
+---
+
+## ADR-007. Python fora do MVP
+
+**Contexto.** Muitas ferramentas OSINT são Python (por exemplo maigret 0.6.7
+e socid_extractor 0.1.2, citadas em `pesquisa/username-tools.md`). O escopo
+lista um Python auxiliar.
+
+**Decisão.** O MVP não exige Python. A primeira integração OSINT (WMN) é
+nativa em Rust (ADR-008). Python e outros CLIs entram depois do MVP, só como
+processos externos opcionais:
+
+- o app detecta se a ferramenta existe e funciona sem ela;
+- a versão fica registrada em `tool_run.tool_version`;
+- a saída entra como claim pendente de revisão.
+
+**Alternativas consideradas.**
+
+- Python embutido no instalador: pacote maior e empacotamento por SO mais
+  difícil.
+- Exigir Python do sistema: atrito de instalação e versões imprevisíveis.
+
+**Consequências.**
+
+- Menos integrações no MVP e um runtime a menos para instalar e atualizar.
+- `tokio` já declara a feature `process` para quando os helpers chegarem,
+  mas ela ainda não é usada.
+
+---
+
+## ADR-008. Checador WMN nativo em Rust
+
+**Contexto.** O conjunto WhatsMyName (WMN) foi arquivado em 2026-11-09, no
+commit final `abcb19d`. Tem 691 sites e licença CC BY-SA 4.0. 67 entradas
+usam códigos 3xx (64 em `m_code`, 3 em `e_code`), então seguir redirects dá
+resultado errado (`pesquisa/username-tools.md`).
+
+**Decisão.** Implementar o checador em Rust (`src-tauri/src/tools/`, M6). O
+Rust faz a rede, guarda os corpos no cofre e transmite as observações; quem
+grava `tool_run` e `tool_result` é o repositório TypeScript
+(`src/repo/tools.ts`), com ator `tool:<run>` e auditoria, como toda escrita:
+
+- dados fixados na URL do commit `abcb19d`, com SHA-256 conferido ao carregar
+  e registrado em `tool_run.dataset_sha`;
+- sem seguir redirects;
+- um user-agent honesto e fixo. Sem rotação, sem imitação de TLS, sem
+  navegador headless de fallback;
+- limites de concorrência e orçamento por execução;
+- cada site vira um `tool_result` com `outcome` (`found`, `not_found`,
+  `conflicting`, `partial`, `blocked`, `rate_limited`, `error`, `skipped`;
+  `partial` ainda falta no `CHECK` do schema);
+- um acerto vira claim de máquina (`origin = 'tool'`,
+  `review_state = 'pending'`), nunca fato. O corpo da resposta vai ao cofre
+  como evidência (`body_sha256`, `evidence_id`).
+
+**Alternativas consideradas.**
+
+- Scripts do próprio WMN ou ferramentas Python: dependência de Python
+  (ADR-007), e o checador arquivado seguia redirects.
+- Rodar no webview: a CSP não permite rede e o CORS bloquearia a maioria dos
+  sites.
+- Sherlock ou maigret via helper: possível depois do MVP, opcional.
+
+**Consequências.**
+
+- Nós mantemos o parser e as regras de casamento. Como o upstream não é mais
+  mantido, correções e sites novos vão num arquivo separado sob CC BY-SA.
+- Distribuir os dados exige atribuição e manter a mesma licença nos dados
+  adaptados.
+- O Rust não escreve no banco, então as queries do webview continuam sendo
+  invalidadas pelo evento que o `commit()` já emite.
+
+---
+
+## ADR-009. Loop de agente próprio + SDK oficial da Anthropic via proxy Rust
+
+**Contexto.** O M7 traz um agente com ferramentas permissionadas, aprovações
+e mais de um provedor. As chaves não podem chegar ao webview.
+`pesquisa/agent-layer.md` recomendou o Vercel AI SDK v7 (`ai@7.0.187`, com
+`ToolLoopAgent` e `toolApproval`) rodando no webview, com um `fetch` que passa
+por um comando Rust. A própria pesquisa marcou como não verificado que o AI
+SDK funcione dentro do webview, e previu um sidecar Node como plano B.
+
+**Decisão.**
+
+- Um loop pequeno em TS (`src/agent/`) sobre uma interface de provedor. O
+  estado fica nas tabelas que já existem: `agent_session`, `agent_message`,
+  `agent_run` (com `waiting_approval`, `limit_reached` e `tainted`),
+  `agent_tool_call` e `approval`. Uma execução pausada para aprovação
+  sobrevive a um reinício do app.
+- Adaptador Anthropic:
+  - usa o SDK oficial `@anthropic-ai/sdk`, com um `fetch` customizado que
+    chama um comando Rust de proxy (nome provisório `llm_request`);
+  - o Rust confere o host numa allow-list, lê a chave do keychain e injeta o
+    cabeçalho. O webview só usa uma chave fictícia;
+  - o streaming volta por um canal do Tauri.
+- Modelo padrão `claude-opus-5-5`, com adaptive thinking e streaming. Nesse
+  modelo (fonte: documentação da API da Anthropic consultada em 2026-12-02,
+  não as notas de `pesquisa/`; reconferir na spike do M7):
+  - o thinking não pode ser desligado; o controle é `output_config.effort`,
+    cujo padrão é `medium`, então o valor deve ser explícito;
+  - `tool_choice` forçado (`any` ou `tool`) devolve erro 400; usar `auto`,
+    com `strict: true` nas ferramentas quando o formato da entrada importar;
+  - o loop precisa tratar `stop_reason: "refusal"`.
+- Adaptador compatível com OpenAI para OpenAI, OpenRouter e Ollama (Ollama em
+  `localhost:11434`, também na allow-list).
+- Ferramentas classificadas pela coluna `agent_tool_call.permission` (`read`,
+  `write`, `destructive`, `network`, `sensitive`):
+  - o ator é sempre `agent:<run>`, montado pelo nosso código;
+  - escrita gera claim pendente;
+  - destrutivas, sensíveis e operações externas pedem aprovação;
+  - ler conteúdo externo marca a execução como `tainted`.
+- Contexto mínimo e visível. O provedor de LLM é um terceiro, então:
+  - resultados de ferramenta são cortados antes de entrar no histórico;
+  - a investigação inteira nunca é enviada automaticamente;
+  - o usuário vê o que foi enviado.
+
+**Alternativas consideradas.**
+
+- Vercel AI SDK v7 (recomendação da pesquisa). Recusado por quatro motivos:
+  - rodar no webview não foi verificado;
+  - as linhas v6 e v7 lançam versões com muita frequência;
+  - aprovação persistente e retomada após reinício precisariam de código
+    nosso em volta do loop dele de qualquer forma;
+  - a camada de abstração atrasa recursos específicos do provedor, como
+    adaptive thinking e o tratamento de recusa.
+- Mastra, LangGraph e OpenAI Agents SDK: recusados na pesquisa.
+- Tool Runner do SDK da Anthropic: ajudaria no loop, mas é beta e só cobre a
+  Anthropic. A persistência entre reinícios continuaria sendo nossa.
+- Loop em Rust: tiraria o agente do webview, mas duplicaria os repositórios
+  TS (ADR-002).
+- Agentes hospedados pelo provedor (por exemplo, Claude Managed Agents): o
+  loop e o histórico ficariam fora da máquina, o que contraria o princípio
+  local-first e a minimização de contexto.
+
+**Consequências.**
+
+- Nós mantemos o loop: retries, streaming, formato de resultado de
+  ferramenta por provedor e limites.
+- O SDK roda num ambiente de navegador e deve exigir
+  `dangerouslyAllowBrowser`. Aqui isso é aceitável porque a chave real nunca
+  está no webview. Conferir na spike do M7.
+- O proxy precisa repassar respostas em streaming (SSE) pelo canal.
+- O histórico enviado deve ser só-acréscimo: não editar turnos anteriores
+  (os blocos de thinking dos modelos atuais dependem disso). A minimização
+  acontece antes de o conteúdo entrar no histórico, não depois.
+- Como o loop roda no webview, um XSS poderia dirigir o proxy. Por isso a
+  allow-list e os orçamentos ficam no Rust, não no TS.
+
+---
+
+## ADR-010. React Flow + elkjs no canvas; Sigma/graphology só pós-MVP
+
+**Contexto.** O M3 traz um canvas por investigação. Ele mostra cartões de
+entidade, evidência, nota, grupo e texto, com edição direta. As tabelas já
+existem:
+
+- `canvas`, com viewport e `version` para concorrência otimista;
+- `canvas_node`, com `kind`, `ref_id`, posição, tamanho, `pinned` e
+  `collapsed`;
+- `canvas_hidden_relation`, porque as arestas do canvas são vistas sobre
+  `relation`, não dados próprios.
+
+`createInvestigation` já cria um canvas "Canvas principal" para cada
+investigação nova.
+
+**Decisão.**
+
+- `@xyflow/react` (React Flow) no canvas. A pesquisa cita 13.0.3; a 13.0.0
+  saiu em 2026-11-16. A versão exata será fixada no início do M3.
+- `elkjs` ~0.12.2 num Web Worker para layout (`layered`, `stress`,
+  `radial`), aplicado só a nós não fixados ou à seleção. A 0.13.0 está
+  descontinuada no npm.
+- Sigma 4 + graphology (+ `@react-sigma/core`) ficam para o explorador
+  global de grafo, depois do MVP.
+
+**Alternativas consideradas.**
+
+- Cytoscape.js 3.35: bom em algoritmos, mas nós em canvas (HTML só por
+  overlay) e exportação SVG só por plugin GPLv3. graphology cobre os
+  algoritmos.
+- Sigma no canvas: WebGL é ótimo para dezenas de milhares de nós, mas ruim
+  para cartões React editáveis.
+
+**Consequências.**
+
+- O desempenho com cerca de 1 000 nós é uma estimativa não verificada da
+  pesquisa. Vai exigir nós memoizados e um nível de detalhe por zoom.
+- elkjs tem licença EPL-2.0 OR GPL-3.0; usar sob EPL-2.0.
+- O padrão de Worker do Vite com elkjs 0.12 não foi verificado.
+- A exportação para relatório deve usar PNG via `html-to-image` fixado em
+  1.11.11, como o próprio React Flow faz.
+
+---
+
+## ADR-011. Pré-visualização no navegador com SQLite WASM
+
+**Contexto.** Abrir o app Tauri para cada ajuste de interface é lento, e o
+desenvolvimento da UI precisa de dados realistas.
+
+**Decisão.** Em `pnpm dev`, fora do Tauri, `src/lib/db/index.ts` carrega
+`browser-driver.ts`:
+
+- SQLite WASM (`@sqlite.org/sqlite-wasm` 3.54.1-build1) em memória;
+- as mesmas migrações de `src-tauri/migrations`;
+- dados fictícios gravados pelos repositórios reais (`demo-seed.ts`). Com
+  `?empty` na URL, o banco começa vazio.
+
+O driver só é importado quando `import.meta.env.DEV` é verdadeiro.
+
+**Alternativas consideradas.**
+
+- Mock dos repositórios: divergiria do SQL real.
+- Servidor de desenvolvimento com better-sqlite3: mais um processo, e
+  aproximaria a UI de uma arquitetura cliente-servidor que o app não tem.
+- Sempre usar o Tauri: ciclo mais lento.
+
+**Consequências.**
+
+- A interface pode ser vista e testada num navegador comum, com o mesmo
+  schema e os mesmos triggers.
+- Não há authorizer nesse driver. Cofre, chaves e diálogos não funcionam
+  ("Disponível apenas no app desktop.").
+- Conferido em 2026-12-02: o build de produção não contém o driver WASM, o
+  seed nem arquivos `.wasm`.
+
+---
+
+## ADR-012. Resolução de identidade só por decisão humana e reversível
+
+**Contexto.** Em OSINT, o erro mais caro é juntar duas pessoas diferentes.
+O mesmo username em dois sites é comum entre pessoas distintas.
+
+**Decisão.**
+
+- Um username igual nunca significa, sozinho, a mesma pessoa.
+  `findDuplicateCandidates` só sugere.
+- Cada par candidato tem um `match_judgement`:
+  - `judgement`: `pending`, `positive`, `negative` ou `unsure`;
+  - `tier`: `verified`, `probable` ou `possible`;
+  - `proposed_by` e `decided_by`.
+- Cada par tem sinais em `match_signal`, a favor e contra (`direction`), com
+  peso em bits.
+- Só o usuário consolida. A consolidação é reversível (`canonical_id` na
+  entidade, ações `merge` e `unmerge` no `audit_log`).
+- O agente pode propor e registrar sinais, nunca decidir.
+
+**Alternativas consideradas.**
+
+- Consolidação automática acima de um limiar: rápida, mas transforma
+  hipótese em fato, o que o escopo proíbe.
+- Apagar o registro duplicado: irreversível e perde a proveniência.
+
+**Consequências.**
+
+- Hoje existem o schema e as sugestões. A fila de revisão, a tela de
+  comparação e as funções de consolidação e desfazer estão planejadas (M5).
+- Toda leitura de entidade vai precisar respeitar `canonical_id` quando a
+  consolidação existir.
+
+---
+
+## ADR-013. Chaves no keychain do SO, só escrita a partir do webview
+
+**Contexto.** O escopo exige: "As credenciais de APIs devem ser protegidas
+usando mecanismos seguros do sistema operacional."
+
+**Decisão.**
+
+- Crate `keyring` 4.2.0 (`keyring-core` 1.1.0 com os stores nativos de cada
+  SO), serviço `com.pontes.osint`.
+- Só nomes de `secrets::ALLOWED` são aceitos: `anthropic`, `openai`,
+  `openrouter`, `brave`, `tavily`, `exa`.
+- O webview pode gravar (`secret_set`), apagar (`secret_delete`) e ver se
+  existe (`secret_status`); nunca lê o valor. `secrets::get` é só do Rust,
+  para o futuro proxy.
+
+**Alternativas consideradas.**
+
+- Plugin Stronghold: descontinuado e fora do Tauri 3.
+- Arquivo `.env` ou chaves no banco: legíveis por qualquer processo do
+  usuário e fáceis de vazar em backup.
+
+**Consequências.**
+
+- Um XSS pode sobrescrever ou apagar uma chave, mas não lê-la.
+- Testado só no Windows. No Linux sem Secret Service o comportamento não foi
+  verificado.
+
+---
+
+## ADR-014. Rede só pelo núcleo Rust
+
+**Contexto.** O escopo exige respeitar as fontes ("evitar contornar
+autenticação ou bloqueios") e limitar o que vai a terceiros. O webview é o
+ponto mais exposto do app.
+
+**Decisão.**
+
+- A CSP de produção não deixa o webview fazer rede (`connect-src ipc:
+  http://ipc.localhost`). Isso está implementado.
+- Toda chamada externa futura será um comando Rust com:
+  - allow-list de hosts por ferramenta ou provedor;
+  - orçamento por execução;
+  - sem seguir redirects quando a ferramenta exigir;
+  - registro de proveniência em `tool_run`, `tool_result` e
+    `agent_tool_call`.
+
+**Alternativas consideradas.** Liberar `connect-src` para os provedores e
+chamar direto do webview. Seria mais simples, mas exporia as chaves ao webview
+e tiraria do Rust o controle de orçamento e de destino.
+
+**Consequências.**
+
+- Cada nova integração precisa de um comando Rust.
+- Hoje não existe código de rede. `reqwest` 0.13.5 (rustls) está declarado
+  e só aparece na variante `AppError::Http` (`src-tauri/src/error.rs`).

@@ -1,0 +1,670 @@
+# Interface
+
+Estado em 2026-12-02. Este documento descreve a interface do Pontes OSINT e
+separa o que já existe no código do que está planejado. Os marcos estão em
+[`roadmap.md`](roadmap.md); o canvas tem especificação própria em
+[`canvas.md`](canvas.md).
+
+**Decisão.** A interface é uma ferramenta de trabalho densa, escura por
+padrão, com a tinta (a cor do texto) como único acento e o status epistêmico
+expresso pela forma. Nenhuma tela apresenta como fato o que o usuário não
+confirmou, e toda proposta de máquina (agente ou ferramenta) passa por uma fila
+de revisão visível.
+
+**Por quê.** O trabalho é ler, comparar e decidir com cuidado. Cor chamativa,
+cartões de métrica e animação competem com essa leitura, e uma distinção feita
+só por cor some para quem não a enxerga e no papel impresso.
+
+Cada seção traz uma destas marcas:
+
+| Marca | Significado |
+|---|---|
+| Status: implementado | Existe no código e funciona hoje |
+| Status: parcial | Parte existe (em geral o repositório em `src/repo/`); a tela ainda não |
+| Status: planejado (Mx) | Não existe; entra no marco indicado |
+
+## Visão geral
+
+| Área | Status | Onde está |
+|---|---|---|
+| Tokens, tipografia e temas | implementado | `src/styles/globals.css`, `index.html` |
+| Shell: sidebar, painéis redimensionáveis, atalhos | implementado | `src/app/shell/` |
+| Paleta de comandos com busca | implementado | `src/app/palette.tsx`, `src/repo/search.ts` |
+| Tabela densa (ordenação, seleção simples, teclado) | implementado | `src/components/domain/data-table.tsx` |
+| Marcas de status, confiança, origem e revisão | implementado | `src/components/domain/status.tsx` |
+| Configurações (chaves no keychain, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx` |
+| Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
+| Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
+
+## 1. Princípios visuais
+
+### 1.1 Registro mínimo, skin mono
+
+Status: implementado.
+
+`index.html` declara `lang="pt-BR" class="dark" data-skin="mono"`. Os tokens
+ficam em `:root` e são redefinidos em `.dark` (`src/styles/globals.css`). A
+ênfase vem de inversão (fundo em tinta, texto em fundo), peso e cor de texto
+(`--foreground`, `--muted-foreground`, `--faint-foreground`), nunca de matiz.
+`--primary` é igual a `--foreground`.
+
+### 1.2 Escuro primeiro
+
+Status: implementado.
+
+O tema padrão do store é `"dark"` (`src/app/store.ts`) e o HTML já nasce com
+`class="dark"`, para não piscar claro na abertura. O tema claro existe e tem os
+mesmos tokens (ver seção 7).
+
+### 1.3 Tinta como único acento
+
+Status: implementado.
+
+Matiz aparece só nestes usos:
+
+| Uso | Token | Exemplo no código |
+|---|---|---|
+| Erro real | `--destructive` | `toast.error`, `Input` e `Textarea` com `aria-invalid`, texto de erro do `Field`, `ReviewBadge` "Rejeitado" |
+| Aviso | `--warning` | `ReviewBadge` "Aguardando revisão" |
+| Categoria de entidade | `--cat-person` a `--cat-other` (12 tokens) | `EntityAvatar`, nós do canvas (M3) |
+
+O comentário de `globals.css` fala em dois usos (erro e categorias); o
+`--warning` do selo de revisão é o terceiro e deve continuar restrito a ele.
+As categorias têm a mesma luminosidade e matizes distintos, com variantes para
+claro e escuro. Status epistêmico nunca ganha cor.
+
+### 1.4 Densidade de ferramenta, não painel SaaS
+
+Status: implementado (tokens e tabela); vale para todas as telas planejadas.
+
+- Texto de interface em 13px (`--text-sm`), texto de leitura em 14px
+  (`--text-base`), rótulos em 11 e 12px (`--text-2xs`, `--text-xs`).
+- Tabelas: cabeçalho de 32px (`h-8`), linha de 36px (`h-9`).
+- Uma tela resolve uma tarefa. Detalhes abrem no painel direito, sem trocar de
+  tela.
+- Não usar cartões de KPI, heróis, gradientes, ilustrações nem gráficos
+  decorativos. Contagem aparece como número tabular ao lado do rótulo.
+
+### 1.5 Status epistêmico pela forma
+
+Status: implementado (`StatusMark`, `StatusBadge` e classes `.status-*`); a
+aresta do canvas está planejada (M3).
+
+| Status | Rótulo | Dica (`STATUS_HINT`) | Marca na UI | Classe | Aresta no canvas |
+|---|---|---|---|---|---|
+| `fact` | Fato | Verificado por você com evidência | quadrado sólido em tinta | `.status-fact` | traço sólido |
+| `claim` | Alegação | Afirmado por uma fonte, não verificado | contorno fino, vazado | `.status-claim` | traço vazado (contorno) |
+| `inference` | Inferência | Deduzido de outros dados | contorno tracejado | `.status-inference` | tracejado |
+| `hypothesis` | Hipótese | Suposição a confirmar | hachura com contorno esmaecido | `.status-hypothesis` | pontilhado, rótulo hachurado |
+
+A marca vem sempre com o rótulo em texto ou com `aria-label` "Status: …"
+(`StatusBadge` mostra a dica num tooltip). Só uma pessoa afirma `fact`: os
+triggers `attribute_agent_no_fact_*` e `relation_agent_no_fact_*` abortam a
+escrita quando o autor é o agente. Uma ferramenta (`tool:<run>`) é barrada só
+em TypeScript (`assertStatusAllowed` em `src/repo/statements.ts`); a lacuna
+está registrada em [`ferramentas-osint.md`](ferramentas-osint.md), seção 0.
+
+Os outros eixos ficam separados do status:
+
+| Eixo | Componente ou vocabulário | Forma |
+|---|---|---|
+| Confiança 0 a 100 | `ConfidenceMeter` | barra e número, `aria-label` "Confiança N%" |
+| Confiabilidade da fonte (A a F) | `RELIABILITY_LABEL` | texto "B · Geralmente confiável" |
+| Credibilidade da informação (1 a 6) | `CREDIBILITY_LABEL` | texto "2 · Provavelmente verdadeira" |
+| Origem | `OriginBadge` | "Agente", "Ferramenta", "Importado"; oculto quando o autor é o usuário |
+| Revisão | `ReviewBadge` | "Aguardando revisão" ou "Rejeitado"; nada quando aceito |
+
+### 1.6 Tipografia
+
+Status: implementado.
+
+- Inter Variable para interface e leitura, JetBrains Mono Variable para
+  hashes, IDs, handles, URLs e números alinhados (`.tabular`).
+- As fontes vêm empacotadas por `@fontsource-variable/*`, sem rede (a CSP só
+  permite `font-src 'self' data:`).
+- Títulos h1 a h3 com peso 600 e tracking -0.015em. Inter com `cv11` e `ss01`;
+  a mono usa zero cortado.
+
+### 1.7 Profundidade e movimento
+
+Status: implementado.
+
+- Elevação por anel mais sombras em camadas (`--e1`, `--e2`, `--e3`), não por
+  cor de fundo.
+- Durações de 100, 150 e 220 ms (`--dur-1` a `--dur-3`) com `--ease-out`.
+  `prefers-reduced-motion` desliga as animações.
+- Nada se move sem uma ação do usuário ou do agente que a explique.
+
+### 1.8 Seleção de texto
+
+Status: implementado.
+
+O `body` tem `user-select: none`, para a interface se comportar como app.
+Conteúdo copiável usa `.selectable`. Regra para as telas novas: todo valor que
+o usuário pode querer citar ou colar (valor de atributo, trecho de evidência,
+hash, URL, handle) precisa ser selecionável.
+
+## 2. Arquitetura de informação
+
+### 2.1 Layout do shell
+
+Status: implementado (`src/app/shell/AppShell.tsx`).
+
+```
++------------+--------------------------------+--------------------+
+| Sidebar    | Tela principal                 | Painel direito     |
+| 224px      | mínimo 420px                   | 360px (300px a     |
+| (48px      |                                | 55%); abas         |
+| recolhida) |                                | Detalhes | Agente  |
++------------+--------------------------------+--------------------+
+```
+
+- Painéis com `react-resizable-panels`; o layout fica em `localStorage`, sob
+  o id `pontes.shell` do `useDefaultLayout` (a biblioteca monta a chave a
+  partir dele). A sidebar fica fora do grupo redimensionável.
+- O estado de interface persistido (chave `pontes.ui`) guarda investigação
+  ativa, painel direito, sidebar recolhida e tema. A seleção não é persistida.
+- Rotas com hash router e carregamento sob demanda (`src/app/router.tsx`).
+  Erro numa rota mostra "Algo deu errado nesta tela" sem derrubar o shell.
+
+### 2.2 Sidebar
+
+Status: implementado (navegação). As telas de destino seguem a tabela.
+
+Topo: nome do app, seletor de investigação e botão de busca ("Buscar…" com a
+dica do atalho, abre a paleta).
+
+**Seletor de investigação** (`InvestigationSwitcher`). A base de conhecimento é
+global; investigações são áreas de trabalho sobre ela. O seletor mostra "Base
+global" e as investigações com status `active` ou `paused`. Escolher uma define
+`investigationId` no store e navega para ela; "Base global" limpa o valor sem
+navegar. "Nova investigação" leva a `/investigations?new=1`.
+
+| Rota | Rótulo | Atalho | Tela hoje | Marco |
+|---|---|---|---|---|
+| `/investigations` | Investigações | `g i` | placeholder | M2 |
+| `/people` | Pessoas | `g p` | placeholder | M1 |
+| `/entities` | Entidades | `g e` | placeholder | M1 |
+| `/evidence` | Evidências | `g v` | placeholder | M4 |
+| `/canvas` | Canvas | `g c` | placeholder | M3 |
+| `/tools` | Ferramentas | `g f` | placeholder | M6 |
+| `/reports` | Relatórios | `g r` | placeholder | M8 |
+| `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
+| `/search` | Busca (rodapé) | `g b` | placeholder | M5 |
+| `/settings` | Configurações (rodapé) | `g s` | implementado | M0 |
+
+O selo da Revisão é uma pílula sólida em tinta com `pendingCounts().total`
+(entidades, atributos, relações e notas com `review_state = 'pending'`),
+limitada a "99+". Status: implementado.
+
+Rodapé: alternar tema (sol e lua) e botão do agente com `aria-pressed`.
+Recolhida, a sidebar mostra só ícones, com tooltip que inclui o atalho.
+
+### 2.3 Painel direito
+
+Status: parcial.
+
+Abas segmentadas "Detalhes" e "Agente", mais o botão de fechar
+(`RightPanel.tsx`).
+
+**Detalhes (Inspector).** `useUi.select({kind, id})` registra a seleção e abre
+o inspector quando nenhum painel está aberto. Os tipos de seleção são
+`entity`, `evidence`, `note`, `relation`, `attribute` e `investigation`.
+
+| Seleção | Hoje | Planejado |
+|---|---|---|
+| Entidade | detalhes da entidade | identidades, atributos com citações, histórico (M1) |
+| Evidência | detalhes da evidência | trechos citados e onde são usados (M4) |
+| Relação | "Sem detalhes para este item" | status, confiança, citações, retratar com motivo (M3) |
+| Nota | "Sem detalhes para este item" | corpo, estado da hipótese, entidades ligadas (M4) |
+| Atributo, investigação | "Sem detalhes para este item" | M1 e M2 |
+| Nada selecionado | "Nada selecionado" | igual |
+
+**Agente.** Placeholder. O texto na tela diz "chega na etapa 8 do MVP"; o
+comentário do componente fixa o marco M7 (M0 é a primeira etapa). Planejado
+(M7, especificação em [`agente.md`](agente.md)): conversa, plano, chamadas de
+ferramenta com sua classe de permissão (`read`, `write`, `destructive`,
+`network`, `sensitive`, como em `agent_tool_call.permission`), aprovações
+pendentes e o registro do que foi enviado ao provedor.
+
+O provedor de LLM é um terceiro. A cada passo, o painel mostra o que entrou
+no contexto (entidades, atributos, trechos de evidência), e o Rust grava o
+corpo exato de cada requisição antes de enviar (`agente.md`, seção 9). Regra
+do escopo:
+
+> "O acesso dos agentes aos dados deve ser limitado às ações necessárias.
+> Pesquisas externas não devem enviar automaticamente o conteúdo integral de
+> uma investigação a terceiros."
+
+### 2.4 Paleta de comandos
+
+Status: implementado (`src/app/palette.tsx`).
+
+- Diálogo do Base UI com `cmdk`. O filtro é nosso (`shouldFilter={false}`,
+  `normalizeText`), para ignorar acentos e caixa.
+- Placeholder: "Buscar pessoas, contas, evidências… ou digite um comando".
+- Grupos:
+  - **Resultados:** busca ao vivo `search(db, q, { limit: 20 })` a partir de 2
+    caracteres. Quando há resultado, o grupo termina com "Ver todos os
+    resultados para “q”", que abre `/search?q=` (hoje um placeholder).
+  - **Ações:** "Nova investigação", "Nova pessoa", "Nova entidade" (rotas com
+    `?new=1`), "Abrir ou fechar o agente", "Abrir ou fechar os detalhes" e
+    "Usar tema claro" ou "Usar tema escuro".
+  - **Ir para:** as rotas da sidebar, com o atalho ao lado.
+- Ações e rotas são filtradas pelo texto digitado. Sem consulta, todas
+  aparecem. Se nada corresponder, a lista mostra "Digite para buscar." com
+  menos de 2 caracteres e "Nada encontrado." a partir de 2.
+
+Planejado: comandos contextuais da tela atual (por exemplo, no canvas,
+"Layout radial a partir da seleção") e itens recentes. Status: planejado (M3
+para os do canvas, M5 para recentes).
+
+### 2.5 Atalhos
+
+Status: implementado (`src/app/shell/shortcuts.ts`).
+
+| Atalho | Ação |
+|---|---|
+| Ctrl/⌘+K | Abrir ou fechar a paleta |
+| Ctrl/⌘+B | Recolher ou expandir a sidebar |
+| Ctrl/⌘+J | Abrir ou fechar o painel do agente |
+| Ctrl/⌘+I | Abrir ou fechar o painel Detalhes |
+| `g`, depois a tecla da rota (até 1,2 s) | Ir para a rota (tabela 2.2) |
+
+Regras do código:
+
+- O ouvinte fica em `window` (`keydown`).
+- Os chords com `g` são ignorados quando o foco está em `INPUT`, `TEXTAREA`,
+  `SELECT` ou elemento `contentEditable`, com Ctrl, ⌘ ou Alt pressionado e com
+  a paleta aberta.
+- Os quatro atalhos com Ctrl/⌘ só valem sem Shift e sem Alt, disparam mesmo
+  durante a digitação e chamam `preventDefault`.
+
+Consequências para as telas novas:
+
+- Nenhuma tela pode usar `g` como atalho de tecla única.
+- O editor de notas (M4) e o de relatórios (M8) vão precisar de Ctrl+B
+  (negrito), Ctrl+I (itálico) e Ctrl+K (link). Hoje esses atalhos são tomados
+  pelo shell. Decisão pendente: o handler global passa a ignorar Ctrl+B, Ctrl+I
+  e Ctrl+K dentro de `contentEditable`, e a paleta continua acessível pelo
+  botão da sidebar. Status: planejado (M4).
+- Fora de campos de texto, `g` seguido da tecla de uma rota navega em
+  qualquer tela. No canvas (M3), `g` e depois `e` ou `p` colidem com Expandir
+  e Fixar; o conflito e as saídas estão em [`canvas.md`](canvas.md), seção 12,
+  junto com os demais atalhos do canvas.
+
+### 2.6 Links e parâmetros de URL
+
+Status: implementado (`src/app/links.ts`, `src/app/router.tsx`).
+
+| Destino | Forma |
+|---|---|
+| Entidade | `/entity/:id` (`entityHref`) |
+| Investigação | `/investigations/:id` (`investigationHref`) |
+| Evidência | `/evidence?id=` (`evidenceHref`) |
+| Canvas | `/canvas/:id` (`canvasHref`) |
+| Relatório | `/reports/:id` (`reportHref`) |
+| Nota | `/investigations/:id?tab=notes&note=<id>` (só em `hitHref`) |
+| Criar | `?new=1` em investigações, pessoas e entidades |
+| Busca | `/search?q=` |
+
+`hitHref` leva um resultado de busca ao lugar certo: atributo e relação abrem
+a entidade dona; nota sem investigação e atributo ou relação sem dono caem em
+`/search?q=`. As rotas existem, mas os destinos ainda são placeholders, e
+nenhuma tela lê `?new=1`, `?id=` ou `?tab=` por enquanto.
+
+## 3. Fluxos principais
+
+### 3.1 Criar investigação
+
+Status: parcial (M2). O repositório funciona; a tela é placeholder.
+
+O que existe: `createInvestigation` grava a investigação e, no mesmo commit, um
+canvas chamado "Canvas principal" (teste "creates an investigation with a
+canvas and counts members" em `src/repo/repo.test.ts`). A paleta e o seletor
+já levam a `/investigations?new=1`, que ainda abre o placeholder.
+
+Passos planejados:
+
+1. Ctrl+K e "Nova investigação", ou "Nova investigação" no seletor da sidebar.
+2. Diálogo com título (obrigatório; o schema recusa título vazio), propósito e
+   resumo. O propósito registra por que a investigação existe e sua base legal
+   ou ética (comentário da coluna `investigation.purpose`).
+3. Criar abre a página da investigação e a torna ativa no seletor.
+4. A página mostra propósito, membros com papel (`subject`, `related`,
+   `reference`), contagens, notas, canvases e atividade recente.
+5. "Adicionar" busca na base global e chama `addToInvestigation`; a entidade
+   não é copiada.
+
+Status da investigação: `active`, `paused`, `closed`, `archived`. O seletor só
+lista as duas primeiras.
+
+### 3.2 Adicionar pessoa e identidades
+
+Status: parcial (M1). `createEntity`, `addAttribute` e `addRelation` funcionam;
+as telas são placeholders.
+
+Passos planejados:
+
+1. Ctrl+K e "Nova pessoa" (ou `/people?new=1`). Diálogo pede o nome.
+2. A pessoa é criada sem deduplicação: pessoas nunca têm `dedupe_key`, porque
+   duas pessoas podem ter o mesmo nome.
+3. No perfil, aba Identidades, "Adicionar conta" aceita URL ou handle. O
+   diálogo detecta o tipo do seletor (conta, e-mail, telefone, domínio, URL).
+4. Se o seletor já existe (mesmo `dedupe_key`, por exemplo
+   `account:github:anadev`), o diálogo mostra o registro existente e oferece
+   ligá-lo, em vez de duplicar.
+5. A ligação cria a relação `owns_account` ("possui a conta"). O status padrão
+   é `claim`; o usuário pode escolher outro e citar evidência
+   (`evidenceIds`).
+6. Atributos (nome completo, alias, ID de plataforma, data de criação) entram
+   por `addAttribute`, cada um com status, confiança, fonte e citações.
+7. Editar, promover a fato (só o usuário; auditado como `promote`) e retratar
+   com motivo obrigatório ficam no menu de cada linha. O histórico vem do
+   `audit_log` (`entityHistory`).
+
+Regra: um nome de usuário igual em dois sites nunca prova que as contas são da
+mesma pessoa. A ligação de uma conta a uma pessoa é sempre uma decisão do
+usuário, com evidência a favor e contra visível (ver 3.5).
+
+### 3.3 Registrar evidência e citar
+
+Status: parcial (M4). Repositório, cofre e detalhes no inspector existem; a
+tela de Evidências é placeholder.
+
+O que existe:
+
+- Cofre por SHA-256: `ipc.importFiles` (`vault_import_files`, seletor
+  nativo), `ipc.putText` (`vault_put_text`), `ipc.readBlob` (`vault_read`, que
+  confere o hash), `ipc.exportBlob` (`vault_export`).
+- `createEvidence` cria a fonte automaticamente pelo domínio, com
+  confiabilidade `F` (não é possível avaliar) até o usuário mudar.
+- `cite` liga a evidência a um atributo, relação, nota, entidade ou match, com
+  stance `supports`, `contradicts` ou `context`, localizador e trecho.
+- Os triggers tornam `sha256` e `collected_at` imutáveis.
+
+Passos planejados:
+
+1. Em Evidências, soltar arquivos, importar pelo seletor nativo ou colar texto.
+2. O arquivo vai para o cofre; a tela mostra o hash em mono.
+3. Formulário: título, tipo (`webpage`, `screenshot`, `document`, `image`,
+   `tool_output`, `api_response`, `text`, `other`), URL, data de publicação e
+   entidades ligadas. A data de coleta é gravada uma vez.
+4. Num atributo ou relação, "Citar" abre um seletor de evidência; o usuário
+   escolhe a stance, cola o trecho e informa o localizador (página, seletor,
+   minuto).
+5. A afirmação passa a mostrar quantas evidências apoiam e quantas contradizem.
+
+Regra de exibição: texto e imagem, nunca HTML executável vindo de fora.
+Imagens abrem por `blobUrl` (a CSP permite `img-src blob:`).
+
+### 3.4 Revisar propostas do agente e das ferramentas
+
+Status: parcial (M5). O selo e os repositórios existem; a página é
+placeholder.
+
+O que existe:
+
+- `pendingCounts` alimenta o selo da sidebar.
+- `pendingReview(db, investigationId?)` lista atributos e relações pendentes.
+- `reviewEntity`, `reviewAttribute`, `reviewRelation` e `reviewNote` recusam
+  ator de máquina (`PermissionError` "Revisão é uma decisão humana").
+- Entidades, atributos, relações e notas gravados pelo agente ou por uma
+  ferramenta nascem com `review_state = 'pending'` (`defaultReviewState`).
+  Evidência não tem `review_state`.
+
+Passos planejados:
+
+1. O selo mostra o total; `g q` abre a Revisão.
+2. A fila agrupa por origem: cada run do agente (`agent:<run>`) ou da
+   ferramenta (`tool:<run>`) vira um bloco com data, objetivo e quantidade.
+3. Cada linha mostra a proposta em linguagem natural ("Ana possui a conta
+   @anadev no Mastodon"), status, confiança, `OriginBadge`, a justificativa do
+   agente como texto simples e as citações.
+4. Ações por linha: Aceitar, Rejeitar, Editar e aceitar. Ações em lote na
+   seleção (ver seção 4).
+5. Aceitar não muda o status: uma alegação aceita continua `claim`. Promover a
+   fato é outra ação, só do usuário.
+6. Uma segunda aba, Aprovações, lista a tabela `approval` (pedidos do agente
+   para `promote_fact`, `merge`, `delete`, `external_scan` e similares).
+   Aprovar executa a operação com o usuário como ator. Status: planejado (M7).
+
+Regra do escopo, citada como está:
+
+> "O agente nunca deverá transformar automaticamente uma hipótese em fato.
+> Mudanças destrutivas, consolidação de identidades e operações externas
+> sensíveis deverão exigir aprovação."
+
+Confirmações destrutivas usam o diálogo nativo do sistema (`ipc.confirm`,
+comando `native_confirm`), que o conteúdo do webview não consegue imitar.
+
+### 3.5 Decidir duplicata e merge
+
+Status: planejado (M5). Existem a detecção de candidatos e as tabelas; não
+existem repositório nem tela.
+
+O que existe:
+
+- `findDuplicateCandidates(db)` agrupa candidatos por `same_label` (pessoas e
+  organizações sem `dedupe_key`) e por `same_attribute` (nome completo,
+  username, alias, ID de plataforma, hash de avatar, site, nome de exibição).
+  O comentário do código: nomes ou usernames iguais nunca provam que dois
+  registros são a mesma pessoa.
+- `match_judgement` (julgamento `pending`, `positive`, `negative`, `unsure`;
+  nível `verified`, `probable`, `possible`; `score`; `proposed_by`;
+  `decided_by`; exclusão lógica) e `match_signal` (sinal, direção `for` ou
+  `against`, peso em bits, evidência).
+- `entity.canonical_id` guarda a raiz do grupo resolvido.
+
+Passos planejados:
+
+1. Revisão, aba Duplicatas: pares candidatos com o motivo ("mesmo username",
+   "mesmo nome").
+2. Comparação lado a lado: atributos, contas, relações e evidências de cada
+   registro, com os valores iguais alinhados.
+3. Lista de sinais, cada um com direção (a favor ou contra), peso e evidência
+   citada. Os sinais contra aparecem com o mesmo destaque dos sinais a favor.
+4. Nível sugerido, com a regra escrita na tela:
+
+   | Nível | Rótulo | Critério proposto (de `docs/pesquisa/data-model.md`) |
+   |---|---|---|
+   | `verified` | verificado | ao menos um sinal forte verificado (link nos dois sentidos, mesmo ID de plataforma) e confirmação do usuário |
+   | `probable` | provável | probabilidade a posteriori de 0,9 ou mais, sem evidência forte contra |
+   | `possible` | possível | entre 0,5 e 0,9, ou só sinais fracos |
+
+5. Decisão do usuário: "Mesma pessoa" (`positive`, com nível), "Pessoas
+   diferentes" (`negative`, que persiste e impede nova sugestão do par) ou "Não
+   sei" (`unsure`).
+6. O merge só recalcula `canonical_id`; nenhuma linha é reescrita. Desfazer
+   marca o julgamento como excluído e recalcula. As afirmações de cada registro
+   continuam com sua procedência.
+
+Regras: o agente pode propor um par (`proposed_by = 'agent:<run>'`), mas quem
+decide `positive` ou `negative` é sempre uma pessoa (`decided_by`). Um username
+idêntico sozinho nunca passa de "possível".
+
+### 3.6 Buscar
+
+Status: implementado (paleta); planejado (M5) para a página.
+
+- A busca usa FTS5 com `unicode61 remove_diacritics 2` e um índice trigram
+  para trechos dentro de palavras, como parte de um hash ou de um handle
+  (`search_fts`, `search_tri`, `src/repo/search.ts`).
+- Os destaques chegam como marcadores `\u0002`/`\u0003` e viram elementos
+  React (`snippetParts`, `snippet.tsx`); o trecho nunca é tratado como HTML.
+
+Página planejada (`/search?q=`):
+
+1. Campo no topo com a consulta da URL.
+2. Filtros por tipo de item, investigação e status; o padrão é a investigação
+   ativa, com a opção "Base global". `search()` já aceita `kinds` e
+   `investigationId`; o filtro de status ainda não existe (`search_doc` não
+   guarda status).
+3. Resultados agrupados por tipo, com trecho destacado; ↑/↓ e Enter abrem;
+   selecionar mostra o item no painel Detalhes.
+
+### 3.7 Rodar uma ferramenta OSINT e triar os achados
+
+Status: planejado (M6). Existem as tabelas `tool_run` e `tool_result`. Os
+detalhes do checador estão em [`ferramentas-osint.md`](ferramentas-osint.md).
+
+Passos planejados:
+
+1. Ferramentas, "Verificar nome de usuário". O usuário informa o handle e a
+   investigação.
+2. Antes de rodar, a tela mostra o alcance: quantos sites serão consultados,
+   que cada um recebe o handle, e que sites adultos ficam fora salvo opção
+   explícita.
+3. O checador roda em Rust com user-agent fixo e honesto, limites por host e
+   sem contornar bloqueio. Regra do escopo:
+
+   > "As consultas devem respeitar as permissões das fontes, evitar contornar
+   > autenticação ou bloqueios e limitar a coleta a informações públicas
+   > legitimamente acessíveis."
+
+4. Progresso em tabela com o resultado de cada site: `found`, `not_found`,
+   `conflicting`, `blocked`, `rate_limited`, `error`, `skipped` (o `CHECK`
+   atual de `tool_result.outcome`; `ferramentas-osint.md` propõe `partial`,
+   que exige mudar o schema). `blocked` e `rate_limited` aparecem como
+   resultados neutros, não como falha do app.
+5. O manifesto da execução vira evidência `tool_output` no cofre, com hash. O
+   corpo de cada `found` ou `conflicting` vira evidência `webpage` ou
+   `api_response`; dos demais sites fica só o hash, em
+   `tool_result.body_sha256`.
+6. Cada `found` vira proposta pendente com ator `tool:<run>`: uma entidade
+   `account` com `review_state = 'pending'` (ou a conta que já existe) e uma
+   alegação `claim` que cita a evidência do corpo. Ligar a conta a uma pessoa
+   é outra decisão do usuário (3.2 e 3.5).
+7. Triar na própria tela (`tool_result.triage`: `new`, `accepted`,
+   `dismissed`) ou na Revisão; as duas mostram o mesmo estado.
+
+Quando o agente pede uma varredura, ela espera aprovação (`external_scan`).
+O dataset do WhatsMyName foi arquivado em 2026-11-09 (dataset final, CC BY-SA
+4.0): a tela mostra a data do snapshot e a atribuição.
+
+### 3.8 Gerar relatório
+
+Status: planejado (M8). Existem as tabelas `report` (`doc` em JSON, status
+`draft` ou `final`) e `report_version` (com `sha256`). Detalhes em
+[`relatorios.md`](relatorios.md).
+
+Passos planejados:
+
+1. Relatórios, "Novo" a partir da investigação ativa.
+2. O editor abre com as seções do modelo. Inserir citação abre o seletor de
+   evidências da investigação.
+3. O agente pode propor um rascunho, que entra como sugestão destacada; o
+   usuário edita e aceita trecho a trecho.
+4. Cada afirmação no texto mostra o status pela mesma forma da interface.
+5. Exportar em Markdown, HTML ou PDF. Uma citação quebrada ou retratada
+   bloqueia a exportação e aponta o trecho. Finalizar grava uma
+   `report_version` com hash.
+
+## 4. Padrões de tabela
+
+Status: parcial. `DataTable` existe; seleção múltipla e ações em lote estão
+planejadas (M1 e M5).
+
+Implementado em `src/components/domain/data-table.tsx`:
+
+- Cabeçalho fixo de 32px, em caixa alta, 11px, cor `--faint-foreground`.
+  Linhas de 36px; a primeira coluna tem recuo de 24px.
+- Ordenação por coluna em ciclo crescente, decrescente, nenhuma, com
+  `aria-sort` e comparação `localeCompare` em pt-BR com números naturais.
+- Seleção de uma linha por clique (`aria-selected`), foco itinerante (um
+  `tabIndex` por vez), ↑/↓ para mover, Enter ou duplo clique para abrir.
+- Sem virtualização: as listas vêm paginadas do repositório
+  (`listEntities` limita a 500 por padrão).
+
+Planejado:
+
+| Recurso | Comportamento |
+|---|---|
+| Seleção múltipla | Ctrl+clique alterna, Shift+clique seleciona intervalo, Espaço alterna a linha focada, Ctrl+A seleciona tudo, Esc limpa |
+| Barra de lote | Aparece com 2 ou mais linhas: Aceitar, Rejeitar (Revisão), Adicionar à investigação, Etiquetar, Retratar com um motivo para todas |
+| Navegação | Home/End, PageUp/PageDown, além de ↑/↓ |
+| Colunas | status com `StatusMark` mais rótulo; números tabulares alinhados à direita; IDs, hashes e handles em mono; texto longo truncado com o valor completo no tooltip |
+| Virtualização | quando uma lista passar de cerca de 500 linhas visíveis (número a medir) |
+
+Ações em lote que mudam o estado epistêmico seguem as mesmas regras da ação
+individual: só uma pessoa aceita, rejeita ou promove, e retratar exige motivo.
+
+## 5. Estados vazios, de carga e de erro
+
+Status: implementado (componentes); as mensagens de cada tela são planejadas.
+
+Componentes existentes (`src/components/ui/misc.tsx`, `toast.tsx`,
+`input.tsx`):
+
+| Situação | Componente | Texto atual |
+|---|---|---|
+| Tela sem conteúdo | `EmptyState` (ícone em caixa hachurada) | "Em construção" nos placeholders |
+| Nada selecionado | Inspector | "Nada selecionado" |
+| Paleta | cmdk | "Digite para buscar.", "Nada encontrado." |
+| Carregando | `Spinner` | `aria-label` "Carregando" |
+| Erro de ação | `toast.error` | mensagem com ponto vermelho, some após 8 s |
+| Erro de campo | `Input` ou `Textarea` com `aria-invalid`, dentro de `Field` com `error` | contorno interno em `--destructive`; o `Field` mostra o texto de erro |
+| Erro de rota | `RouteError` | "Algo deu errado nesta tela" |
+
+Regras para as telas novas:
+
+- O estado vazio diz o que a tela guarda e oferece uma única próxima ação
+  ("Nenhuma pessoa ainda" com o botão "Nova pessoa" e a dica Ctrl+K).
+- Durante uma nova consulta, a tela mantém os dados anteriores visíveis; o
+  spinner só aparece na primeira carga e depois de cerca de 300 ms (valor
+  proposto).
+- Erros dizem o que falhou e o que continua intacto. Erros vindos dos triggers
+  (por exemplo `agent cannot assert facts`, `evidence hash is immutable`)
+  ganham mensagem em português no repositório. Status: planejado (M1).
+- Resultado de ferramenta `blocked` ou `rate_limited` não é erro do app.
+
+## 6. Acessibilidade
+
+Status: parcial. A base existe; falta medir contraste e cobrir as telas novas.
+
+Implementado:
+
+- Foco visível: `:focus-visible` com contorno de 2px em `--ring` e
+  deslocamento de 1px.
+- Status nunca só por cor: forma (`StatusMark`) mais rótulo ou `aria-label`
+  "Status: …". Categorias de entidade usam ícone (`ENTITY_ICON`) além da cor.
+- `ConfidenceMeter` com `aria-label` "Confiança N%", `Spinner` com
+  `aria-label`, `aria-sort` e `aria-selected` na tabela, `aria-pressed` no
+  botão do agente.
+- Diálogos, menus, abas e tooltips usam Base UI, que cuida do foco e dos
+  papéis ARIA.
+- `prefers-reduced-motion` desliga animações.
+- Atalhos têm caminho alternativo pela paleta e pelos botões.
+
+Planejado:
+
+- Medir o contraste dos pares de tokens nos dois temas (texto normal,
+  `--muted-foreground` e `--faint-foreground` sobre `--background`,
+  `--card` e `--sunken`) e ajustar o que ficar abaixo de WCAG AA. Ainda não
+  medido.
+- Canvas: navegação por teclado do React Flow, rótulos de nó lidos por leitor
+  de tela e uma vista em lista equivalente (ver [`canvas.md`](canvas.md),
+  seção 13). Status: planejado (M3).
+- Anunciar por `aria-live` o resultado de ações em lote e de runs de
+  ferramenta. Status: planejado (M5, M6).
+- Ligar o texto de erro ao controle. Hoje o `Field` não define
+  `aria-describedby` nem passa `aria-invalid` ao filho; os formulários de M1
+  precisam fazer isso.
+
+## 7. Temas claro e escuro
+
+Status: implementado.
+
+- O escuro é o padrão; o claro usa os mesmos nomes de token em `:root`, e
+  `.dark` os redefine (`@custom-variant dark` no Tailwind v4).
+- `applyTheme` alterna a classe `.dark` e define `color-scheme`, para que
+  barras de rolagem e controles nativos acompanhem.
+- Alternar em três lugares: rodapé da sidebar (`aria-label` "Alternar tema"),
+  paleta ("Usar tema claro" ou "Usar tema escuro") e Configurações (controle
+  segmentado "Escuro" e "Claro").
+- O tema fica salvo em `pontes.ui`.
+- Não existe opção "seguir o sistema". Se for adicionada, entra como terceiro
+  valor no controle de Configurações.
+- As cores de categoria e de aviso têm variante para cada tema. Componentes
+  novos usam apenas tokens, nunca valores fixos, para funcionar nos dois.
