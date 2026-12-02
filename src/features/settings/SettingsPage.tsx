@@ -14,6 +14,7 @@ import { Input, Field } from "@/components/ui/input";
 import { Badge, SectionHeader } from "@/components/ui/misc";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, SegmentedList, SegmentedTab } from "@/components/ui/tabs";
+import { BackupSection } from "./BackupSection";
 
 const SECRET_INFO: Record<SecretName, { label: string; use: string }> = {
   anthropic: { label: "Anthropic", use: "Modelos Claude para o agente" },
@@ -151,6 +152,8 @@ export function SettingsPage() {
               </Tabs>
             </div>
           </section>
+
+          <BackupSection />
 
           <section>
             <SectionHeader title="Sobre" />

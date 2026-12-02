@@ -35,6 +35,26 @@ export interface AppInfo {
   sqliteVersion: string;
 }
 
+/** What a backup holds. */
+export interface BackupSummary {
+  path: string;
+  appVersion: string;
+  createdAt: string;
+  investigations: number;
+  entities: number;
+  evidence: number;
+  blobs: number;
+  bytes: number;
+  /** Files the database refers to that were absent or altered when it was made. */
+  missing: number;
+}
+
+export interface BackupRestored {
+  summary: BackupSummary;
+  /** Copy of the database that was replaced. */
+  previous: string;
+}
+
 // ------------------------------------------------------------------ username checker
 
 export const OUTCOMES = [
@@ -111,6 +131,10 @@ export const ipc = {
   /** Native OS dialog: content in the webview cannot imitate it. */
   confirm: (title: string, message: string, confirmLabel = "Confirmar") =>
     invoke<boolean>("native_confirm", { title, message, confirmLabel }),
+  /** Asks for a folder and writes a backup there. `null` when the user gives up. */
+  createBackup: () => invoke<BackupSummary | null>("backup_create"),
+  /** Asks for a backup, confirms natively and replaces the base. `null` when the user gives up. */
+  restoreBackup: () => invoke<BackupRestored | null>("backup_restore"),
   appInfo: () => invoke<AppInfo>("app_info"),
   wmnInfo: () => invoke<WmnInfo>("wmn_info"),
   /** Runs the scan a `running` tool_run row describes, reporting each site as it answers. */
