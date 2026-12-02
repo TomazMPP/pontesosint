@@ -1,5 +1,4 @@
 /** The review queue in words. */
-import { entityHref, investigationHref } from "@/app/links";
 import { ENTITY_TYPE_LABEL, NOTE_KIND_LABEL, propLabel, relationLabel } from "@/domain/model";
 import { attributeText } from "@/features/entities/profile/statement";
 import type { PendingItem, ReviewTarget } from "@/repo/review";
@@ -71,10 +70,11 @@ export function citationText(i: Pick<PendingItem, "citations" | "contradictions"
   return `${total}, ${i.contradictions} ${i.contradictions === 1 ? "contradiz" : "contradizem"}`;
 }
 
-/** Where the proposal is edited. A note outside any investigation has no page. */
-export function ownerHref(i: PendingItem): string | null {
-  if (i.kind === "note") return i.investigationId ? `${investigationHref(i.investigationId)}?tab=notes&note=${i.id}` : null;
-  return i.subject ? entityHref(i.subject.id) : null;
+/** The selection without the proposals just decided. */
+export function withoutDecided(chosen: ReadonlySet<string>, decided: ReviewTarget[]): ReadonlySet<string> {
+  const rest = new Set(chosen);
+  for (const target of decided) rest.delete(itemKey(target));
+  return rest;
 }
 
 /** What a decision did, for the status line. */

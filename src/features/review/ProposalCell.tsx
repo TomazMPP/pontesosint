@@ -1,11 +1,12 @@
 import { TriangleAlert } from "lucide-react";
 import { ConfidenceMeter, OriginBadge, StatusBadge } from "@/components/domain/status";
+import { CitationList } from "@/features/evidence/CitationList";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import type { PendingItem } from "@/repo/review";
 import { citationText, refWarnings, sentence } from "./pending";
 
 /** What is proposed, on what grounds. Every text here may come from outside, so it is plain text. */
-export function ProposalCell({ item }: { item: PendingItem }) {
+export function ProposalCell({ item, open }: { item: PendingItem; open: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 py-2">
       <p className="text-sm break-words text-muted-foreground">
@@ -39,6 +40,7 @@ export function ProposalCell({ item }: { item: PendingItem }) {
           {item.rationale}
         </p>
       )}
+      {open && item.citations > 0 && <CitationList targetType={item.kind} targetId={item.id} readOnly />}
     </div>
   );
 }

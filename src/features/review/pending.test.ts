@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PendingItem, PendingRef } from "@/repo/review";
-import { citationText, decisionText, ownerHref, refWarnings, sentenceText } from "./pending";
+import { citationText, decisionText, refWarnings, sentenceText, withoutDecided } from "./pending";
 
 const ana: PendingRef = { id: "e1", label: "Ana", type: "person", reviewState: "accepted" };
 const conta: PendingRef = { id: "e2", label: "@anadev", type: "account", reviewState: "pending" };
@@ -62,11 +62,11 @@ describe("citationText", () => {
   });
 });
 
-describe("ownerHref", () => {
-  it("opens the record or the note being proposed", () => {
-    expect(ownerHref(item({}))).toBe("/entity/e1");
-    expect(ownerHref(item({ kind: "note", id: "n1", investigationId: "i1" }))).toBe("/investigations/i1?tab=notes&note=n1");
-    expect(ownerHref(item({ kind: "note", id: "n1" }))).toBeNull();
+describe("withoutDecided", () => {
+  it("keeps the rest of the selection", () => {
+    const chosen = new Set(["attribute:x1", "attribute:x2", "note:x1"]);
+    expect([...withoutDecided(chosen, [item({})])]).toEqual(["attribute:x2", "note:x1"]);
+    expect([...withoutDecided(chosen, [item({ id: "x9" })])]).toEqual([...chosen]);
   });
 });
 

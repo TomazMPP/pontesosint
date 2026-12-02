@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,11 +24,13 @@ export function RejectDialog({
   description: string;
   onClose: () => void;
   onConfirm: (reason: string | undefined) => Promise<unknown>;
-  finalFocus: () => HTMLElement | null;
+  /** Moves the focus once the dialog is gone. */
+  finalFocus: () => false;
 }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
 
   const close = () => {
     setReason("");
@@ -54,18 +56,25 @@ export function RejectDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) close();
+        if (!next && !busy) close();
       }}
     >
-      <DialogContent size="sm" finalFocus={finalFocus}>
-        <form className="contents" onSubmit={(e) => void submit(e)}>
+      <DialogContent size="sm" initialFocus={field} finalFocus={finalFocus}>
+        <form
+          className="contents"
+          onSubmit={(e) => void submit(e)}
+          onKeyDown={(e) => {
+            // The Enter that opened the dialog, still held down, does not confirm it.
+            if (e.key === "Enter" && e.repeat) e.preventDefault();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Rejeitar</DialogTitle>
             <DialogDescription className="break-words">{description}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <Field label="Motivo (opcional)" hint="Fica no histórico do item." error={error}>
-              <Input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Input ref={field} value={reason} onChange={(e) => setReason(e.target.value)} />
             </Field>
           </DialogBody>
           <DialogFooter>

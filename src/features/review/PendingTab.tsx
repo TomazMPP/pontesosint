@@ -1,7 +1,8 @@
 /** What agents and tools proposed, one table per run, waiting for a person. */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { Check, ListChecks, Pencil, X } from "lucide-react";
+import { entityHref } from "@/app/links";
 import { useAction, useDb } from "@/app/query";
 import { useUi } from "@/app/store";
 import { BatchBar, DataTable, type Column } from "@/components/domain/data-table";
@@ -9,10 +10,12 @@ import { OriginBadge } from "@/components/domain/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
-import { userCtx } from "@/lib/db";
+import { db, userCtx } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
 import { listPending, REVIEW_TABLES, reviewMany, type PendingGroup, type PendingItem } from "@/repo/review";
-import { decisionText, itemKey, ownerHref, sentenceText } from "./pending";
+import { EditDialog } from "./EditDialog";
+import { decisionText, itemKey, sentenceText, withoutDecided } from "./pending";
+import { loadProposal, type Proposal } from "./proposal";
 import { ProposalCell } from "./ProposalCell";
 import { RejectDialog } from "./RejectDialog";
 
@@ -42,16 +45,23 @@ export function PendingTab() {
   const { data, error } = useDb(["review", "pending"], listPending, TABLES);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(NONE);
   const [rejecting, setRejecting] = useState<PendingItem[] | null>(null);
+  // It stays in state while the dialog closes, so it does not go blank on the way out.
+  const [editing, setEditing] = useState<{ item: PendingItem; proposal: Proposal; open: boolean } | null>(null);
+  /** The row the keyboard is on, shown in full while nothing is selected. */
+  const [focused, setFocused] = useState<string | null>(null);
   const [result, setResult] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   /** The row being decided and its place in the list: focus goes there when the row leaves. */
   const leaving = useRef({ key: "", index: 0 });
+  /** What opened a dialog: focus goes back there when nothing was decided. */
+  const opener = useRef<Element | null>(null);
   const chordAt = useRef(-CHORD_MS);
 
   const items = useMemo(() => (data ?? []).flatMap((g) => g.items), [data]);
   // A row that left the queue must not be touched by a batch action.
   const selection = useMemo(() => new Set(items.map(itemKey).filter((key) => chosen.has(key))), [items, chosen]);
   const selected = items.filter((i) => selection.has(itemKey(i)));
+  const shown = selection.size === 0 ? focused : selection.size === 1 ? [...selection][0] : null;
 
   // The tables show the items in this order, so a row and its item share the index.
   const rowsInView = () => [...(listRef.current?.querySelectorAll<HTMLElement>("tbody > tr") ?? [])];
@@ -73,27 +83,48 @@ export function PendingTab() {
     leaving.current = { key, index: Math.max(0, items.findIndex((i) => itemKey(i) === key)) };
   };
 
-  const askReject = (targets: PendingItem[]) => {
-    leave(targets[0]);
-    setRejecting(targets);
+  // Always a row or the very control that was used: left alone, the dialog would
+  // focus the first button of the row, which accepts.
+  const returnFocus = (): false => {
+    if (!rejecting && !editing?.open) {
+      const from = opener.current;
+      const target = from instanceof HTMLElement && from !== document.body && from.isConnected ? from : nextRow();
+      queueMicrotask(() => target?.focus());
+    }
+    return false;
   };
 
   const decide = async (targets: PendingItem[], state: "accepted" | "rejected", reason?: string) => {
     setResult("");
     leave(targets[0]);
     const done = await reviewMany(userCtx(reason), targets, state);
-    setChosen(NONE);
+    opener.current = null;
+    setChosen((keys) => withoutDecided(keys, targets));
     setResult(decisionText(done.length, state));
   };
   const accept = useAction((targets: PendingItem[]) => decide(targets, "accepted"), {
-    error: "Não foi possível aceitar",
+    error: "Não foi possível aceitar. Nada saiu da fila.",
   });
+  const load = useAction(
+    async (item: PendingItem) => setEditing({ item, proposal: await loadProposal(db, item), open: true }),
+    { error: "Não foi possível abrir a edição" },
+  );
+  const busy = accept.isPending || load.isPending;
+
+  const askReject = (targets: PendingItem[]) => {
+    leave(targets[0]);
+    opener.current = document.activeElement;
+    setRejecting(targets);
+  };
 
   const edit = (item: PendingItem) => {
-    const href = ownerHref(item);
-    if (href) navigate(href);
-    else useUi.getState().select({ kind: item.kind, id: item.id });
+    if (item.kind === "entity") return void navigate(entityHref(item.id));
+    if (busy) return;
+    leave(item);
+    opener.current = document.activeElement;
+    load.mutate(item);
   };
+  const closeEdit = () => setEditing((e) => e && { ...e, open: false });
 
   const onKey = (e: KeyboardEvent) => {
     const row = e.target as HTMLElement;
@@ -102,12 +133,25 @@ export function PendingTab() {
     // "g r" goes to another screen; its second key is not a decision.
     const inChord = e.timeStamp - chordAt.current < CHORD_MS;
     chordAt.current = key === "g" ? e.timeStamp : -CHORD_MS;
-    if (inChord || e.repeat || accept.isPending || (key !== "a" && key !== "r")) return;
+    if (inChord || e.repeat || busy || (key !== "a" && key !== "r")) return;
     const item = items[rowsInView().indexOf(row)];
     if (!item) return;
     e.preventDefault();
     if (key === "a") accept.mutate([item]);
     else askReject([item]);
+  };
+
+  // A held Enter does not act on the row that takes the place of the decided one.
+  const onKeyCapture = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || !e.repeat) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  // Not on a click: the list would move under the pointer before the click ends.
+  const onFocus = (e: FocusEvent) => {
+    const item = items[rowsInView().indexOf(e.target as HTMLElement)];
+    if (item && e.target.matches(":focus-visible")) setFocused(itemKey(item));
   };
 
   const columns: Column<PendingItem>[] = [
@@ -116,6 +160,7 @@ export function PendingTab() {
       header: <span className="sr-only">Ações</span>,
       cell: (item) => {
         const text = sentenceText(item);
+        const editLabel = item.kind === "entity" ? "Editar" : "Editar e aceitar";
         return (
           <div className="flex justify-end gap-0.5">
             <Tip content="Aceitar" shortcut="A">
@@ -123,7 +168,7 @@ export function PendingTab() {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Aceitar: ${text}`}
-                disabled={accept.isPending}
+                disabled={busy}
                 onClick={() => accept.mutate([item])}
               >
                 <Check />
@@ -134,14 +179,14 @@ export function PendingTab() {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Rejeitar: ${text}`}
-                disabled={accept.isPending}
+                disabled={busy}
                 onClick={() => askReject([item])}
               >
                 <X />
               </Button>
             </Tip>
-            <Tip content="Editar" shortcut="Enter">
-              <Button variant="ghost" size="icon-sm" aria-label={`Editar: ${text}`} onClick={() => edit(item)}>
+            <Tip content={editLabel} shortcut="Enter">
+              <Button variant="ghost" size="icon-sm" aria-label={`${editLabel}: ${text}`} onClick={() => edit(item)}>
                 <Pencil />
               </Button>
             </Tip>
@@ -153,7 +198,9 @@ export function PendingTab() {
     },
   ];
 
-  if (error && !data) return <EmptyState title="Não foi possível ler a fila" description={error.message} />;
+  if (error && !data) {
+    return <EmptyState title="Não foi possível ler a fila" description={`Nada foi alterado. ${error.message}`} />;
+  }
   if (!data) return <Spinner className="mx-6 my-4" />;
 
   return (
@@ -176,7 +223,16 @@ export function PendingTab() {
           }
         />
       ) : (
-        <div ref={listRef} onKeyDown={onKey} className="flex flex-col gap-4 pb-4">
+        <div
+          ref={listRef}
+          onKeyDownCapture={onKeyCapture}
+          onKeyDown={onKey}
+          onFocus={onFocus}
+          onClick={(e) => {
+            if (e.detail > 0) setFocused(null);
+          }}
+          className="flex flex-col gap-4 pb-4"
+        >
           {data.map((group) => (
             <DataTable
               key={group.key}
@@ -186,7 +242,7 @@ export function PendingTab() {
                 {
                   id: "proposal",
                   header: <RunHeading group={group} />,
-                  cell: (item) => <ProposalCell item={item} />,
+                  cell: (item) => <ProposalCell item={item} open={itemKey(item) === shown} />,
                   className: "w-full max-w-0 whitespace-normal",
                 },
                 ...columns,
@@ -201,10 +257,10 @@ export function PendingTab() {
         </div>
       )}
       <BatchBar count={selected.length} onClear={() => setChosen(NONE)}>
-        <Button variant="ghost" disabled={accept.isPending} onClick={() => accept.mutate(selected)}>
+        <Button variant="ghost" disabled={busy} onClick={() => accept.mutate(selected)}>
           <Check /> Aceitar
         </Button>
-        <Button variant="ghost" disabled={accept.isPending} onClick={() => askReject(selected)}>
+        <Button variant="ghost" disabled={busy} onClick={() => askReject(selected)}>
           <X /> Rejeitar
         </Button>
       </BatchBar>
@@ -215,8 +271,20 @@ export function PendingTab() {
         }
         onClose={() => setRejecting(null)}
         onConfirm={(reason) => decide(rejecting ?? [], "rejected", reason)}
-        finalFocus={nextRow}
+        finalFocus={returnFocus}
       />
+      {editing && (
+        <EditDialog
+          proposal={editing.proposal}
+          open={editing.open}
+          onClose={closeEdit}
+          onSaved={() => {
+            closeEdit();
+            accept.mutate([editing.item]);
+          }}
+          finalFocus={returnFocus}
+        />
+      )}
     </div>
   );
 }
