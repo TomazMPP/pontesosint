@@ -1,0 +1,351 @@
+/**
+ * Evidence and citations. Evidence is immutable where it matters (content
+ * hash, collection time); descriptive fields can be edited and every edit is
+ * audited. Content bytes live in the content-addressed vault (Rust side).
+ */
+import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
+import { nowIso } from "@/lib/utils";
+import { normalizeDomain } from "@/domain/normalize";
+import type { Citation, CitationTarget, Evidence, EvidenceKind, Source, Stance } from "@/domain/model";
+import {
+  auditStmt,
+  changed,
+  commit,
+  deleteStmt,
+  insertStmt,
+  isMachine,
+  mustGet,
+  newId,
+  one,
+  originOf,
+  originRef,
+  PermissionError,
+  updateStmt,
+  type Ctx,
+} from "./core";
+
+export const EVIDENCE_TABLES = ["evidence", "search_doc"];
+
+export interface NewEvidence {
+  kind: EvidenceKind;
+  title: string;
+  url?: string | null;
+  finalUrl?: string | null;
+  publishedAt?: string | null;
+  tool?: string | null;
+  toolVersion?: string | null;
+  sha256?: string | null;
+  mime?: string | null;
+  size?: number | null;
+  filename?: string | null;
+  contentText?: string | null;
+  description?: string | null;
+  derivedFrom?: string | null;
+  /** Explicit collection time (e.g. from a tool run); defaults to now. */
+  collectedAt?: string;
+  entityIds?: string[];
+  investigationId?: string;
+}
+
+/** Finds or creates the source row for a URL's domain. */
+async function sourceForUrl(ctx: Ctx, url: string | null | undefined, stmts: Statement[]): Promise<string | null> {
+  if (!url) return null;
+  const domain = normalizeDomain(url);
+  if (!domain || !domain.includes(".")) return null;
+  const existing = await one<{ id: string }>(ctx.db, "SELECT id FROM source WHERE domain = ?", [domain]);
+  if (existing) return existing.id;
+  const id = newId();
+  const now = nowIso();
+  stmts.push(
+    insertStmt("source", { id, name: domain, kind: "website", domain, reliability: "F", created_at: now, updated_at: now }),
+  );
+  return id;
+}
+
+export async function createEvidence(ctx: Ctx, input: NewEvidence): Promise<Evidence> {
+  const title = input.title.trim();
+  if (!title) throw new Error("O título da evidência é obrigatório");
+  if (input.sha256 && !/^[0-9a-f]{64}$/.test(input.sha256)) throw new Error("Hash SHA-256 inválido");
+  const stmts: Statement[] = [];
+  const sourceId = await sourceForUrl(ctx, input.finalUrl || input.url, stmts);
+  const now = nowIso();
+  const row: Evidence = {
+    id: newId(),
+    kind: input.kind,
+    title,
+    url: input.url?.trim() || null,
+    final_url: input.finalUrl?.trim() || null,
+    source_id: sourceId,
+    collected_at: input.collectedAt ?? now,
+    published_at: input.publishedAt || null,
+    collector: ctx.actor,
+    tool: input.tool ?? null,
+    tool_version: input.toolVersion ?? null,
+    sha256: input.sha256 ?? null,
+    mime: input.mime ?? null,
+    size: input.size ?? null,
+    filename: input.filename ?? null,
+    content_text: input.contentText ?? null,
+    description: input.description?.trim() || null,
+    origin: originOf(ctx.actor),
+    origin_ref: originRef(ctx.actor),
+    derived_from: input.derivedFrom ?? null,
+    created_at: now,
+    updated_at: now,
+    updated_by: ctx.actor,
+    deleted_at: null,
+  };
+  stmts.push(insertStmt("evidence", row as unknown as Record<string, SqlParam>));
+  // Audit without the (possibly large) extracted text.
+  stmts.push(auditStmt(ctx, "create", "evidence", row.id, null, { ...row, content_text: undefined }));
+  for (const entityId of new Set(input.entityIds ?? [])) {
+    stmts.push(insertStmt("evidence_entity", { evidence_id: row.id, entity_id: entityId, created_at: now }));
+  }
+  if (input.investigationId) {
+    stmts.push(
+      insertStmt("investigation_evidence", { investigation_id: input.investigationId, evidence_id: row.id, added_at: now }),
+    );
+  }
+  await commit(ctx, stmts, [...EVIDENCE_TABLES, "source", "evidence_entity", "investigation_evidence"]);
+  return row;
+}
+
+export interface EvidenceView extends Evidence {
+  source_name: string | null;
+  source_reliability: Source["reliability"] | null;
+  citation_count: number;
+}
+
+export interface EvidenceFilter {
+  investigationId?: string;
+  entityId?: string;
+  kind?: EvidenceKind;
+  includeDeleted?: boolean;
+  limit?: number;
+}
+
+export async function listEvidence(db: SqlDriver, f: EvidenceFilter = {}): Promise<EvidenceView[]> {
+  const where: string[] = [];
+  const params: SqlParam[] = [];
+  let from = "evidence ev LEFT JOIN source s ON s.id = ev.source_id";
+  if (f.investigationId) {
+    from += " JOIN investigation_evidence ie ON ie.evidence_id = ev.id AND ie.investigation_id = ?";
+    params.push(f.investigationId);
+  }
+  if (f.entityId) {
+    from += " JOIN evidence_entity ee ON ee.evidence_id = ev.id AND ee.entity_id = ?";
+    params.push(f.entityId);
+  }
+  if (!f.includeDeleted) where.push("ev.deleted_at IS NULL");
+  if (f.kind) {
+    where.push("ev.kind = ?");
+    params.push(f.kind);
+  }
+  params.push(f.limit ?? 1000);
+  // content_text is left out of lists; fetch it with getEvidence.
+  return db.select<EvidenceView>(
+    `SELECT ev.id, ev.kind, ev.title, ev.url, ev.final_url, ev.source_id, ev.collected_at, ev.published_at,
+            ev.collector, ev.tool, ev.tool_version, ev.sha256, ev.mime, ev.size, ev.filename,
+            NULL AS content_text, ev.description, ev.origin, ev.origin_ref, ev.derived_from,
+            ev.created_at, ev.updated_at, ev.updated_by, ev.deleted_at,
+            s.name AS source_name, s.reliability AS source_reliability,
+            (SELECT count(*) FROM citation c WHERE c.evidence_id = ev.id) AS citation_count
+     FROM ${from} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+     ORDER BY ev.collected_at DESC LIMIT ?`,
+    params,
+  );
+}
+
+export async function getEvidence(db: SqlDriver, id: string): Promise<EvidenceView | null> {
+  return one<EvidenceView>(
+    db,
+    `SELECT ev.*, s.name AS source_name, s.reliability AS source_reliability,
+            (SELECT count(*) FROM citation c WHERE c.evidence_id = ev.id) AS citation_count
+     FROM evidence ev LEFT JOIN source s ON s.id = ev.source_id WHERE ev.id = ?`,
+    [id],
+  );
+}
+
+export interface EvidencePatch {
+  title?: string;
+  description?: string | null;
+  publishedAt?: string | null;
+  kind?: EvidenceKind;
+}
+
+export async function updateEvidence(ctx: Ctx, id: string, patch: EvidencePatch): Promise<void> {
+  const current = await mustGet<Record<string, unknown>>(ctx.db, "evidence", id);
+  if (patch.title !== undefined && !patch.title.trim()) throw new Error("O título da evidência é obrigatório");
+  const next = {
+    title: patch.title?.trim(),
+    description: patch.description === undefined ? undefined : patch.description?.trim() || null,
+    published_at: patch.publishedAt === undefined ? undefined : patch.publishedAt || null,
+    kind: patch.kind,
+  };
+  const diff = changed(current, next);
+  if (!diff.any) return;
+  await commit(
+    ctx,
+    [
+      updateStmt("evidence", { id }, { ...next, updated_at: nowIso(), updated_by: ctx.actor }),
+      auditStmt(ctx, "update", "evidence", id, diff.before, diff.after),
+    ],
+    EVIDENCE_TABLES,
+  );
+}
+
+export async function deleteEvidence(ctx: Ctx, id: string): Promise<void> {
+  if (isMachine(ctx.actor)) throw new PermissionError("Exclusão exige aprovação humana");
+  const now = nowIso();
+  await commit(
+    ctx,
+    [
+      updateStmt("evidence", { id }, { deleted_at: now, updated_at: now, updated_by: ctx.actor }),
+      auditStmt(ctx, "delete", "evidence", id, { deleted_at: null }, { deleted_at: now }),
+    ],
+    EVIDENCE_TABLES,
+  );
+}
+
+export async function restoreEvidence(ctx: Ctx, id: string): Promise<void> {
+  await commit(
+    ctx,
+    [
+      updateStmt("evidence", { id }, { deleted_at: null, updated_at: nowIso(), updated_by: ctx.actor }),
+      auditStmt(ctx, "restore", "evidence", id, null, { deleted_at: null }),
+    ],
+    EVIDENCE_TABLES,
+  );
+}
+
+export async function linkEvidenceEntity(ctx: Ctx, evidenceId: string, entityId: string) {
+  await commit(
+    ctx,
+    [
+      {
+        sql: "INSERT INTO evidence_entity (evidence_id, entity_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        params: [evidenceId, entityId, nowIso()],
+      },
+      auditStmt(ctx, "link", "evidence_entity", `${evidenceId}:${entityId}`, null, { entity_id: entityId }),
+    ],
+    ["evidence_entity"],
+  );
+}
+
+export async function unlinkEvidenceEntity(ctx: Ctx, evidenceId: string, entityId: string) {
+  await commit(
+    ctx,
+    [
+      deleteStmt("evidence_entity", { evidence_id: evidenceId, entity_id: entityId }),
+      auditStmt(ctx, "unlink", "evidence_entity", `${evidenceId}:${entityId}`, { entity_id: entityId }, null),
+    ],
+    ["evidence_entity"],
+  );
+}
+
+export async function evidenceEntities(db: SqlDriver, evidenceId: string) {
+  return db.select<{ id: string; label: string; type: string }>(
+    `SELECT e.id, e.label, e.type FROM evidence_entity ee JOIN entity e ON e.id = ee.entity_id
+     WHERE ee.evidence_id = ? AND e.deleted_at IS NULL ORDER BY e.label`,
+    [evidenceId],
+  );
+}
+
+// ------------------------------------------------------------------ citations
+
+export interface NewCitation {
+  evidenceId: string;
+  targetType: CitationTarget;
+  targetId: string;
+  stance?: Stance;
+  locator?: string | null;
+  quote?: string | null;
+}
+
+export async function cite(ctx: Ctx, input: NewCitation): Promise<Citation> {
+  const row: Citation = {
+    id: newId(),
+    evidence_id: input.evidenceId,
+    target_type: input.targetType,
+    target_id: input.targetId,
+    stance: input.stance ?? "supports",
+    locator: input.locator?.trim() || null,
+    quote: input.quote?.trim() || null,
+    created_at: nowIso(),
+    created_by: ctx.actor,
+  };
+  await commit(
+    ctx,
+    [
+      insertStmt("citation", row as unknown as Record<string, SqlParam>),
+      auditStmt(ctx, "create", "citation", row.id, null, row),
+    ],
+    ["citation"],
+  );
+  return row;
+}
+
+export async function uncite(ctx: Ctx, citationId: string): Promise<void> {
+  const current = await mustGet<Record<string, unknown>>(ctx.db, "citation", citationId);
+  await commit(
+    ctx,
+    [deleteStmt("citation", { id: citationId }), auditStmt(ctx, "delete", "citation", citationId, current, null)],
+    ["citation"],
+  );
+}
+
+export interface CitationView extends Citation {
+  evidence_title: string;
+  evidence_kind: EvidenceKind;
+  evidence_url: string | null;
+  evidence_collected_at: string;
+  source_reliability: Source["reliability"] | null;
+}
+
+export async function citationsFor(db: SqlDriver, targetType: CitationTarget, targetIds: string[]) {
+  if (targetIds.length === 0) return [] as CitationView[];
+  return db.select<CitationView>(
+    `SELECT c.*, ev.title AS evidence_title, ev.kind AS evidence_kind, ev.url AS evidence_url,
+            ev.collected_at AS evidence_collected_at, s.reliability AS source_reliability
+     FROM citation c JOIN evidence ev ON ev.id = c.evidence_id LEFT JOIN source s ON s.id = ev.source_id
+     WHERE c.target_type = ? AND c.target_id IN (${targetIds.map(() => "?").join(", ")})
+     ORDER BY c.created_at`,
+    [targetType, ...targetIds],
+  );
+}
+
+/** What an evidence item supports or contradicts. */
+export async function citationsOfEvidence(db: SqlDriver, evidenceId: string) {
+  return db.select<Citation & { target_label: string | null }>(
+    `SELECT c.*,
+       CASE c.target_type
+         WHEN 'attribute' THEN (SELECT a.prop || ': ' || a.value FROM attribute a WHERE a.id = c.target_id)
+         WHEN 'relation' THEN (SELECT r.type FROM relation r WHERE r.id = c.target_id)
+         WHEN 'note' THEN (SELECT coalesce(n.title, substr(n.body, 1, 80)) FROM note n WHERE n.id = c.target_id)
+         WHEN 'entity' THEN (SELECT e.label FROM entity e WHERE e.id = c.target_id)
+       END AS target_label
+     FROM citation c WHERE c.evidence_id = ? ORDER BY c.created_at`,
+    [evidenceId],
+  );
+}
+
+// ------------------------------------------------------------------ sources
+
+export async function listSources(db: SqlDriver) {
+  return db.select<Source & { evidence_count: number }>(
+    `SELECT s.*, (SELECT count(*) FROM evidence ev WHERE ev.source_id = s.id AND ev.deleted_at IS NULL) AS evidence_count
+     FROM source s ORDER BY s.name`,
+  );
+}
+
+export async function setSourceReliability(ctx: Ctx, sourceId: string, reliability: Source["reliability"]) {
+  const current = await mustGet<Record<string, unknown>>(ctx.db, "source", sourceId);
+  await commit(
+    ctx,
+    [
+      updateStmt("source", { id: sourceId }, { reliability, updated_at: nowIso() }),
+      auditStmt(ctx, "update", "source", sourceId, { reliability: current.reliability }, { reliability }),
+    ],
+    ["source"],
+  );
+}

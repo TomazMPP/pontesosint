@@ -1,0 +1,165 @@
+/**
+ * Repository core: actors, write context, statement builders and the audit
+ * trail. Every write goes through `commit()`, which runs the statements and
+ * their audit rows in one transaction and then announces the changed tables.
+ */
+import { monotonicFactory } from "ulid";
+import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
+import { emitTablesChanged } from "@/lib/db/events";
+import { nowIso } from "@/lib/utils";
+
+/** Who is acting. `agent:<runId>` and `tool:<runId>` keep the provenance chain. */
+export type Actor = "user" | "system" | `agent:${string}` | `tool:${string}`;
+export type Origin = "user" | "agent" | "tool" | "import";
+export type ReviewState = "pending" | "accepted" | "rejected";
+
+export interface Ctx {
+  db: SqlDriver;
+  actor: Actor;
+  /** Free-text reason stored in the audit log (required for retractions). */
+  reason?: string;
+}
+
+export const newId = monotonicFactory();
+
+export function originOf(actor: Actor): Origin {
+  if (actor === "user") return "user";
+  if (actor === "system") return "import";
+  return actor.startsWith("agent:") ? "agent" : "tool";
+}
+
+export function isMachine(actor: Actor): boolean {
+  return actor.startsWith("agent:") || actor.startsWith("tool:");
+}
+
+/** Rows proposed by the agent or a tool wait for human review. */
+export function defaultReviewState(actor: Actor): ReviewState {
+  return isMachine(actor) ? "pending" : "accepted";
+}
+
+export function originRef(actor: Actor): string | null {
+  const i = actor.indexOf(":");
+  return i === -1 ? null : actor.slice(i + 1);
+}
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+function ident(name: string): string {
+  if (!IDENT.test(name)) throw new Error(`invalid identifier: ${name}`);
+  return name;
+}
+
+export type Values = Record<string, SqlParam>;
+
+export function insertStmt(table: string, values: Values): Statement {
+  const cols = Object.keys(values).filter((k) => values[k] !== undefined);
+  return {
+    sql: `INSERT INTO ${ident(table)} (${cols.map(ident).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+    params: cols.map((c) => values[c]),
+  };
+}
+
+export function updateStmt(table: string, where: Values, values: Values): Statement {
+  const cols = Object.keys(values).filter((k) => values[k] !== undefined);
+  if (cols.length === 0) throw new Error("update with no columns");
+  const keys = Object.keys(where);
+  return {
+    sql: `UPDATE ${ident(table)} SET ${cols.map((c) => `${ident(c)} = ?`).join(", ")} WHERE ${keys
+      .map((k) => `${ident(k)} = ?`)
+      .join(" AND ")}`,
+    params: [...cols.map((c) => values[c]), ...keys.map((k) => where[k])],
+  };
+}
+
+export function deleteStmt(table: string, where: Values): Statement {
+  const keys = Object.keys(where);
+  return {
+    sql: `DELETE FROM ${ident(table)} WHERE ${keys.map((k) => `${ident(k)} = ?`).join(" AND ")}`,
+    params: keys.map((k) => where[k]),
+  };
+}
+
+export type AuditAction =
+  | "create"
+  | "update"
+  | "retract"
+  | "restore"
+  | "delete"
+  | "review"
+  | "link"
+  | "unlink"
+  | "merge"
+  | "unmerge"
+  | "promote";
+
+export function auditStmt(
+  ctx: Ctx,
+  action: AuditAction,
+  table: string,
+  rowId: string,
+  before: unknown,
+  after: unknown,
+): Statement {
+  return insertStmt("audit_log", {
+    ts: nowIso(),
+    actor: ctx.actor,
+    action,
+    tbl: table,
+    row_id: rowId,
+    before: before == null ? null : JSON.stringify(before),
+    after: after == null ? null : JSON.stringify(after),
+    reason: ctx.reason ?? null,
+  });
+}
+
+/** Runs statements atomically and notifies listeners of the touched tables. */
+export async function commit(ctx: Ctx, statements: Statement[], tables: string[]) {
+  const res = await ctx.db.batch(statements);
+  emitTablesChanged(tables);
+  return res;
+}
+
+export async function one<T>(db: SqlDriver, sql: string, params: SqlParam[] = []): Promise<T | null> {
+  const rows = await db.select<T>(sql, params);
+  return rows[0] ?? null;
+}
+
+export async function mustGet<T>(db: SqlDriver, table: string, id: string): Promise<T> {
+  const row = await one<T>(db, `SELECT * FROM ${ident(table)} WHERE id = ?`, [id]);
+  if (!row) throw new NotFoundError(table, id);
+  return row;
+}
+
+export class NotFoundError extends Error {
+  constructor(table: string, id: string) {
+    super(`${table} ${id} não encontrado`);
+  }
+}
+
+export class PermissionError extends Error {}
+
+/** Parses a JSON text column, tolerating NULL and invalid content. */
+export function parseJson<T>(text: unknown, fallback: T): T {
+  if (typeof text !== "string" || text === "") return fallback;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Shallow diff used to keep audit rows small. */
+export function changed(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const b: Record<string, unknown> = {};
+  const a: Record<string, unknown> = {};
+  for (const k of Object.keys(after)) {
+    if (after[k] === undefined) continue;
+    const prev = before[k];
+    const next = after[k];
+    const same = typeof next === "object" && next !== null ? JSON.stringify(next) === prev : prev === next;
+    if (!same) {
+      b[k] = prev;
+      a[k] = next;
+    }
+  }
+  return { before: b, after: a, any: Object.keys(a).length > 0 };
+}
