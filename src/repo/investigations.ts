@@ -7,7 +7,7 @@ import { nowIso } from "@/lib/utils";
 import type { Investigation, MemberRole } from "@/domain/model";
 import { membershipStmts } from "./entities";
 import { evidenceMembershipStmts } from "./evidence";
-import type { PendingCounts } from "./review";
+import { PENDING_ATTRIBUTE, PENDING_RELATION, type PendingCounts } from "./review";
 import {
   assertHuman,
   auditStmt,
@@ -88,11 +88,11 @@ export async function investigationPending(db: SqlDriver, id: string): Promise<P
        WHERE ie.investigation_id = ? AND e.deleted_at IS NULL)
      SELECT
        (SELECT count(*) FROM entity WHERE review_state = 'pending' AND id IN (SELECT id FROM member)) AS entities,
-       (SELECT count(*) FROM attribute WHERE review_state = 'pending' AND retracted_at IS NULL
-         AND (investigation_id = ? OR (investigation_id IS NULL AND entity_id IN (SELECT id FROM member)))) AS attributes,
-       (SELECT count(*) FROM relation WHERE review_state = 'pending' AND retracted_at IS NULL
-         AND (investigation_id = ? OR (investigation_id IS NULL
-           AND (source_id IN (SELECT id FROM member) OR target_id IN (SELECT id FROM member))))) AS relations,
+       (SELECT count(*) FROM attribute a JOIN entity e ON e.id = a.entity_id WHERE ${PENDING_ATTRIBUTE}
+         AND (a.investigation_id = ? OR (a.investigation_id IS NULL AND e.id IN (SELECT id FROM member)))) AS attributes,
+       (SELECT count(*) FROM relation r JOIN entity s ON s.id = r.source_id JOIN entity t ON t.id = r.target_id
+         WHERE ${PENDING_RELATION} AND (r.investigation_id = ? OR (r.investigation_id IS NULL
+           AND (s.id IN (SELECT id FROM member) OR t.id IN (SELECT id FROM member))))) AS relations,
        (SELECT count(*) FROM note WHERE review_state = 'pending' AND deleted_at IS NULL AND investigation_id = ?) AS notes`,
     [id, id, id, id],
   );

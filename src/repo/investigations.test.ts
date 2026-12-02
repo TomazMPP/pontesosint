@@ -16,6 +16,7 @@ import {
   setMemberRole,
 } from "./investigations";
 import { createNote } from "./notes";
+import { pendingCounts } from "./review";
 import { addAttribute, addRelation, listAttributes } from "./statements";
 
 let db: MemoryDriver;
@@ -153,6 +154,20 @@ describe("investigationPending", () => {
       notes: 1,
       total: 5,
     });
+  });
+});
+
+describe("investigationPending of deleted records", () => {
+  it("matches the review queue, which does not list them", async () => {
+    const [ana, bia] = [await entity("Ana"), await entity("Bia")];
+    const inv = await investigation("Caso");
+    await addToInvestigation(user, inv.id, [ana.id]);
+    await addAttribute(agent, { entityId: bia.id, prop: "alias", value: "x", investigationId: inv.id });
+    await addRelation(agent, { sourceId: ana.id, targetId: bia.id, type: "knows" });
+    expect((await investigationPending(db, inv.id)).total).toBe(2);
+    await deleteEntity(user, bia.id);
+    expect((await investigationPending(db, inv.id)).total).toBe(0);
+    expect((await pendingCounts(db)).total).toBe(0);
   });
 });
 
