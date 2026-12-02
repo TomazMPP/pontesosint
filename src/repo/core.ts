@@ -111,10 +111,31 @@ export function auditStmt(
   });
 }
 
+/** Schema guards speak English; people read these instead. */
+const GUARD_MESSAGES: [string, string][] = [
+  ["machine cannot assert facts", "Só uma pessoa pode registrar um fato"],
+  ["machine cannot promote to fact", "Só uma pessoa pode promover algo a fato"],
+  ["evidence hash is immutable", "O hash de uma evidência não pode ser alterado"],
+  ["collection time is immutable", "A data de coleta de uma evidência não pode ser alterada"],
+  ["audit log is append-only", "O histórico de alterações não pode ser editado"],
+];
+
+/** Replaces a trigger's message with one the person can act on. */
+export function humanizeDbError(e: unknown): unknown {
+  const text = e instanceof Error ? e.message : String(e);
+  const hit = GUARD_MESSAGES.find(([raw]) => text.includes(raw));
+  return hit ? new PermissionError(hit[1]) : e;
+}
+
 /** Runs statements atomically and notifies listeners of the touched tables. */
 export async function commit(ctx: Ctx, statements: Statement[], tables: string[]) {
-  const res = await ctx.db.batch(statements);
-  emitTablesChanged(tables);
+  let res: Awaited<ReturnType<SqlDriver["batch"]>>;
+  try {
+    res = await ctx.db.batch(statements);
+  } catch (e) {
+    throw humanizeDbError(e);
+  }
+  emitTablesChanged([...tables, "audit_log"]);
   return res;
 }
 

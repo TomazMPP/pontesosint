@@ -4,7 +4,7 @@
  */
 import type { SqlDriver } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
-import type { Investigation } from "@/domain/model";
+import type { Investigation, MemberRole } from "@/domain/model";
 import { membershipStmts } from "./entities";
 import { evidenceMembershipStmts } from "./evidence";
 import {
@@ -162,8 +162,6 @@ export async function restoreInvestigation(ctx: Ctx, id: string): Promise<void> 
 }
 
 // ------------------------------------------------------------------ membership
-
-export type MemberRole = "subject" | "related" | "reference";
 
 export async function addToInvestigation(
   ctx: Ctx,

@@ -207,16 +207,43 @@ export function platformLabel(platform: string): string {
 
 // ------------------------------------------------------------------ rows
 
+export const INVESTIGATION_STATUSES = ["active", "paused", "closed", "archived"] as const;
+export type InvestigationStatus = (typeof INVESTIGATION_STATUSES)[number];
+export const INVESTIGATION_STATUS_LABEL: Record<InvestigationStatus, string> = {
+  active: "Ativa",
+  paused: "Pausada",
+  closed: "Encerrada",
+  archived: "Arquivada",
+};
+
+export const MEMBER_ROLES = ["subject", "related", "reference"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = {
+  subject: "Alvo",
+  related: "Relacionado",
+  reference: "Referência",
+};
+
 export interface Investigation {
   id: string;
   title: string;
   purpose: string | null;
   summary: string | null;
-  status: "active" | "paused" | "closed" | "archived";
+  status: InvestigationStatus;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
 }
+
+export const ACCOUNT_STATUSES = ["active", "deleted", "suspended", "private", "unknown"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+export const ACCOUNT_STATUS_LABEL: Record<AccountStatus, string> = {
+  active: "Ativa",
+  deleted: "Excluída",
+  suspended: "Suspensa",
+  private: "Privada",
+  unknown: "Desconhecida",
+};
 
 /** Type-specific identifying fields kept in `entity.data`. */
 export interface AccountData {
@@ -225,7 +252,7 @@ export interface AccountData {
   url?: string;
   platform_id?: string;
   display_name?: string;
-  status?: "active" | "deleted" | "suspended" | "private" | "unknown";
+  status?: AccountStatus;
 }
 export interface EntityData extends AccountData {
   address?: string;
@@ -339,7 +366,13 @@ export interface Evidence {
 }
 
 export type CitationTarget = "attribute" | "relation" | "note" | "entity" | "match";
-export type Stance = "supports" | "contradicts" | "context";
+export const STANCES = ["supports", "contradicts", "context"] as const;
+export type Stance = (typeof STANCES)[number];
+export const STANCE_LABEL: Record<Stance, string> = {
+  supports: "Apoia",
+  contradicts: "Contradiz",
+  context: "Contexto",
+};
 
 export interface Citation {
   id: string;
@@ -395,6 +428,33 @@ export interface Source {
   notes: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Identity resolution: how strong the case for "same person" is. */
+export const MATCH_TIERS = ["verified", "probable", "possible"] as const;
+export type MatchTier = (typeof MATCH_TIERS)[number];
+export const MATCH_TIER_LABEL: Record<MatchTier, string> = {
+  verified: "Verificada",
+  probable: "Provável",
+  possible: "Possível",
+};
+
+export const JUDGEMENTS = ["pending", "positive", "negative", "unsure"] as const;
+export type Judgement = (typeof JUDGEMENTS)[number];
+export const JUDGEMENT_LABEL: Record<Judgement, string> = {
+  pending: "A decidir",
+  positive: "Mesma identidade",
+  negative: "Identidades diferentes",
+  unsure: "Inconclusivo",
+};
+
+/** Who wrote a row, for people to read. */
+export function actorLabel(actor: string): string {
+  if (actor === "user") return "Você";
+  if (actor === "system") return "Sistema";
+  if (actor.startsWith("agent")) return "Agente";
+  if (actor.startsWith("tool")) return "Ferramenta";
+  return actor;
 }
 
 export interface AuditEntry {

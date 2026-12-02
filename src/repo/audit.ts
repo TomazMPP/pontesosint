@@ -2,19 +2,49 @@
  * Read side of the audit trail, plus key/value settings.
  */
 import type { SqlDriver } from "@/lib/db/driver";
-import type { AuditEntry } from "@/domain/model";
+import { propLabel, relationLabel, type AuditEntry } from "@/domain/model";
 import { assertHuman, auditStmt, commit, one, parseJson, type Ctx } from "./core";
 
-/** Full history of an entity: the entity row plus its statements. */
+/** Full history of an entity: the row, its statements, citations, tags and links. */
 export async function entityHistory(db: SqlDriver, entityId: string, limit = 500): Promise<AuditEntry[]> {
   return db.select<AuditEntry>(
-    `SELECT * FROM audit_log
+    `WITH attr AS (SELECT id FROM attribute WHERE entity_id = ?),
+          rel AS (SELECT id FROM relation WHERE source_id = ? OR target_id = ?)
+     SELECT * FROM audit_log
      WHERE (tbl = 'entity' AND row_id = ?)
-        OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attribute WHERE entity_id = ?))
-        OR (tbl = 'relation' AND row_id IN (SELECT id FROM relation WHERE source_id = ? OR target_id = ?))
-        OR (tbl IN ('investigation_entity', 'evidence_entity', 'note_entity') AND row_id LIKE ?)
+        OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attr))
+        OR (tbl = 'relation' AND row_id IN (SELECT id FROM rel))
+        OR (tbl = 'citation' AND row_id IN (
+             SELECT id FROM citation
+             WHERE (target_type = 'attribute' AND target_id IN (SELECT id FROM attr))
+                OR (target_type = 'relation' AND target_id IN (SELECT id FROM rel))
+                OR (target_type = 'entity' AND target_id = ?)))
+        OR (tbl = 'match_judgement' AND row_id IN (SELECT id FROM match_judgement WHERE a_id = ? OR b_id = ?))
+        OR (tbl IN ('investigation_entity', 'evidence_entity', 'note_entity', 'tagging') AND row_id LIKE ?)
      ORDER BY id DESC LIMIT ?`,
-    [entityId, entityId, entityId, entityId, `%:${entityId}`, limit],
+    [entityId, entityId, entityId, entityId, entityId, entityId, entityId, `%:${entityId}`, limit],
+  );
+}
+
+/** Activity of an investigation: the row, its membership, its notes and what was said about its members. */
+export async function investigationHistory(
+  db: SqlDriver,
+  investigationId: string,
+  limit = 200,
+): Promise<AuditEntry[]> {
+  return db.select<AuditEntry>(
+    `WITH member AS (SELECT entity_id AS id FROM investigation_entity WHERE investigation_id = ?)
+     SELECT * FROM audit_log
+     WHERE (tbl = 'investigation' AND row_id = ?)
+        OR (tbl IN ('investigation_entity', 'investigation_evidence') AND row_id LIKE ?)
+        OR (tbl = 'note' AND row_id IN (SELECT id FROM note WHERE investigation_id = ?))
+        OR (tbl = 'entity' AND row_id IN (SELECT id FROM member))
+        OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attribute WHERE entity_id IN (SELECT id FROM member)))
+        OR (tbl = 'relation' AND row_id IN (
+             SELECT id FROM relation
+             WHERE source_id IN (SELECT id FROM member) AND target_id IN (SELECT id FROM member)))
+     ORDER BY id DESC LIMIT ?`,
+    [investigationId, investigationId, `${investigationId}:%`, investigationId, limit],
   );
 }
 
@@ -56,6 +86,102 @@ export function auditPayload(entry: AuditEntry) {
     before: parseJson<Record<string, unknown> | null>(entry.before, null),
     after: parseJson<Record<string, unknown> | null>(entry.after, null),
   };
+}
+
+// ------------------------------------------------------------------ subjects
+
+/** Reads the rows' names, one query per table. Hard-deleted rows are simply absent. */
+const SUBJECT_SQL: Record<string, string> = {
+  entity: "SELECT id, label AS text FROM entity",
+  investigation: "SELECT id, title AS text FROM investigation",
+  evidence: "SELECT id, title AS text FROM evidence",
+  note: "SELECT id, coalesce(title, substr(body, 1, 60)) AS text FROM note",
+  source: "SELECT id, name AS text FROM source",
+  tag: "SELECT id, name AS text FROM tag",
+  canvas: "SELECT id, name AS text FROM canvas",
+  report: "SELECT id, title AS text FROM report",
+  attribute: "SELECT id, prop, value AS text FROM attribute",
+  relation: `SELECT id, type AS prop,
+      (SELECT label FROM entity WHERE id = source_id) AS text,
+      (SELECT label FROM entity WHERE id = target_id) AS other FROM relation`,
+  match_judgement: `SELECT id,
+      (SELECT label FROM entity WHERE id = a_id) AS text,
+      (SELECT label FROM entity WHERE id = b_id) AS other FROM match_judgement`,
+};
+
+/** Tables the two halves of an `a:b` row id point to. */
+const LINK_ENDS: Record<string, [string, string]> = {
+  investigation_entity: ["investigation", "entity"],
+  investigation_evidence: ["investigation", "evidence"],
+  evidence_entity: ["evidence", "entity"],
+  note_entity: ["note", "entity"],
+};
+
+/** The rows an entry is about, as `[table, id]` pairs. */
+function references(e: AuditEntry): [string, string][] {
+  const ends = LINK_ENDS[e.tbl];
+  if (ends) {
+    const [a, b] = e.row_id.split(":");
+    return [
+      [ends[0], a],
+      [ends[1], b],
+    ];
+  }
+  if (e.tbl === "tagging") {
+    const [tag, item] = e.row_id.split(":");
+    return [
+      ["tag", tag],
+      ["entity", item],
+    ];
+  }
+  if (e.tbl === "citation") {
+    const { after, before } = auditPayload(e);
+    return [["evidence", String((after ?? before)?.evidence_id ?? "")]];
+  }
+  return [[e.tbl, e.row_id]];
+}
+
+/** What each entry is about, in words, keyed by entry id. */
+export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promise<Map<number, string>> {
+  const ids = new Map<string, Set<string>>();
+  for (const [tbl, id] of entries.flatMap(references)) {
+    if (!SUBJECT_SQL[tbl]) continue;
+    ids.set(tbl, (ids.get(tbl) ?? new Set<string>()).add(id));
+  }
+
+  const names = new Map<string, string>();
+  for (const [tbl, set] of ids) {
+    const list = [...set];
+    const rows = await db.select<{ id: string; prop?: string; text: string | null; other?: string | null }>(
+      `${SUBJECT_SQL[tbl]} WHERE id IN (${list.map(() => "?").join(", ")})`,
+      list,
+    );
+    for (const r of rows) {
+      const text =
+        tbl === "attribute"
+          ? `${propLabel(r.prop ?? "")}: ${r.text}`
+          : tbl === "relation"
+            ? `${r.text} ${relationLabel(r.prop ?? "")} ${r.other}`
+            : [r.text, r.other].filter(Boolean).join(" · ");
+      names.set(`${tbl}:${r.id}`, text);
+    }
+  }
+
+  const out = new Map<number, string>();
+  for (const e of entries) {
+    const text = references(e)
+      .map(([tbl, id]) => names.get(`${tbl}:${id}`))
+      .filter(Boolean)
+      .join(" · ");
+    if (text) out.set(e.id, text);
+    else {
+      const { after, before } = auditPayload(e);
+      const row = after ?? before;
+      const fallback = row?.label ?? row?.title ?? row?.name ?? row?.value;
+      if (typeof fallback === "string") out.set(e.id, fallback);
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ settings
