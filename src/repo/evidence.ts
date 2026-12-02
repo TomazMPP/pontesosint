@@ -139,7 +139,8 @@ export interface EvidenceFilter {
   investigationId?: string;
   entityId?: string;
   kind?: EvidenceKind;
-  includeDeleted?: boolean;
+  /** The deleted rows instead of the live ones. */
+  onlyDeleted?: boolean;
   limit?: number;
 }
 
@@ -168,7 +169,7 @@ export async function listEvidence(db: SqlDriver, f: EvidenceFilter = {}): Promi
     where.push(`ev.id IN (${EVIDENCE_ABOUT})`);
     params.push(...aboutParams(f.entityId));
   }
-  if (!f.includeDeleted) where.push("ev.deleted_at IS NULL");
+  where.push(f.onlyDeleted ? "ev.deleted_at IS NOT NULL" : "ev.deleted_at IS NULL");
   if (f.kind) {
     where.push("ev.kind = ?");
     params.push(f.kind);

@@ -24,7 +24,6 @@ import {
   setSourceReliability,
   unlinkEvidenceEntity,
   updateEvidence,
-  type CitationUse,
   type EvidencePatch,
   type EvidenceView,
 } from "@/repo/evidence";
@@ -55,11 +54,13 @@ import { toast } from "@/components/ui/toast";
 import { Tip } from "@/components/ui/tooltip";
 import { TagEditor } from "@/features/entities/TagEditor";
 import { CopyValue } from "./CopyValue";
+import { useEdits } from "./edits";
 import { KIND_OPTIONS } from "./EvidenceFields";
 import { EvidenceViewer } from "./EvidenceViewer";
 import { useInvestigations } from "./hooks";
 import { citedTarget, exportName, vaultMessage } from "./view";
 
+const NO_PATCH: EvidencePatch = {};
 const RELIABILITY_OPTIONS = RELIABILITY.map((value) => ({ value, label: RELIABILITY_LABEL[value] }));
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -71,21 +72,28 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Unsaved edits live with the page, so they survive a look at another row. */
-interface EditState {
-  patch: EvidencePatch;
-  onPatch: (patch: EvidencePatch) => void;
+/** A part of the pane that could not be read. */
+function ReadError({ title, error, className }: { title: string; error: Error; className?: string }) {
+  return <EmptyState title={title} description={`Nada foi alterado. ${error.message}`} className={className} />;
 }
 
 /** The editable fields. Hash, collection date and URL are provenance and stay as collected. */
-function EditForm({ evidence, patch, onPatch }: { evidence: EvidenceView } & EditState) {
+function EditForm({ evidence }: { evidence: EvidenceView }) {
+  const patch = useEdits((s) => s.patches[evidence.id]) ?? NO_PATCH;
+  const { setPatch, clearSaved } = useEdits.getState();
+  const onPatch = (next: EvidencePatch) => setPatch(evidence.id, next);
   const dirty = Object.keys(patch).length > 0;
-  const save = useAction((p: EvidencePatch) => updateEvidence(userCtx(), evidence.id, p), {
-    error: "Não foi possível salvar a evidência",
-  });
+  const save = useAction(
+    async (p: EvidencePatch) => {
+      await updateEvidence(userCtx(), evidence.id, p);
+      // Not in a callback of the form, which is gone if another row was opened meanwhile.
+      clearSaved(evidence.id, p);
+    },
+    { error: "Não foi possível salvar. O que você digitou continua no formulário." },
+  );
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (dirty && !save.isPending) save.mutate(patch, { onSuccess: () => onPatch({}) });
+    if (dirty && !save.isPending) save.mutate(patch);
   };
   const locked = !!evidence.deleted_at;
   return (
@@ -178,7 +186,7 @@ function Provenance({ evidence: ev }: { evidence: EvidenceView }) {
   const rate = useAction(
     ({ sourceId, value }: { sourceId: string; value: Reliability }) =>
       setSourceReliability(userCtx(), sourceId, value),
-    { error: "Não foi possível avaliar a fonte" },
+    { error: "Não foi possível avaliar a fonte. A avaliação continua como estava." },
   );
   return (
     <section className="flex flex-col gap-1">
@@ -247,24 +255,26 @@ function Provenance({ evidence: ev }: { evidence: EvidenceView }) {
 
 function LinkedEntities({ evidence }: { evidence: EvidenceView }) {
   const [adding, setAdding] = useState(false);
-  const { data = [] } = useDb(
+  const locked = !!evidence.deleted_at;
+  const { data, error } = useDb(
     ["evidence-detail-entities", evidence.id],
     (db) => evidenceEntities(db, evidence.id),
     ["evidence_entity", "entity"],
   );
   const link = useAction((entityId: string) => linkEvidenceEntity(userCtx(), evidence.id, entityId), {
-    error: "Não foi possível ligar a entidade",
+    error: "Não foi possível ligar a entidade. Nada mudou.",
   });
   const unlink = useAction((entityId: string) => unlinkEvidenceEntity(userCtx(), evidence.id, entityId), {
-    error: "Não foi possível desligar a entidade",
+    error: "Não foi possível desligar a entidade. A ligação continua.",
   });
   return (
     <section className="flex flex-col gap-1">
       <SectionHeader
         title="Entidades ligadas"
-        count={data.length}
+        count={data?.length}
         actions={
-          !evidence.deleted_at && (
+          !locked &&
+          data && (
             <Popover open={adding} onOpenChange={setAdding}>
               <PopoverTrigger render={<Button size="xs" variant="ghost" />}>
                 <Plus /> Ligar
@@ -282,7 +292,13 @@ function LinkedEntities({ evidence }: { evidence: EvidenceView }) {
           )
         }
       />
-      {data.length === 0 ? (
+      {!data ? (
+        error ? (
+          <ReadError title="Não foi possível ler as entidades ligadas" error={error} className="py-4" />
+        ) : (
+          <Spinner className="my-1" />
+        )
+      ) : data.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Nenhuma entidade ligada.</p>
       ) : (
         <ul className="flex flex-col py-1">
@@ -291,17 +307,19 @@ function LinkedEntities({ evidence }: { evidence: EvidenceView }) {
               <span className="flex min-w-0 flex-1">
                 <EntityChip id={e.id} type={e.type as EntityType} label={e.label} />
               </span>
-              <Tip content="Desligar">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Desligar ${e.label}`}
-                  disabled={unlink.isPending}
-                  onClick={() => unlink.mutate(e.id)}
-                >
-                  <Unlink />
-                </Button>
-              </Tip>
+              {!locked && (
+                <Tip content="Desligar">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Desligar ${e.label}`}
+                    disabled={unlink.isPending}
+                    onClick={() => unlink.mutate(e.id)}
+                  >
+                    <Unlink />
+                  </Button>
+                </Tip>
+              )}
             </li>
           ))}
         </ul>
@@ -310,7 +328,22 @@ function LinkedEntities({ evidence }: { evidence: EvidenceView }) {
   );
 }
 
-function Uses({ uses }: { uses: CitationUse[] }) {
+const useUses = (id: string) =>
+  useDb(["evidence-uses", id], (db) => citationsOfEvidence(db, id), [
+    "citation",
+    "attribute",
+    "relation",
+    "entity",
+    "note",
+    "investigation",
+    "match_judgement",
+  ]);
+
+function Uses({ id }: { id: string }) {
+  const { data: uses, error } = useUses(id);
+  if (!uses) {
+    return error ? <ReadError title="Não foi possível ler as citações" error={error} /> : <Spinner />;
+  }
   if (uses.length === 0) {
     return (
       <EmptyState
@@ -356,15 +389,16 @@ function Uses({ uses }: { uses: CitationUse[] }) {
 }
 
 function History({ id }: { id: string }) {
-  const { data } = useDb(["evidence-history", id], (db) => evidenceHistory(db, id), ["audit_log"]);
-  return data ? <AuditList entries={data} /> : <Spinner />;
+  const { data, error } = useDb(["evidence-history", id], (db) => evidenceHistory(db, id), ["audit_log"]);
+  if (data) return <AuditList entries={data} />;
+  return error ? <ReadError title="Não foi possível ler o histórico" error={error} /> : <Spinner />;
 }
 
 function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
   const investigations = useInvestigations();
   const add = useAction((invId: string) => addEvidenceToInvestigation(userCtx(), invId, [evidence.id]), {
     success: "Evidência adicionada à investigação",
-    error: "Não foi possível adicionar à investigação",
+    error: "Não foi possível adicionar à investigação. Nada mudou.",
   });
   const remove = useAction(
     async () => {
@@ -377,7 +411,7 @@ function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
       );
       if (ok) await deleteEvidence(userCtx(), evidence.id);
     },
-    { error: "Não foi possível excluir a evidência" },
+    { error: "Não foi possível excluir. A evidência continua como estava." },
   );
   return (
     <DropdownMenu>
@@ -409,7 +443,7 @@ function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
 function DeletedNotice({ evidence }: { evidence: EvidenceView }) {
   const restore = useAction(() => restoreEvidence(userCtx(), evidence.id), {
     success: "Evidência restaurada",
-    error: "Não foi possível restaurar a evidência",
+    error: "Não foi possível restaurar. A evidência continua excluída.",
   });
   return (
     <div className="flex items-center gap-2 rounded-md bg-sunken px-3 py-2 text-sm">
@@ -422,28 +456,13 @@ function DeletedNotice({ evidence }: { evidence: EvidenceView }) {
 }
 
 /** Mount it with a `key` per evidence. */
-export function EvidenceDetail({
-  id,
-  onClose,
-  ...edit
-}: {
-  id: string;
-  onClose: () => void;
-} & EditState) {
+export function EvidenceDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: evidence, error } = useDb(["evidence-detail", id], (db) => getEvidence(db, id), [
     ...EVIDENCE_TABLES,
     "source",
     "citation",
   ]);
-  const { data: uses = [] } = useDb(["evidence-uses", id], (db) => citationsOfEvidence(db, id), [
-    "citation",
-    "attribute",
-    "relation",
-    "entity",
-    "note",
-    "investigation",
-    "match_judgement",
-  ]);
+  const { data: uses } = useUses(id);
   const close = (
     <Tip content="Fechar">
       <Button variant="ghost" size="icon-sm" aria-label="Fechar detalhes" onClick={onClose}>
@@ -456,10 +475,12 @@ export function EvidenceDetail({
     return (
       <>
         <div className="flex shrink-0 justify-end px-4 pt-3">{close}</div>
-        {evidence === undefined && !error ? (
+        {error ? (
+          <ReadError title="Não foi possível ler a evidência" error={error} />
+        ) : evidence === undefined ? (
           <Spinner className="mx-4" />
         ) : (
-          <EmptyState title="Evidência não encontrada" description={error?.message} />
+          <EmptyState title="Evidência não encontrada" />
         )}
       </>
     );
@@ -479,7 +500,7 @@ export function EvidenceDetail({
         <TabsList>
           <TabsTab value="details">Detalhes</TabsTab>
           <TabsTab value="uses">
-            Citada em <span className="tabular text-faint-foreground">{uses.length}</span>
+            Citada em {uses && <span className="tabular text-faint-foreground">{uses.length}</span>}
           </TabsTab>
           <TabsTab value="history">Histórico</TabsTab>
         </TabsList>
@@ -489,14 +510,14 @@ export function EvidenceDetail({
             <div className="flex min-w-0 flex-col gap-2">
               <EvidenceViewer evidence={evidence} />
             </div>
-            <EditForm evidence={evidence} {...edit} />
+            <EditForm evidence={evidence} />
             <Provenance evidence={evidence} />
             <LinkedEntities evidence={evidence} />
             {!evidence.deleted_at && <TagEditor itemType="evidence" itemId={evidence.id} />}
           </div>
         </TabsPanel>
         <TabsPanel value="uses" className="overflow-y-auto px-4 py-2">
-          <Uses uses={uses} />
+          <Uses id={id} />
         </TabsPanel>
         <TabsPanel value="history" className="overflow-y-auto px-4 py-2">
           <History id={id} />

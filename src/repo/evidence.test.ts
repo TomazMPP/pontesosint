@@ -12,6 +12,7 @@ import {
   evidenceHistory,
   getEvidence,
   linkEvidenceEntity,
+  listEvidence,
   uncite,
   unlinkEvidenceEntity,
   updateEvidence,
@@ -34,6 +35,30 @@ beforeEach(() => {
 
 const person = async (label: string) => (await createEntity(user, { type: "person", label })).entity;
 const evidence = (title: string, sha256?: string) => createEvidence(user, { kind: "document", title, sha256 });
+
+describe("listEvidence", () => {
+  it("lists either the live rows or the deleted ones", async () => {
+    const inv = await createInvestigation(user, { title: "Caso" });
+    const gone = await evidence("Excluída");
+    await deleteEvidence(user, gone.id);
+    const live = await evidence("Ativa");
+    await addEvidenceToInvestigation(user, inv.id, [gone.id, live.id]);
+
+    const ids = async (f: Parameters<typeof listEvidence>[1]) => (await listEvidence(db, f)).map((e) => e.id);
+    expect(await ids({})).toEqual([live.id]);
+    expect(await ids({ onlyDeleted: true })).toEqual([gone.id]);
+    expect(await ids({ investigationId: inv.id, onlyDeleted: true })).toEqual([gone.id]);
+    expect(await ids({ kind: "image", onlyDeleted: true })).toEqual([]);
+  });
+
+  it("finds a deleted row older than as many live ones as the limit", async () => {
+    const gone = await evidence("Excluída");
+    await deleteEvidence(user, gone.id);
+    await evidence("Ativa 1");
+    await evidence("Ativa 2");
+    expect((await listEvidence(db, { onlyDeleted: true, limit: 1 })).map((e) => e.id)).toEqual([gone.id]);
+  });
+});
 
 describe("evidenceByHash", () => {
   it("finds every row that holds the blob, live ones first", async () => {
