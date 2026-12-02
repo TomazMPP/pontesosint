@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { AgentRun } from "@/repo/agent";
+import type { AgentRun, AgentStep } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
-import { budgetParts, editableFields, egressPayload, egressStatus, formatCost, pretty, runEnd } from "./format";
+import { budgetLimits, budgetParts, editableFields, egressPayload, egressStatus, formatCost, pretty, runEnd, stepTokens } from "./format";
 
 const run: AgentRun = {
   id: "r",
@@ -20,6 +20,27 @@ const run: AgentRun = {
   network_calls: 2,
   cost_micro_usd: null,
 };
+
+describe("budgetLimits", () => {
+  it("names the limits that are set", () => {
+    expect(budgetLimits(run.budget)).toBe("25 passos, 40 chamadas de rede, 15 min");
+    expect(budgetLimits({ ...run.budget, tokens: 200_000, costMicroUsd: 1_500_000 })).toBe(
+      "25 passos, 40 chamadas de rede, 15 min, 200.000 tokens, US$ 1,50 estimados",
+    );
+  });
+});
+
+describe("stepTokens", () => {
+  const step = { input_tokens: 1200, output_tokens: 80, cache_read_tokens: 0, cache_write_tokens: 0 } as AgentStep;
+
+  it("names only what was counted", () => {
+    expect(stepTokens(step)).toBe("1.200 de entrada, 80 de saída");
+    expect(stepTokens({ ...step, cache_read_tokens: 5000, cache_write_tokens: 300 })).toBe(
+      "1.200 de entrada, 5.000 lidos do cache, 300 gravados no cache, 80 de saída",
+    );
+    expect(stepTokens({ ...step, input_tokens: null })).toBe("sem contagem de tokens");
+  });
+});
 
 describe("budgetParts", () => {
   it("shows what was used of each limit", () => {

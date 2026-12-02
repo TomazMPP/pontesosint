@@ -1,7 +1,34 @@
 /** Small pieces the agent screens share. */
 import { useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { errorText } from "./format";
+
+export function PanelHeader({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
+  return (
+    <header className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
+      {onBack && (
+        <Tip content="Sessões">
+          <Button size="icon-sm" variant="ghost" aria-label="Voltar para as sessões" onClick={onBack}>
+            <ArrowLeft />
+          </Button>
+        </Tip>
+      )}
+      <h2 className={cn("min-w-0 flex-1 truncate text-sm font-medium", !onBack && "pl-1")}>{title}</h2>
+      {children}
+    </header>
+  );
+}
+
+export function ErrorLine({ error }: { error: unknown }) {
+  return (
+    <p role="alert" className="p-4 text-sm text-destructive">
+      {errorText(error)}
+    </p>
+  );
+}
 
 /** One line that opens. Native, so the keyboard works by itself. What is inside mounts when it opens. */
 export function Disclosure({

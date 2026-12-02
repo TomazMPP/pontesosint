@@ -1,6 +1,6 @@
 /** Labels and short lines of the agent screens. */
-import type { ApprovalSpec, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
-import type { AgentEgress, AgentRun, AgentRunStatus, ToolCallStatus } from "@/repo/agent";
+import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
+import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload, ApprovalStatus } from "@/repo/approvals";
 
 export const RUN_STATUS: Record<AgentRunStatus, string> = {
@@ -77,6 +77,14 @@ export function formatCount(n: number): string {
   return n.toLocaleString("pt-BR");
 }
 
+/** The limits of a run before it starts. */
+export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUsd }: Budget): string {
+  const parts = [`${steps} passos`, `${networkCalls} chamadas de rede`, `${minutes} min`];
+  if (tokens !== undefined) parts.push(`${formatCount(tokens)} tokens`);
+  if (costMicroUsd !== undefined) parts.push(`${formatCost(costMicroUsd)} estimados`);
+  return parts.join(", ");
+}
+
 /** What the run used of each limit. Cost only where the model has a known price. */
 export function budgetParts(run: AgentRun, spentMs: number): string[] {
   const { budget, steps, network_calls, input_tokens, output_tokens, cost_micro_usd } = run;
@@ -95,6 +103,17 @@ export function budgetParts(run: AgentRun, spentMs: number): string[] {
   return parts;
 }
 
+/** Tokens of one request. The ones of the cache are counted apart by the provider. */
+export function stepTokens(step: AgentStep): string {
+  if (step.input_tokens === null) return "sem contagem de tokens";
+  const cached = [
+    step.cache_read_tokens && `${formatCount(step.cache_read_tokens)} lidos do cache`,
+    step.cache_write_tokens && `${formatCount(step.cache_write_tokens)} gravados no cache`,
+  ].filter(Boolean);
+  const input = `${formatCount(step.input_tokens)} de entrada`;
+  return [input, ...cached, `${formatCount(step.output_tokens ?? 0)} de saída`].join(", ");
+}
+
 /** How a run that stopped ended, in one sentence. */
 export function runEnd(run: AgentRun): string {
   switch (run.status) {
@@ -110,6 +129,10 @@ export function runEnd(run: AgentRun): string {
 export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {
   if (row.http_status !== null) return `HTTP ${row.http_status}`;
   return row.bytes_in === null ? "aguardando resposta" : "sem resposta";
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function pretty(value: unknown): string {
