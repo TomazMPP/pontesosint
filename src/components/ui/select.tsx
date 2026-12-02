@@ -1,6 +1,7 @@
 import { Select as S } from "@base-ui/react/select";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useFieldProps } from "./input";
 import { menuItem, popupSurface } from "./overlay";
 
 export interface SelectOption<V extends string = string> {
@@ -29,6 +30,7 @@ export function Select<V extends string>({
   id?: string;
   "aria-label"?: string;
 }) {
+  const field = useFieldProps({ id });
   return (
     <S.Root
       items={options as SelectOption<V>[]}
@@ -39,7 +41,7 @@ export function Select<V extends string>({
       disabled={disabled}
     >
       <S.Trigger
-        id={id}
+        {...field}
         aria-label={ariaLabel}
         className={cn(
           "flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md bg-sunken/60 pr-1.5 pl-2.5 text-sm shadow-[inset_0_0_0_1px_var(--input)] select-none",
