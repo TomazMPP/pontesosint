@@ -15,11 +15,11 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
 use crate::db::{Db, ExecResult, Row, Statement};
-use crate::egress::{Egress, Runs};
+use crate::egress::{Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::llm::{self, LlmResponseMeta};
 use crate::secrets;
-use crate::tools::wmn;
+use crate::tools::{fetch, net, search, wmn};
 use crate::vault::{StoredBlob, Vault, mime_from_name};
 
 pub struct AppState {
@@ -233,6 +233,33 @@ pub async fn llm_request(
 #[tauri::command]
 pub async fn llm_cancel(window: WebviewWindow, run_id: String) -> AppResult<bool> {
     agent_state(&window)?.runs.cancel(&run_id)
+}
+
+/// Searches the web for a tool call that is `running`.
+#[tauri::command]
+pub async fn web_search(
+    window: WebviewWindow,
+    run_id: String,
+    tool_call_id: String,
+    provider: String,
+    query: String,
+) -> AppResult<search::SearchResults> {
+    let state = agent_state(&window)?;
+    let call = ToolCall { run_id: &run_id, id: &tool_call_id };
+    search::web_search(&state.egress(), call, &search::vendor(&provider)?, &query, secrets::get).await
+}
+
+/// Reads a public page for a tool call that is `running`.
+#[tauri::command]
+pub async fn fetch_url(
+    window: WebviewWindow,
+    run_id: String,
+    tool_call_id: String,
+    url: String,
+) -> AppResult<fetch::FetchedPage> {
+    let state = agent_state(&window)?;
+    let call = ToolCall { run_id: &run_id, id: &tool_call_id };
+    fetch::fetch_url(&state.egress(), call, &url, net::is_public).await
 }
 
 // ------------------------------------------------------------------ misc

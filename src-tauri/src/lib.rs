@@ -41,6 +41,8 @@ pub fn run() {
             commands::wmn_cancel,
             commands::llm_request,
             commands::llm_cancel,
+            commands::web_search,
+            commands::fetch_url,
             commands::native_confirm,
             commands::app_info,
         ])

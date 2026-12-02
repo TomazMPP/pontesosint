@@ -39,17 +39,17 @@ const MAX_USERNAME: usize = 64;
 /// Requests in flight. Requests to the same host always run one after another.
 const MAX_CONCURRENT: usize = 12;
 const SAME_HOST_PAUSE: Duration = Duration::from_millis(500);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const RUN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Longest `Retry-After` we are willing to wait for, once.
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 /// Applies to the decompressed body.
-const MAX_BODY: usize = 2 * 1024 * 1024;
+pub(super) const MAX_BODY: usize = 2 * 1024 * 1024;
 /// Entry headers that may be sent. The user agent is always ours.
 const ALLOWED_HEADERS: &[HeaderName] = &[ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE];
 
-const CHALLENGE_TITLES: &[&str] = &["just a moment", "attention required", "access denied", "ddos-guard"];
-const CHALLENGE_BODY: &[&str] = &["cf-turnstile", "g-recaptcha", "datadome", "perimeterx", "incapsula incident id"];
+pub(super) const CHALLENGE_TITLES: &[&str] = &["just a moment", "attention required", "access denied", "ddos-guard"];
+pub(super) const CHALLENGE_BODY: &[&str] = &["cf-turnstile", "g-recaptcha", "datadome", "perimeterx", "incapsula incident id"];
 
 // ------------------------------------------------------------------ catalog
 
@@ -315,7 +315,7 @@ impl Outcome {
     }
 }
 
-fn page_title(lower: &str) -> &str {
+pub(super) fn page_title(lower: &str) -> &str {
     let Some(start) = lower.find("<title") else { return "" };
     let Some(open) = lower[start..].find('>') else { return "" };
     let rest = &lower[start + open + 1..];
@@ -463,7 +463,7 @@ pub(crate) fn header_text(headers: &HeaderMap, name: HeaderName, max: usize) -> 
     headers.get(name).map(|v| String::from_utf8_lossy(v.as_bytes()).chars().take(max).collect())
 }
 
-fn decode(bytes: &[u8], content_type: Option<&str>) -> String {
+pub(super) fn decode(bytes: &[u8], content_type: Option<&str>) -> String {
     let encoding = content_type
         .and_then(|ct| ct.split(';').find_map(|p| p.trim().strip_prefix("charset=")))
         .and_then(|label| encoding_rs::Encoding::for_label(label.trim_matches('"').as_bytes()))
