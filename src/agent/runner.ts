@@ -21,10 +21,9 @@ import { getApproval, listRunApprovals, type ApprovalDecision } from "@/repo/app
 import { ConflictError, NotFoundError } from "@/repo/core";
 import { decideRequest, type DecideDeps } from "./decide";
 import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
+import { DEFAULT_MODEL } from "./run-state";
 import { getTask, type TaskId } from "./tasks";
 import type { Budget, PlanStep, ProviderId } from "./types";
-
-export const DEFAULT_MODEL = { provider: "anthropic", model: "claude-opus-5-5" } as const;
 
 export interface RunnerDeps extends DecideDeps {
   /** Stops what the run has on the network, for good. */

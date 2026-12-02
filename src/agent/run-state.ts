@@ -6,6 +6,8 @@ import type { ToolRegistry } from "./registry";
 import { unmark } from "./spotlight";
 import { textOf, toolCallsOf, type RunState } from "./types";
 
+export const DEFAULT_MODEL = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+
 /** `setting` key with the search provider of the agent. */
 export const SEARCH_PROVIDER_KEY = "agent.search_provider";
 export const DEFAULT_SEARCH_PROVIDER: SearchProvider = "brave";
