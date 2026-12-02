@@ -256,6 +256,7 @@ export function HypothesesTab({ statements, focusNoteId }: { statements: Stateme
 
 export function HistoryTab() {
   const { entity } = useProfile();
-  const { data } = useDb(["profile-history", entity.id], (db) => entityHistory(db, entity.id), ["audit_log"]);
+  const { data, error } = useDb(["profile-history", entity.id], (db) => entityHistory(db, entity.id), ["audit_log"]);
+  if (error && !data) return <EmptyState title="Não foi possível ler o histórico" description={error.message} />;
   return data ? <AuditList entries={data} className="max-w-3xl" /> : <Spinner />;
 }
