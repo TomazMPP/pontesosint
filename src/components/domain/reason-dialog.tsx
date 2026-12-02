@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +31,7 @@ export function ReasonDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
 
   const change = (next: boolean) => {
     if (!next) {
@@ -58,8 +59,13 @@ export function ReasonDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogContent size="sm">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !busy) change(next);
+      }}
+    >
+      <DialogContent size="sm" initialFocus={field}>
         <form
           className="contents"
           onSubmit={(e) => {
@@ -74,7 +80,7 @@ export function ReasonDialog({
           <DialogBody>
             <Field label="Motivo" error={error}>
               <Textarea
-                autoFocus
+                ref={field}
                 value={reason}
                 onChange={(e) => {
                   setReason(e.target.value);
