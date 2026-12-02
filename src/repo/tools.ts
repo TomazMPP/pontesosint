@@ -179,12 +179,45 @@ export async function failRun(ctx: Ctx, runId: string, error: string): Promise<v
   await commit(ctx, closeStmts(ctx, runId, { status: "failed", error }), ["tool_run"]);
 }
 
-/** Runs left open by a closed or reloaded window. `exceptId` is the one in progress. */
+const INTERRUPTED = "Interrompida: o app foi fechado ou recarregado durante a busca.";
+
+/**
+ * True for a run that an agent run still in progress drives. The agent opens
+ * its scans as `agent:<run id>`; while that run is `running` the scan is its
+ * own, and only the agent or its recovery closes it.
+ */
+const DRIVEN_BY_AGENT = `EXISTS (SELECT 1 FROM agent_run a WHERE a.status = 'running' AND t.initiated_by = 'agent:' || a.id)`;
+
+/**
+ * Runs left open by a closed or reloaded window. `exceptId` is the one in
+ * progress. A scan of an agent run that is still running is left alone.
+ */
 export async function failOrphanRuns(ctx: Ctx, exceptId?: string): Promise<void> {
-  const rows = await ctx.db.select<{ id: string }>("SELECT id FROM tool_run WHERE status = 'running'");
+  const rows = await ctx.db.select<{ id: string }>(
+    `SELECT t.id FROM tool_run t WHERE t.status = 'running' AND NOT ${DRIVEN_BY_AGENT}`,
+  );
   for (const { id } of rows) {
-    if (id !== exceptId) await failRun(ctx, id, "Interrompida: o app foi fechado ou recarregado durante a busca.");
+    if (id !== exceptId) await failRun(ctx, id, INTERRUPTED);
   }
+}
+
+/** Whether an agent run in progress is scanning now. Rust has one scan slot. */
+export async function agentScanning(db: SqlDriver): Promise<boolean> {
+  const row = await one(db, `SELECT 1 FROM tool_run t WHERE t.status = 'running' AND ${DRIVEN_BY_AGENT} LIMIT 1`);
+  return row !== null;
+}
+
+/**
+ * Scans of agent runs that no longer run: the agent's recovery failed them,
+ * or they ended without closing their scan. Returns how many were closed.
+ */
+export async function failAgentOrphanRuns(ctx: Ctx): Promise<number> {
+  const rows = await ctx.db.select<{ id: string }>(
+    `SELECT t.id FROM tool_run t
+     WHERE t.status = 'running' AND t.initiated_by LIKE 'agent:%' AND NOT ${DRIVEN_BY_AGENT}`,
+  );
+  for (const { id } of rows) await failRun(ctx, id, INTERRUPTED);
+  return rows.length;
 }
 
 /**

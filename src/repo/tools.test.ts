@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { WmnObservation, WmnSummary } from "@/lib/ipc";
+import { closeRun, createRun, createSession, DEFAULT_BUDGET, failInterruptedRuns } from "./agent";
 import { PermissionError, type Ctx } from "./core";
 import { createEntity, deleteEntity, getEntity } from "./entities";
 import { createInvestigation } from "./investigations";
 import {
+  agentScanning,
+  failAgentOrphanRuns,
   failOrphanRuns,
   getRun,
   listResults,
@@ -97,6 +100,36 @@ describe("a run", () => {
     expect(await getRun(db, lost.id)).toMatchObject({ status: "failed" });
     expect(await getRun(db, current.id)).toMatchObject({ status: "running" });
     await expect(recordWmnRun(db, lost.id, [], SUMMARY)).rejects.toThrow("já terminou");
+  });
+
+  it("of an agent run in progress is not an orphan", async () => {
+    const session = await createSession(user, { investigationId: null, title: "Teste", provider: "anthropic", model: "m" });
+    const agentRun = await createRun(user, { sessionId: session.id, task: "username_search", budget: DEFAULT_BUDGET });
+    const agent: Ctx = { db, actor: `agent:${agentRun.id}` };
+    const driven = await startWmnRun(agent, { username: "ana", info: INFO });
+    const lost = await start();
+    expect(await agentScanning(db)).toBe(true);
+
+    await failOrphanRuns(user);
+    expect(await getRun(db, driven.id)).toMatchObject({ status: "running" });
+    expect(await getRun(db, lost.id)).toMatchObject({ status: "failed" });
+    // Only scans of agent runs that no longer run are the agent's orphans.
+    expect(await failAgentOrphanRuns(user)).toBe(0);
+
+    await failInterruptedRuns(user);
+    expect(await agentScanning(db)).toBe(false);
+    expect(await failAgentOrphanRuns(user)).toBe(1);
+    expect(await getRun(db, driven.id)).toMatchObject({ status: "failed" });
+  });
+
+  it("of an agent run that waits or ended is closed with the other orphans", async () => {
+    const session = await createSession(user, { investigationId: null, title: "Teste", provider: "anthropic", model: "m" });
+    const agentRun = await createRun(user, { sessionId: session.id, task: "username_search", budget: DEFAULT_BUDGET });
+    const agent: Ctx = { db, actor: `agent:${agentRun.id}` };
+    const driven = await startWmnRun(agent, { username: "ana", info: INFO });
+    await closeRun(agent, agentRun.id, "completed");
+    await failOrphanRuns(user);
+    expect(await getRun(db, driven.id)).toMatchObject({ status: "failed" });
   });
 
   it("says when it stopped before asking every site", async () => {

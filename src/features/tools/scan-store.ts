@@ -6,7 +6,15 @@
 import { create } from "zustand";
 import type { ipc, WmnEvent, WmnObservation, WmnSummary } from "@/lib/ipc";
 import type { Ctx } from "@/repo/core";
-import { failOrphanRuns, failRun, recordWmnRun, startWmnRun, type NewWmnRun, type ToolRun } from "@/repo/tools";
+import {
+  agentScanning,
+  failOrphanRuns,
+  failRun,
+  recordWmnRun,
+  startWmnRun,
+  type NewWmnRun,
+  type ToolRun,
+} from "@/repo/tools";
 import { endText, everySite } from "./results";
 
 export interface Scan {
@@ -84,8 +92,9 @@ export function createScanStore({ ctx, ipc, onEnd, deliveryMs = 10_000 }: ScanDe
     }
 
     async function closeOrphans(): Promise<void> {
+      // Rust stops whatever scan holds its one slot: never the agent's own.
       // Rejects outside the app, where there is no scan to stop.
-      await ipc.wmnCancel().catch(() => false);
+      if (!(await agentScanning(ctx.db))) await ipc.wmnCancel().catch(() => false);
       await failOrphanRuns(ctx, get().scan?.runId);
     }
 

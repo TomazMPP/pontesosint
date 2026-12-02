@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { WmnEvent, WmnObservation, WmnSummary } from "@/lib/ipc";
+import { createRun, createSession, DEFAULT_BUDGET } from "@/repo/agent";
 import type { Ctx } from "@/repo/core";
 import { getRun, listResults, listRuns, startWmnRun, type NewWmnRun } from "@/repo/tools";
 import { createScanStore, type ScanEnd } from "./scan-store";
@@ -218,6 +219,17 @@ describe("recovery", () => {
     await store.getState().recover();
     expect((await getRun(db, left.id))?.status).toBe("failed");
     expect((await getRun(db, run.id))?.status).toBe("running");
+  });
+
+  it("leaves the scan of an agent run in progress alone", async () => {
+    const session = await createSession(ctx, { investigationId: null, title: "Teste", provider: "anthropic", model: "m" });
+    const agentRun = await createRun(ctx, { sessionId: session.id, task: "username_search", budget: DEFAULT_BUDGET });
+    const driven = await startWmnRun({ db, actor: `agent:${agentRun.id}` }, INPUT);
+    const left = await startWmnRun(ctx, INPUT);
+    await open().getState().recover();
+    expect(ipc.wmnCancel).not.toHaveBeenCalled();
+    expect((await getRun(db, driven.id))?.status).toBe("running");
+    expect((await getRun(db, left.id))?.status).toBe("failed");
   });
 
   it("can be tried again after a failure", async () => {
