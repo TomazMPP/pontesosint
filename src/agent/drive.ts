@@ -306,7 +306,7 @@ export class Drive {
   /** Runs the calls nobody ran yet. All are judged before any runs, so none is judged by what another one read. */
   private async runCalls(last: StoredMessage, calls: ToolCallBlock[]): Promise<void> {
     this.run = await mustGetRun(this.deps.db, this.run.id);
-    const state = runState(this.run, this.session, this.messages, this.deps.registry, this.searchProvider);
+    const state = this.state();
     const reads: (() => Promise<void>)[] = [];
     const writes: (() => Promise<void>)[] = [];
     for (const call of calls) {
@@ -380,11 +380,20 @@ export class Drive {
       const output =
         tool.permission === "W2"
           ? await this.runAsPerson(tool, parsed.data, approval, reason)
-          : await tool.run(parsed.data, this.toolCtx(row.id, reason));
+          : await this.runAsApproved(tool, parsed.data, approval, this.toolCtx(row.id, reason));
       if (!edited) return output;
       const forModel = `O usuário aprovou com outra entrada: ${JSON.stringify(parsed.data)}\n${output.forModel}`;
       return { ...output, forModel };
     });
+  }
+
+  /** Nothing leaves to somebody the card did not name, as when the search service changed meanwhile. */
+  private async runAsApproved(tool: AgentTool, input: unknown, { payload }: Approval, ctx: ToolCtx): Promise<ToolOutput> {
+    const now = await tool.approval?.(payload.input, this.state(), this.deps.db);
+    if (now && now.egress?.recipient !== payload.egress?.recipient) {
+      throw new Error("O destino mudou depois do pedido. Nada foi enviado.");
+    }
+    return tool.run(input, ctx);
   }
 
   /** The same description is made again: if the target changed, this is not what was approved. */
@@ -412,6 +421,10 @@ export class Drive {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  private state(): RunState {
+    return runState(this.run, this.session, this.messages, this.deps.registry, this.searchProvider);
+  }
 
   private ctx(reason?: string): Ctx & { actor: `agent:${string}` } {
     return { db: this.deps.db, actor: `agent:${this.run.id}`, reason };

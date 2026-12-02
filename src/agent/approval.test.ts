@@ -230,6 +230,18 @@ describe("editing what will run", () => {
     expect((await getApproval(h.db, approval.id))?.payload.input).toEqual({ query: LONG.trim() });
   });
 
+  it("does not send to a service the card did not show", async () => {
+    const webSearch = vi.spyOn(ipc, "webSearch");
+    const { runId, approval } = await askSearch();
+    expect(approval.payload.egress?.recipient).toBe("Brave");
+    await setSetting(h.user, "agent.search_provider", "tavily");
+    h.provider.add(says("Fim."));
+    await h.runner.decide(approval.id, { status: "approved", editedInput: { query: "ana_souza" } });
+    await h.runner.wait(runId);
+    expect(webSearch).not.toHaveBeenCalled();
+    expect((await h.results(runId))[0]).toMatchObject({ isError: true });
+  });
+
   it("checks the edited input again", async () => {
     const { approval } = await askSearch();
     const decide = (editedInput: unknown) => h.runner.decide(approval.id, { status: "approved", editedInput });
