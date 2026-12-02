@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Plus, StickyNote } from "lucide-react";
 import { useAction, useDb } from "@/app/query";
+import { useUi } from "@/app/store";
 import { NOTE_KIND_LABEL, NOTE_KINDS, type NoteKind } from "@/domain/model";
 import { createNote, updateNote } from "@/repo/notes";
 import { userCtx } from "@/lib/db";
@@ -41,6 +42,8 @@ function Notes({ entityId, investigationId, kinds = NOTE_KINDS, focusNoteId, rea
     (db) => loadNotes(db, { entityId, investigationId }),
     NOTES_SECTION_TABLES,
   );
+  // What is written on a profile belongs to the investigation in progress, like its statements.
+  const active = useUi((s) => s.investigationId);
   const [filter, setFilter] = useState<NoteFilterKind>("all");
   const [showDeleted, setShowDeleted] = useState(false);
   /** Unsaved texts by note id. They outlive the dialog, not the section. */
@@ -63,7 +66,7 @@ function Notes({ entityId, investigationId, kinds = NOTE_KINDS, focusNoteId, rea
     async () => {
       const values = noteValues(draft, editing);
       if (editing) await updateNote(userCtx(), editing.id, values);
-      else await createNote(userCtx(), { ...values, investigationId });
+      else await createNote(userCtx(), { ...values, investigationId: investigationId ?? active });
       keepDraft(null);
       close();
       if (filter !== "all" && filter !== draft.kind) setFilter("all");
