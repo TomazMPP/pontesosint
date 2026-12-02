@@ -112,6 +112,8 @@ export interface CanvasFilters {
   otherInvestigations: boolean;
   membersOnly: boolean;
   mode: "dim" | "hide";
+  /** Puts the confidence on the edge labels. */
+  showConfidence: boolean;
 }
 
 export const DEFAULT_FILTERS: CanvasFilters = {
@@ -122,6 +124,7 @@ export const DEFAULT_FILTERS: CanvasFilters = {
   otherInvestigations: false,
   membersOnly: false,
   mode: "dim",
+  showConfidence: false,
 };
 
 function subset<T extends string>(value: unknown, allowed: readonly T[]): T[] | null {
@@ -141,6 +144,7 @@ export function parseFilters(value: unknown): CanvasFilters {
     otherInvestigations: f.otherInvestigations === true,
     membersOnly: f.membersOnly === true,
     mode: f.mode === "hide" ? "hide" : "dim",
+    showConfidence: f.showConfidence === true,
   };
 }
 
