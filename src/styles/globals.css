@@ -1,0 +1,274 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Pontes OSINT — design tokens.
+ * Direction: the minimal register ("mono" skin) of the landing design system,
+ * tuned for a dense desktop tool. Ink is the only accent; emphasis comes from
+ * inversion, weight and text colour, never hue. Hue is reserved for two jobs:
+ * real errors and the entity categories on the canvas. Dark is the default.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --neutral-chroma: 0.006;
+  --radius: 0.5rem;
+
+  --background: oklch(0.975 calc(var(--neutral-chroma) * 0.7) 80);
+  --foreground: oklch(0.17 var(--neutral-chroma) 80);
+  --card: oklch(0.995 0.002 80);
+  --popover: oklch(0.995 0.002 80);
+  --sunken: oklch(0.945 var(--neutral-chroma) 80);
+  --sidebar: oklch(0.955 var(--neutral-chroma) 80);
+  --primary: var(--foreground);
+  --primary-foreground: oklch(0.985 0.002 80);
+  --muted: var(--sunken);
+  --muted-foreground: oklch(0.45 var(--neutral-chroma) 80);
+  --faint-foreground: oklch(0.6 var(--neutral-chroma) 80);
+  --accent: oklch(0.935 var(--neutral-chroma) 80);
+  --destructive: oklch(0.55 0.17 27);
+  --warning: oklch(0.62 0.13 70);
+  --border: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --border-strong: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --ring: color-mix(in oklab, var(--foreground) 55%, transparent);
+  --selection: color-mix(in oklab, var(--foreground) 14%, transparent);
+
+  --e1: 0 1px 2px rgb(30 25 20 / 0.05), 0 0 0 1px var(--border);
+  --e2: 0 1px 2px rgb(30 25 20 / 0.05), 0 6px 16px -6px rgb(30 25 20 / 0.12), 0 0 0 1px var(--border);
+  --e3: 0 2px 4px rgb(30 25 20 / 0.06), 0 20px 44px -14px rgb(30 25 20 / 0.28), 0 0 0 1px var(--border);
+  --top: inset 0 1px 0 rgb(255 255 255 / 0.9);
+
+  /* Entity categories (canvas, avatars, legends). Same lightness, distinct hue. */
+  --cat-person: oklch(0.6 0.13 250);
+  --cat-account: oklch(0.6 0.13 300);
+  --cat-organization: oklch(0.6 0.11 200);
+  --cat-email: oklch(0.62 0.12 160);
+  --cat-phone: oklch(0.62 0.12 130);
+  --cat-domain: oklch(0.62 0.12 90);
+  --cat-url: oklch(0.62 0.12 60);
+  --cat-location: oklch(0.6 0.13 30);
+  --cat-event: oklch(0.6 0.13 0);
+  --cat-document: oklch(0.58 0.02 80);
+  --cat-image: oklch(0.6 0.1 340);
+  --cat-other: oklch(0.55 0.01 80);
+
+  --dur-1: 100ms;
+  --dur-2: 150ms;
+  --dur-3: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: light;
+}
+
+.dark {
+  --background: oklch(0.155 calc(var(--neutral-chroma) * 0.8) 80);
+  --foreground: oklch(0.93 calc(var(--neutral-chroma) / 2) 80);
+  --card: oklch(0.19 var(--neutral-chroma) 80);
+  --popover: oklch(0.205 var(--neutral-chroma) 80);
+  --sunken: oklch(0.13 var(--neutral-chroma) 80);
+  --sidebar: oklch(0.14 var(--neutral-chroma) 80);
+  --primary-foreground: oklch(0.17 var(--neutral-chroma) 80);
+  --muted-foreground: oklch(0.7 var(--neutral-chroma) 80);
+  --faint-foreground: oklch(0.55 var(--neutral-chroma) 80);
+  --accent: oklch(0.235 var(--neutral-chroma) 80);
+  --destructive: oklch(0.68 0.18 27);
+  --warning: oklch(0.75 0.13 75);
+  --border: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --border-strong: color-mix(in oklab, var(--foreground) 15%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 13%, transparent);
+
+  --e1: 0 1px 2px rgb(0 0 0 / 0.5), 0 0 0 1px var(--border);
+  --e2: 0 8px 20px -6px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border);
+  --e3: 0 24px 56px -16px rgb(0 0 0 / 0.8), 0 0 0 1px var(--border-strong);
+  --top: inset 0 1px 0 rgb(255 255 255 / 0.05);
+
+  --cat-person: oklch(0.72 0.12 250);
+  --cat-account: oklch(0.72 0.12 300);
+  --cat-organization: oklch(0.72 0.1 200);
+  --cat-email: oklch(0.74 0.11 160);
+  --cat-phone: oklch(0.74 0.11 130);
+  --cat-domain: oklch(0.76 0.11 90);
+  --cat-url: oklch(0.74 0.11 60);
+  --cat-location: oklch(0.72 0.12 30);
+  --cat-event: oklch(0.72 0.12 0);
+  --cat-document: oklch(0.72 0.02 80);
+  --cat-image: oklch(0.72 0.1 340);
+  --cat-other: oklch(0.66 0.01 80);
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-sunken: var(--sunken);
+  --color-sidebar: var(--sidebar);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint-foreground: var(--faint-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-cat-person: var(--cat-person);
+  --color-cat-account: var(--cat-account);
+  --color-cat-organization: var(--cat-organization);
+  --color-cat-email: var(--cat-email);
+  --color-cat-phone: var(--cat-phone);
+  --color-cat-domain: var(--cat-domain);
+  --color-cat-url: var(--cat-url);
+  --color-cat-location: var(--cat-location);
+  --color-cat-event: var(--cat-event);
+  --color-cat-document: var(--cat-document);
+  --color-cat-image: var(--cat-image);
+  --color-cat-other: var(--cat-other);
+
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-e1: var(--e1);
+  --shadow-e2: var(--e2);
+  --shadow-e3: var(--e3);
+
+  /* Desktop density: 13px UI text, 14px reading text. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+
+  --ease-out: var(--ease-out);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-feature-settings: "cv11", "ss01";
+    overflow: hidden;
+    user-select: none;
+  }
+  /* Content is selectable; chrome is not. */
+  :where(input, textarea, [contenteditable], .selectable, .selectable *) {
+    user-select: text;
+  }
+  ::selection {
+    background: var(--selection);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  code,
+  kbd,
+  .font-mono {
+    font-feature-settings: "zero" 1;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--foreground) 24%, transparent);
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Epistemic status markers: shape, not hue. */
+  .status-fact {
+    background: var(--foreground);
+    border: 1px solid var(--foreground);
+  }
+  .status-claim {
+    background: transparent;
+    border: 1px solid var(--foreground);
+  }
+  .status-inference {
+    background: transparent;
+    border: 1px dashed var(--muted-foreground);
+  }
+  .status-hypothesis {
+    border: 1px dotted var(--muted-foreground);
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in oklab, var(--foreground) 35%, transparent) 0 1px,
+      transparent 1px 3px
+    );
+  }
+  .hatch {
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in oklab, var(--foreground) 8%, transparent) 0 1px,
+      transparent 1px 6px
+    );
+  }
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
