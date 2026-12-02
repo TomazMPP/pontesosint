@@ -4,9 +4,11 @@
  */
 import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 
+const DESKTOP_ONLY = "Disponível apenas no app desktop.";
+
 /** Native commands exist only inside the desktop app (not in the browser preview). */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
-  if (!isTauri()) return Promise.reject(new Error("Disponível apenas no app desktop."));
+  if (!isTauri()) return Promise.reject(new Error(DESKTOP_ONLY));
   return tauriInvoke<T>(cmd, args);
 }
 
@@ -99,6 +101,104 @@ export interface WmnSummary {
   stopped: "cancelled" | "run_timeout" | null;
 }
 
+// ------------------------------------------------------------------ agent
+
+export type LlmProvider = "anthropic" | "openai" | "openrouter" | "ollama";
+export type SearchProvider = Extract<SecretName, "brave" | "tavily" | "exa">;
+
+export interface LlmRequest {
+  /** `agent_run` row that is `running`. */
+  runId: string;
+  provider: LlmProvider;
+  path: "/v1/messages" | "/v1/chat/completions" | "/api/v1/chat/completions";
+  /** Only `accept` and the `anthropic-*` version headers get through; Rust adds the key. */
+  headers: [string, string][];
+  /** The exact JSON that leaves. */
+  body: string;
+}
+
+export interface LlmResponse {
+  egressId: string;
+  status: number;
+  retryAfter: string | null;
+  bytes: number;
+  /** Body of a response that is not a success, cut at 64 KB. */
+  errorBody: string | null;
+}
+
+/** How a network tool ended. `refused`: our own rules stopped it. */
+export type NetOutcome = "ok" | "blocked" | "rate_limited" | "refused" | "error";
+
+/** A page as text. Every text field comes from outside. */
+export interface FetchedPage {
+  outcome: NetOutcome;
+  /** Short code of our own, for example `private_address`. */
+  detail: string | null;
+  url: string;
+  finalUrl: string;
+  httpStatus: number | null;
+  mime: string | null;
+  title: string | null;
+  /** `null` when there is no page or it is not text. */
+  text: string | null;
+  textTruncated: boolean;
+  /** Raw body in the vault. */
+  sha256: string | null;
+  size: number | null;
+  /** The vault has only the start of the page. */
+  truncated: boolean;
+  collectedAt: string | null;
+  /** Rows of `agent_egress`, one per request, redirects included. */
+  egressIds: string[];
+}
+
+/** Every text field comes from outside. */
+export interface SearchResults {
+  outcome: NetOutcome;
+  detail: string | null;
+  provider: SearchProvider;
+  query: string;
+  httpStatus: number | null;
+  results: { title: string; url: string; snippet: string }[];
+  collectedAt: string;
+  egressId: string | null;
+}
+
+/** The error is the budget of the run, which ends as `limit_reached`. */
+export function isRunLimit(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.startsWith("Limite da execução atingido");
+}
+
+/** Setting that, when `true`, keeps the runs of an investigation on the local provider. */
+export function localOnlyKey(investigationId: string): string {
+  return `agent.local_only.${investigationId}`;
+}
+
+/**
+ * Streams a model response. Large chunks may arrive after the command answers,
+ * so this waits for all of them.
+ */
+async function llmRequest(request: LlmRequest, onChunk: (bytes: Uint8Array) => void): Promise<LlmResponse> {
+  if (!isTauri()) throw new Error(DESKTOP_ONLY);
+  let received = 0;
+  let check = () => {};
+  const channel = new Channel<ArrayBuffer>((chunk) => {
+    onChunk(new Uint8Array(chunk));
+    received += chunk.byteLength;
+    check();
+  });
+  const response = await invoke<LlmResponse>("llm_request", { ...request, onChunk: channel });
+  const expected = response.errorBody === null ? response.bytes : 0;
+  await new Promise<void>((resolve) => {
+    check = () => {
+      if (received >= expected) resolve();
+    };
+    check();
+  });
+  return response;
+}
+
 export const ipc = {
   /** Opens the native picker and copies the chosen files into the vault. */
   importFiles: () => invoke<ImportedFile[]>("vault_import_files"),
@@ -118,6 +218,15 @@ export const ipc = {
     invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) }),
   /** Stops the scan in progress. `false` when there is none. */
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
+  llmRequest,
+  /** Cancels an agent run for good, model and network tools. `false` when nothing was in flight. */
+  llmCancel: (runId: string) => invoke<boolean>("llm_cancel", { runId }),
+  /** The tool call is an `agent_tool_call` row that is `running`. */
+  webSearch: (runId: string, toolCallId: string, provider: SearchProvider, query: string) =>
+    invoke<SearchResults>("web_search", { runId, toolCallId, provider, query }),
+  /** The tool call is an `agent_tool_call` row that is `running`. */
+  fetchUrl: (runId: string, toolCallId: string, url: string) =>
+    invoke<FetchedPage>("fetch_url", { runId, toolCallId, url }),
 };
 
 /** Reads a vault blob as text (UTF-8). */
