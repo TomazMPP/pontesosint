@@ -28,7 +28,7 @@ export function originOf(actor: Actor): Origin {
   return actor.startsWith("agent:") ? "agent" : "tool";
 }
 
-export function isMachine(actor: Actor): boolean {
+export function isMachine(actor: string): boolean {
   return actor.startsWith("agent:") || actor.startsWith("tool:");
 }
 

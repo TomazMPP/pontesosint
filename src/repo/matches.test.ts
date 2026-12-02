@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Entity } from "@/domain/model";
+import type { Entity, Status } from "@/domain/model";
 import { MemoryDriver } from "@/lib/db/testing";
 import { entityHistory, rowHistory } from "./audit";
 import { PermissionError, type Ctx } from "./core";
@@ -19,7 +19,7 @@ import {
   undoDecision,
   type Signal,
 } from "./matches";
-import { addAttribute, addRelation } from "./statements";
+import { addAttribute, addRelation, retractRelation, updateRelation } from "./statements";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -34,7 +34,7 @@ beforeEach(() => {
 const person = async (label: string) => (await createEntity(user, { type: "person", label })).entity;
 const account = async (platform: string, handle: string, platform_id?: string) =>
   (await createEntity(user, { type: "account", data: { platform, handle, platform_id } })).entity;
-const owns = (owner: Entity, target: Entity, status: "fact" | "claim" = "claim", evidenceIds?: string[]) =>
+const owns = (owner: Entity, target: Entity, status: Status = "claim", evidenceIds?: string[]) =>
   addRelation(user, { sourceId: owner.id, targetId: target.id, type: "owns_account", status, evidenceIds });
 
 const SAME = { judgement: "positive", tier: "possible", rationale: "Conferi as contas" } as const;
@@ -103,6 +103,45 @@ describe("computeSignals", () => {
     expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:one_way_link:medium"]);
     await link(y, x);
     expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:mutual_link:strong"]);
+  });
+
+  it("does not take one shared account for two with the same platform id", async () => {
+    const [a, b] = [await person("Ana"), await person("Beatriz")];
+    const shared = await account("github", "anadev", "42");
+    await owns(a, shared, "hypothesis");
+    await owns(b, shared, "hypothesis");
+    const signals = await computeSignals(db, a.id, b.id);
+    expect(names(signals)).toEqual(["for:shared_link:weak"]);
+    expect(assess(signals).allowed).toEqual(["possible"]);
+  });
+
+  it("keeps what comes from a guessed account weak", async () => {
+    const [a, b] = [await person("Ana"), await person("Beatriz")];
+    const [x, y] = [await account("github", "anadev", "42"), await account("github", "ana-nova")];
+    await db.execute("UPDATE entity SET data = json_set(data, '$.platform_id', '42') WHERE id = ?", [y.id]);
+    await owns(a, x, "hypothesis");
+    const guess = await owns(b, y, "fact");
+    expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:same_platform_id:weak"]);
+    for (const [from, to] of [[x, y], [y, x]]) {
+      await addRelation(user, { sourceId: from.id, targetId: to.id, type: "links_to", status: "fact" });
+    }
+    expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:same_platform_id:weak", "for:mutual_link:weak"]);
+    await retractRelation(user, guess.id, "Engano");
+    await owns(a, x, "claim");
+    await owns(b, y, "claim");
+    expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:same_platform_id:strong", "for:mutual_link:strong"]);
+  });
+
+  it("does not take links of a shared account for links between the two", async () => {
+    const [a, b] = [await person("Ana"), await person("Beatriz")];
+    const [shared, x] = [await account("github", "anadev"), await account("x", "ana")];
+    await owns(a, shared, "fact");
+    await owns(a, x, "fact");
+    await owns(b, shared, "hypothesis");
+    for (const [from, to] of [[x, shared], [shared, x]]) {
+      await addRelation(user, { sourceId: from.id, targetId: to.id, type: "links_to", status: "fact" });
+    }
+    expect(names(await computeSignals(db, a.id, b.id))).toEqual(["for:shared_link:weak"]);
   });
 
   it("finds the same platform id on two account records", async () => {
@@ -234,6 +273,70 @@ describe("proposals", () => {
   });
 });
 
+describe("open pairs", () => {
+  it("forget what was computed for an unsure decision", async () => {
+    const [a, b] = [await person("Ana"), await person("Beatriz")];
+    const shared = await account("github", "anadev");
+    const pair = { aId: a.id, bId: b.id };
+    const mine = await owns(a, shared, "fact");
+    await owns(b, shared, "fact");
+    await decideMatch(user, { ...pair, judgement: "unsure" });
+    expect(names((await getPair(db, a.id, b.id)).signals)).toEqual(["for:shared_verified_link:strong"]);
+    await retractRelation(user, mine.id, "Engano");
+    expect((await getPair(db, a.id, b.id)).signals).toEqual([]);
+    await expect(
+      decideMatch(user, { ...pair, judgement: "positive", tier: "verified", rationale: "Motivo", confirmed: true }),
+    ).rejects.toThrow("sinal forte");
+  });
+
+  it("count a link once when it becomes a fact", async () => {
+    const [a, b] = [await person("Ana"), await person("Beatriz")];
+    const shared = await account("github", "anadev");
+    const links = [await owns(a, shared), await owns(b, shared)];
+    await decideMatch(user, { aId: a.id, bId: b.id, judgement: "unsure" });
+    for (const l of links) await updateRelation(user, l.id, { status: "fact" });
+    expect(names((await getPair(db, a.id, b.id)).signals)).toEqual(["for:shared_verified_link:strong"]);
+  });
+
+  it("replace what an earlier decision computed and keep it in the history", async () => {
+    const [a, b] = [await person("Ana"), await person("Ana")];
+    const j = await same(a, b);
+    await decideMatch(user, { aId: a.id, bId: b.id, judgement: "unsure" });
+    await addAttribute(user, { entityId: a.id, prop: "birth_date", value: "1990" });
+    await addAttribute(user, { entityId: b.id, prop: "birth_date", value: "1980" });
+    await different(a, b);
+    expect(names((await getPair(db, a.id, b.id)).signals).sort()).toEqual([
+      "against:birth_conflict:medium",
+      "for:same_name:weak",
+    ]);
+    const stored = await db.select("SELECT id FROM match_signal WHERE judgement_id = ?", [j.id]);
+    expect(stored).toHaveLength(2);
+    const [last] = await rowHistory(db, "match_judgement", j.id);
+    expect(last.before).toContain("same_name");
+  });
+
+  it("keep a computed signal whatever a machine reports under its name", async () => {
+    const [a, b] = [await account("github", "anadev"), await account("x", "anadev")];
+    const report = { direction: "against", strength: "weak", detail: "GitHub e X" } as const;
+    await proposeMatch(agent, {
+      aId: a.id,
+      bId: b.id,
+      signals: [
+        { ...report, signal: "different_platform" },
+        { ...report, direction: "for", strength: "medium", signal: "Username igual" },
+      ],
+    });
+    const { signals } = await getPair(db, a.id, b.id);
+    expect(names(signals)).toEqual([
+      "for:same_username:weak",
+      "against:different_platform:strong",
+      "against:manual:weak",
+      "for:Username igual:weak",
+    ]);
+    expect(assess(signals).allowed).toEqual(["possible"]);
+  });
+});
+
 describe("decisions", () => {
   it("makes the oldest record the root and rewrites no statement", async () => {
     const [a, b] = [await person("Ana"), await person("Ana S.")];
@@ -322,6 +425,66 @@ describe("decisions", () => {
     await deleteEntity(user, b.id);
     expect((await resolvedGroup(db, a.id)).members).toEqual([]);
     await expect(same(b, c)).rejects.toThrow("excluído");
+  });
+
+  it("a deleted record still holds its group, and its decisions can be undone", async () => {
+    const [a, b, c, d] = [await person("A"), await person("B"), await person("C"), await person("D")];
+    await same(a, b);
+    await same(b, c);
+    await different(b, d);
+    await deleteEntity(user, b.id);
+
+    const group = await resolvedGroup(db, a.id);
+    expect(group.members.map((m) => m.id)).toEqual([c.id]);
+    expect(group.links).toHaveLength(2);
+    expect(group.links.flatMap((l) => [l.a, l.b]).filter((e) => e.deleted).map((e) => e.label)).toEqual(["B", "B"]);
+    expect(await listCandidatePairs(db)).toEqual([]);
+
+    await expect(same(a, d)).rejects.toThrow("B (excluído) e D");
+    expect(await listJudgements(db, { judgement: "negative" })).toEqual([]);
+    const [veto] = await listJudgements(db, { judgement: "negative", includeDeleted: true });
+    await undoDecision(user, veto.id);
+    await same(a, d);
+
+    for (const l of group.links) await undoDecision(user, l.id);
+    expect((await resolvedGroup(db, a.id)).members.map((m) => m.id)).toEqual([d.id]);
+    expect([await canonical(b), await canonical(c)]).toEqual([null, null]);
+  });
+
+  it("hides open pairs of deleted records", async () => {
+    const [a, b] = [await person("Ana"), await person("Bia")];
+    await proposeMatch(agent, { aId: a.id, bId: b.id });
+    expect(await listCandidatePairs(db)).toHaveLength(1);
+    await deleteEntity(user, b.id);
+    expect(await listCandidatePairs(db)).toEqual([]);
+  });
+
+  it("undoing puts what a machine proposed back up for decision", async () => {
+    const [a, b] = [await person("Ana"), await person("Bia")];
+    const j = await proposeMatch(agent, {
+      aId: a.id,
+      bId: b.id,
+      rationale: "Mesma cidade",
+      signals: [{ direction: "for", strength: "medium", detail: "Mesma cidade" }],
+    });
+    await same(a, b);
+    await undoDecision(user, j.id);
+    const pair = await getPair(db, a.id, b.id);
+    expect(pair.judgement).toMatchObject({
+      judgement: "pending",
+      tier: null,
+      rationale: "Mesma cidade",
+      proposed_by: "agent:run1",
+      decided_by: null,
+      deleted_at: null,
+    });
+    expect(names(pair.signals)).toEqual(["for:manual:medium"]);
+    expect(await listCandidatePairs(db)).toHaveLength(1);
+    expect([await canonical(a), await canonical(b)]).toEqual([null, null]);
+    expect((await rowHistory(db, "match_judgement", j.id)).map((h) => h.action)).toContain("unmerge");
+
+    await undoDecision(user, j.id);
+    expect(await listCandidatePairs(db)).toEqual([]);
   });
 
   it("describes the decision that holds the group", async () => {

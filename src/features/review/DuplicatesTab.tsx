@@ -11,6 +11,7 @@ import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { PAIR_TABLES, isClosed, listCandidatePairs, listJudgements, orderPair } from "@/repo/matches";
 import { PairCompare } from "./PairCompare";
+import { endLabel } from "./identity";
 import { candidateRows, judgementRows, type PairRow } from "./pair-rows";
 
 type View = "open" | "decided";
@@ -24,7 +25,9 @@ const columns: Column<PairRow>[] = [
         {[row.a, row.b].map((end) => (
           <span key={end.id} className="flex min-w-0 items-center gap-1.5 text-sm">
             <EntityIcon type={end.type} className="size-3 shrink-0" />
-            <span className="truncate">{end.label}</span>
+            <span className="truncate" title={endLabel(end)}>
+              {endLabel(end)}
+            </span>
           </span>
         ))}
         {row.lines.map((line) => (
@@ -49,7 +52,7 @@ export function DuplicatesTab({
   const [view, setView] = useState<View>("open");
   const paneRef = useRef<HTMLElement>(null);
   const candidates = useDb(["review", "duplicates"], listCandidatePairs, PAIR_TABLES);
-  const judgements = useDb(["review", "judgements"], (db) => listJudgements(db), PAIR_TABLES);
+  const judgements = useDb(["review", "judgements"], (db) => listJudgements(db, { includeDeleted: true }), PAIR_TABLES);
 
   const open = useMemo(() => candidates.data && candidateRows(candidates.data), [candidates.data]);
   const decided = useMemo(() => judgements.data && judgementRows(judgements.data.filter(isClosed)), [judgements.data]);

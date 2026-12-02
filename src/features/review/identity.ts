@@ -1,6 +1,6 @@
 /** Words of the identity decisions: signals, tiers, reasons and outcomes. */
 import { actorLabel, propLabel, type EntityType, type Judgement, type MatchTier } from "@/domain/model";
-import type { PairReason, SignalStrength } from "@/repo/matches";
+import type { PairEnd, PairReason, SignalStrength } from "@/repo/matches";
 
 const SIGNAL_LABEL: Record<string, string> = {
   same_platform_id: "Mesmo ID de plataforma",
@@ -43,6 +43,8 @@ export function judgementLabel(judgement: Judgement, type: EntityType): string {
   if (judgement === "unsure") return "Inconclusivo";
   return decisionLabels(type)[judgement];
 }
+
+export const endLabel = (end: PairEnd) => (end.deleted ? `${end.label} (excluído)` : end.label);
 
 export function reasonText(r: PairReason): string {
   if (r.reason === "proposed") return `Proposto por: ${actorLabel(r.value)}`;

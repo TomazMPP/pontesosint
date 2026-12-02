@@ -9,7 +9,7 @@ import { MATCH_TIER_LABEL, actorLabel } from "@/domain/model";
 import { userCtx } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { MATCH_TABLES, resolvedGroup, undoDecision, type JudgementView } from "@/repo/matches";
-import { decisionLabels } from "./identity";
+import { decisionLabels, endLabel } from "./identity";
 
 export interface IdentityGroupProps {
   entityId: string;
@@ -18,7 +18,7 @@ export interface IdentityGroupProps {
 export function IdentityGroup({ entityId }: IdentityGroupProps) {
   const { data } = useDb(["identity-group", entityId], (db) => resolvedGroup(db, entityId), MATCH_TABLES);
   const [undoing, setUndoing] = useState<JudgementView | null>(null);
-  if (!data || data.members.length === 0) return null;
+  if (!data || data.links.length === 0) return null;
 
   return (
     <ul aria-label="Identidade resolvida" className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -29,7 +29,7 @@ export function IdentityGroup({ entityId }: IdentityGroupProps) {
             <Equal className="size-3 shrink-0" aria-hidden />
             <span>{decisionLabels(link.a.type).positive}</span>
             {others.map((end) => (
-              <EntityChip key={end.id} {...end} className="max-w-56 text-xs" />
+              <EntityChip key={end.id} id={end.id} type={end.type} label={endLabel(end)} className="max-w-56 text-xs" />
             ))}
             {link.tier && <span>· {MATCH_TIER_LABEL[link.tier]}</span>}
             {link.decided_by && <span>· {actorLabel(link.decided_by)}</span>}
@@ -41,7 +41,7 @@ export function IdentityGroup({ entityId }: IdentityGroupProps) {
             <Button
               variant="ghost"
               size="xs"
-              aria-label={`Desfazer a união com ${others.map((end) => end.label).join(" e ")}`}
+              aria-label={`Desfazer a união com ${others.map(endLabel).join(" e ")}`}
               onClick={() => setUndoing(link)}
             >
               Desfazer

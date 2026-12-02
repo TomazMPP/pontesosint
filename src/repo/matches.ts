@@ -22,6 +22,7 @@ import {
   assertHuman,
   auditStmt,
   commit,
+  deleteStmt,
   insertStmt,
   isMachine,
   mustGet,
@@ -34,6 +35,7 @@ import {
   type Values,
 } from "./core";
 import { parseEntity } from "./entities";
+import { aboutParams, EVIDENCE_ABOUT } from "./evidence";
 import { findDuplicateCandidates, type DuplicateGroup } from "./search";
 
 export const MATCH_TABLES = ["match_judgement", "match_signal", "entity"];
@@ -50,6 +52,23 @@ const STRENGTH_BITS: Record<SignalStrength, number> = { strong: 8, medium: 4, we
 
 /** Name of the signals a person writes by hand; the text is in `detail`. */
 export const MANUAL_SIGNAL = "manual";
+
+/** Kinds that only the comparison of two records produces. */
+const COMPUTED_SIGNALS = new Set([
+  "same_platform_id",
+  "shared_verified_link",
+  "shared_link",
+  "mutual_link",
+  "one_way_link",
+  "same_avatar",
+  "same_website",
+  "same_name",
+  "same_username",
+  "birth_conflict",
+  "location_conflict",
+  "different_platform",
+  "different_platform_id",
+]);
 
 export interface Signal {
   signal: string;
@@ -139,6 +158,8 @@ export interface MatchProfile {
   relations: ProfileRelation[];
   /** Accounts the record owns, or the record itself when it is an account. */
   accounts: Entity[];
+  /** Accounts the record owns only by hypothesis: what they show stays weak. */
+  guessed: Set<string>;
   /** Links between accounts and records, from this side outwards. */
   links: { source_id: string; target_id: string; status: Status; id: string }[];
   evidence: ProfileEvidence[];
@@ -175,12 +196,13 @@ async function loadProfile(db: SqlDriver, entity: Entity): Promise<MatchProfile>
     ),
     db.select<ProfileEvidence>(
       `SELECT ev.id, ev.title, ev.collected_at FROM evidence ev
-       JOIN evidence_entity ee ON ee.evidence_id = ev.id WHERE ee.entity_id = ? AND ev.deleted_at IS NULL
-       ORDER BY ev.collected_at DESC`,
-      [id],
+       WHERE ev.deleted_at IS NULL AND ev.id IN (${EVIDENCE_ABOUT}) ORDER BY ev.collected_at DESC`,
+      aboutParams(id),
     ),
   ]);
   const accounts = entity.type === "account" ? [entity] : accountRows.map(parseEntity);
+  const owned = accepted(relations).filter((r) => r.direction === "out" && r.type === "owns_account");
+  const sure = new Set(owned.filter((r) => r.status !== "hypothesis").map((r) => r.other_id));
   const sources = [...new Set([id, ...accounts.map((a) => a.id)])];
   const statements = [...attributes, ...relations].map((s) => s.id);
   const [links, cited] = await Promise.all([
@@ -202,6 +224,7 @@ async function loadProfile(db: SqlDriver, entity: Entity): Promise<MatchProfile>
     attributes: attributes.map((a) => ({ ...a, qualifiers: parseJson(a.qualifiers, {}) })),
     relations: relations.map((r) => ({ ...r, qualifiers: parseJson(r.qualifiers, {}) })),
     accounts,
+    guessed: new Set(owned.map((r) => r.other_id).filter((x) => !sure.has(x))),
     links,
     evidence,
     support: new Map(cited.map((c) => [c.target_id, c.evidence_id])),
@@ -240,6 +263,8 @@ const handleOf = (e: Entity) => (e.data.handle ? normalizeHandle(String(e.data.h
 interface PlatformId {
   platform: string;
   id: string;
+  /** The record that carries the id. */
+  account: string;
 }
 
 /** Ids given by platforms to the accounts of a record. */
@@ -248,19 +273,27 @@ function platformIds(p: MatchProfile): PlatformId[] {
   for (const account of p.accounts) {
     const platform = platformOf(account);
     if (!platform) continue;
-    if (account.data.platform_id) out.push({ platform, id: String(account.data.platform_id).trim() });
+    if (account.data.platform_id) out.push({ platform, id: String(account.data.platform_id).trim(), account: account.id });
   }
   const own = platformOf(p.entity);
-  if (own) for (const a of valuesOf(p, ["platform_id"])) out.push({ platform: own, id: a.value.trim() });
+  if (own) {
+    for (const a of valuesOf(p, ["platform_id"])) out.push({ platform: own, id: a.value.trim(), account: p.entity.id });
+  }
   return out;
 }
 
+/** One id on two account records. The same account on both sides is a shared link, not this. */
 function samePlatformId(a: MatchProfile, b: MatchProfile): Signal[] {
   const theirs = platformIds(b);
-  const hit = platformIds(a).find((x) => theirs.some((y) => y.platform === x.platform && y.id === x.id));
-  return hit
-    ? [makeSignal("same_platform_id", "for", "strong", `${hit.id} em ${platformLabel(hit.platform)}`)]
-    : [];
+  const hits = platformIds(a).flatMap((x) =>
+    theirs
+      .filter((y) => y.platform === x.platform && y.id === x.id && y.account !== x.account)
+      .map((y) => ({ ...x, guess: a.guessed.has(x.account) || b.guessed.has(y.account) })),
+  );
+  const hit = hits.find((h) => !h.guess) ?? hits[0];
+  if (!hit) return [];
+  const detail = `${hit.id} em ${platformLabel(hit.platform)}`;
+  return [makeSignal("same_platform_id", "for", hit.guess ? "weak" : "strong", detail)];
 }
 
 /** Both records point to the same account, e-mail, phone or domain. */
@@ -292,16 +325,23 @@ function sharedLinks(a: MatchProfile, b: MatchProfile): Signal[] {
 function accountLinks(a: MatchProfile, b: MatchProfile): Signal[] {
   // Two accounts that link to each other share an owner; they are not one record.
   if (a.entity.type === "account") return [];
-  const ids = (p: MatchProfile) => new Set([p.entity.id, ...p.accounts.map((x) => x.id)]);
-  const there = a.links.filter((l) => ids(b).has(l.target_id));
-  const back = b.links.filter((l) => ids(a).has(l.target_id));
+  // A shared account belongs to both, so its links say nothing about the other side.
+  const shared = new Set(a.accounts.map((x) => x.id).filter((id) => b.accounts.some((y) => y.id === id)));
+  const ids = (p: MatchProfile) =>
+    new Set([p.entity.id, ...p.accounts.map((x) => x.id)].filter((id) => !shared.has(id)));
+  const [mine, theirs] = [ids(a), ids(b)];
+  const there = a.links.filter((l) => mine.has(l.source_id) && theirs.has(l.target_id));
+  const back = b.links.filter((l) => theirs.has(l.source_id) && mine.has(l.target_id));
   if (there.length === 0 && back.length === 0) return [];
-  const isFact = (l: { status: Status }) => l.status === "fact";
+  const sure = (l: MatchProfile["links"][number]) =>
+    ![l.source_id, l.target_id].some((id) => a.guessed.has(id) || b.guessed.has(id));
+  const isFact = (l: MatchProfile["links"][number]) => l.status === "fact" && sure(l);
   if (there.length && back.length) {
-    const verified = there.some(isFact) && back.some(isFact);
-    return verified
-      ? [makeSignal("mutual_link", "for", "strong", "Links nos dois sentidos, ambos registrados como fato")]
-      : [makeSignal("mutual_link", "for", "medium", "Links nos dois sentidos, ainda não verificados")];
+    if (there.some(isFact) && back.some(isFact)) {
+      return [makeSignal("mutual_link", "for", "strong", "Links nos dois sentidos, ambos registrados como fato")];
+    }
+    const strength = there.some(sure) && back.some(sure) ? "medium" : "weak";
+    return [makeSignal("mutual_link", "for", strength, "Links nos dois sentidos, ainda não verificados")];
   }
   const checked = [...there, ...back].some(isFact);
   return [makeSignal("one_way_link", "for", checked ? "medium" : "weak", "Link em um sentido só")];
@@ -426,6 +466,8 @@ export interface PairEnd {
   id: string;
   label: string;
   type: EntityType;
+  /** Only where deleted records are asked for. */
+  deleted?: boolean;
 }
 
 export interface JudgementView extends MatchJudgement {
@@ -464,11 +506,14 @@ const storedSignals = (db: SqlDriver, judgementId: string) =>
 export interface JudgementFilter {
   judgement?: Judgement | Judgement[];
   entityId?: string;
+  /** Adds the judgements about deleted records, which still hold groups together. */
+  includeDeleted?: boolean;
 }
 
 export async function listJudgements(db: SqlDriver, f: JudgementFilter = {}): Promise<JudgementView[]> {
-  const where = ["m.deleted_at IS NULL", "a.deleted_at IS NULL", "b.deleted_at IS NULL"];
+  const where = ["m.deleted_at IS NULL"];
   const params: SqlParam[] = [];
+  if (!f.includeDeleted) where.push("a.deleted_at IS NULL", "b.deleted_at IS NULL");
   if (f.judgement) {
     const list = Array.isArray(f.judgement) ? f.judgement : [f.judgement];
     where.push(`m.judgement IN (${marks(list)})`);
@@ -478,18 +523,21 @@ export async function listJudgements(db: SqlDriver, f: JudgementFilter = {}): Pr
     where.push("(m.a_id = ? OR m.b_id = ?)");
     params.push(f.entityId, f.entityId);
   }
-  const rows = await db.select<
-    MatchJudgement & { a_label: string; a_type: EntityType; b_label: string; b_type: EntityType }
-  >(
-    `SELECT m.*, a.label AS a_label, a.type AS a_type, b.label AS b_label, b.type AS b_type
+  type End = { label: string; type: EntityType; deleted: number };
+  type Row = MatchJudgement & { [K in keyof End as `a_${K}` | `b_${K}`]: End[K] };
+  const rows = await db.select<Row>(
+    `SELECT m.*, a.label AS a_label, a.type AS a_type, a.deleted_at IS NOT NULL AS a_deleted,
+            b.label AS b_label, b.type AS b_type, b.deleted_at IS NOT NULL AS b_deleted
      FROM match_judgement m JOIN entity a ON a.id = m.a_id JOIN entity b ON b.id = m.b_id
      WHERE ${where.join(" AND ")} ORDER BY coalesce(m.decided_at, m.created_at) DESC, m.id DESC`,
     params,
   );
-  return rows.map(({ a_label, a_type, b_label, b_type, ...m }) => ({
+  const end = (id: string, label: string, type: EntityType, deleted: number): PairEnd =>
+    deleted ? { id, label, type, deleted: true } : { id, label, type };
+  return rows.map(({ a_label, a_type, a_deleted, b_label, b_type, b_deleted, ...m }) => ({
     ...m,
-    a: { id: m.a_id, label: a_label, type: a_type },
-    b: { id: m.b_id, label: b_label, type: b_type },
+    a: end(m.a_id, a_label, a_type, a_deleted),
+    b: end(m.b_id, b_label, b_type, b_deleted),
   }));
 }
 
@@ -561,8 +609,11 @@ async function regroup(db: SqlDriver, a: string, b: string, positive: boolean) {
 }
 
 async function labelPair(db: SqlDriver, e: Edge): Promise<string> {
-  const ends = await endsOf(db, [e.a_id, e.b_id]);
-  return ends.map((x) => x.label).join(" e ");
+  const ends = await db.select<{ label: string; deleted: number }>(
+    "SELECT label, deleted_at IS NOT NULL AS deleted FROM entity WHERE id IN (?, ?) ORDER BY created_at, id",
+    [e.a_id, e.b_id],
+  );
+  return ends.map((x) => (x.deleted ? `${x.label} (excluído)` : x.label)).join(" e ");
 }
 
 /** Refuses a decision that contradicts what was decided about other pairs. */
@@ -595,14 +646,21 @@ function signalRow(judgementId: string, s: Signal): StoredSignal {
   return { id: newId(), judgement_id: judgementId, ...s };
 }
 
-/** What a machine reports is unverified, so it never counts as a strong signal. */
+/**
+ * What a machine reports is unverified, so it never counts as a strong
+ * signal. The computed kinds come only from the comparison: a report that
+ * names one is kept as a plain signal, and a username stays weak.
+ */
 function signalFrom(ctx: Ctx, input: SignalInput): Signal {
   const detail = input.detail.trim();
   if (!detail) throw new Error("Descreva o sinal");
   if (isMachine(ctx.actor) && input.strength === "strong") {
     throw new PermissionError("Só uma pessoa registra um sinal forte");
   }
-  return makeSignal(input.signal ?? MANUAL_SIGNAL, input.direction, input.strength, detail, input.evidenceId ?? null);
+  const kind = input.signal ?? MANUAL_SIGNAL;
+  const strength = /username/i.test(kind) ? "weak" : input.strength;
+  const signal = COMPUTED_SIGNALS.has(kind) ? MANUAL_SIGNAL : kind;
+  return makeSignal(signal, input.direction, strength, detail, input.evidenceId ?? null);
 }
 
 function newJudgement(ctx: Ctx, a: string, b: string, over: Partial<MatchJudgement> = {}): MatchJudgement {
@@ -698,15 +756,26 @@ export interface PairView {
   alsoJoins: PairEnd[];
 }
 
-const sameSignal = (x: Signal, y: Signal) =>
-  x.signal === y.signal && x.direction === y.direction && x.detail === y.detail;
+interface PairSignals {
+  all: Signal[];
+  /** Computed now. */
+  fresh: Signal[];
+  /** Computed for an earlier decision and out of date. */
+  stale: StoredSignal[];
+}
 
 /** A decided pair keeps the signals it was decided with; an open one is compared again. */
-async function pairSignals(db: SqlDriver, judgement: MatchJudgement | null, a: MatchProfile, b: MatchProfile) {
-  const stored: Signal[] = judgement ? await storedSignals(db, judgement.id) : [];
-  if (isClosed(judgement)) return { all: stored, fresh: [] };
-  const fresh = compareProfiles(a, b).filter((s) => !stored.some((t) => sameSignal(s, t)));
-  return { all: [...fresh, ...stored], fresh };
+async function pairSignals(
+  db: SqlDriver,
+  judgement: MatchJudgement | null,
+  a: MatchProfile,
+  b: MatchProfile,
+): Promise<PairSignals> {
+  const stored = judgement ? await storedSignals(db, judgement.id) : [];
+  if (isClosed(judgement)) return { all: stored, fresh: [], stale: [] };
+  const fresh = compareProfiles(a, b);
+  const stale = stored.filter((s) => COMPUTED_SIGNALS.has(s.signal));
+  return { all: [...fresh, ...stored.filter((s) => !stale.includes(s))], fresh, stale };
 }
 
 export async function getPair(db: SqlDriver, aId: string, bId: string): Promise<PairView> {
@@ -793,36 +862,66 @@ export async function decideMatch(ctx: Ctx, d: MatchDecision): Promise<MatchJudg
   };
   const row: MatchJudgement = current ? { ...current, ...decision } : newJudgement(ctx, ea.id, eb.id, decision);
   const action = positive ? "merge" : current?.judgement === "positive" ? "unmerge" : "review";
+  // Only a closed pair keeps computed signals; an open one is compared again.
+  const { fresh, stale } = isClosed(row) ? signals : { fresh: [], stale: [] };
   const stmts: Statement[] = [
     current
       ? updateStmt("match_judgement", { id: row.id }, decision)
       : insertStmt("match_judgement", rowValues(row)),
-    ...signals.fresh.map((s) => insertStmt("match_signal", rowValues(signalRow(row.id, s)))),
-    auditStmt(ctx, action, "match_judgement", row.id, current, row),
+    ...stale.map((s) => deleteStmt("match_signal", { id: s.id })),
+    ...fresh.map((s) => insertStmt("match_signal", rowValues(signalRow(row.id, s)))),
+    auditStmt(ctx, action, "match_judgement", row.id, stale.length ? { ...current, signals: stale } : current, row),
     ...(await canonicalStmts(ctx, touched, after)),
   ];
   await commit(ctx, stmts, MATCH_TABLES);
   return row;
 }
 
-/** Takes a decision back: the judgement is soft deleted and the groups return to what they were. */
+/** The reasoning of whoever opened the pair, which a decision replaced. */
+async function proposedRationale(db: SqlDriver, judgementId: string): Promise<string | null> {
+  const created = await one<{ after: string | null }>(
+    db,
+    "SELECT after FROM audit_log WHERE tbl = 'match_judgement' AND row_id = ? AND action = 'create' ORDER BY id LIMIT 1",
+    [judgementId],
+  );
+  return parseJson<{ rationale?: string | null }>(created?.after, {}).rationale ?? null;
+}
+
+/**
+ * Takes a decision back and the groups return to what they were. A pair a
+ * machine proposed waits for a decision again; any other, and one nobody
+ * decided, is soft deleted.
+ */
 export async function undoDecision(ctx: Ctx, judgementId: string): Promise<void> {
   assertHuman(ctx, "Desfazer uma decisão de identidade é uma decisão humana");
   const current = await mustGet<MatchJudgement>(ctx.db, "match_judgement", judgementId);
   if (current.deleted_at) return;
   const { after, touched } = await regroup(ctx.db, current.a_id, current.b_id, false);
-  const now = nowIso();
+  const reopen = isMachine(current.proposed_by) && current.judgement !== "pending";
+  const next: Values = reopen
+    ? {
+        judgement: "pending",
+        tier: null,
+        score: null,
+        rationale: await proposedRationale(ctx.db, judgementId),
+        decided_by: null,
+        decided_at: null,
+      }
+    : { deleted_at: nowIso() };
+  const before = Object.fromEntries(
+    ["judgement", "tier", ...Object.keys(next)].map((k) => [k, current[k as keyof MatchJudgement]]),
+  );
   await commit(
     ctx,
     [
-      updateStmt("match_judgement", { id: judgementId }, { deleted_at: now }),
+      updateStmt("match_judgement", { id: judgementId }, next),
       auditStmt(
         ctx,
-        current.judgement === "positive" ? "unmerge" : "delete",
+        current.judgement === "positive" ? "unmerge" : reopen ? "review" : "delete",
         "match_judgement",
         judgementId,
-        { judgement: current.judgement, tier: current.tier, deleted_at: null },
-        { deleted_at: now },
+        before,
+        next,
       ),
       ...(await canonicalStmts(ctx, touched, after)),
     ],
@@ -835,14 +934,15 @@ export async function undoDecision(ctx: Ctx, judgementId: string): Promise<void>
 export interface ResolvedGroup {
   /** Records decided to be the same as this one, oldest first, without it. */
   members: PairEnd[];
-  /** The decisions that hold the group together. */
+  /** The decisions that hold the group together, also those about records deleted since. */
   links: JudgementView[];
 }
 
 export async function resolvedGroup(db: SqlDriver, entityId: string): Promise<ResolvedGroup> {
   const group = connected(entityId, await edgesOf(db, "positive"));
   if (group.size === 1) return { members: [], links: [] };
-  const links = (await listJudgements(db, { judgement: "positive" })).filter((j) => group.has(j.a_id));
+  const positive = await listJudgements(db, { judgement: "positive", includeDeleted: true });
+  const links = positive.filter((j) => group.has(j.a_id));
   group.delete(entityId);
   return { members: await endsOf(db, group), links };
 }
@@ -889,7 +989,10 @@ export function candidatePairs(
     if (negative.has(key) || connected(a.id, positive).has(b.id)) return;
     pairs.set(key, { key, a, b, reasons: [reason], judgement: open.get(key) ?? null });
   };
-  for (const j of open.values()) add(j.a, j.b, { reason: "proposed", prop: null, value: j.proposed_by });
+  for (const j of open.values()) {
+    if (j.a.deleted || j.b.deleted) continue;
+    add(j.a, j.b, { reason: "proposed", prop: null, value: j.proposed_by });
+  }
   for (const g of groups) {
     g.entities.forEach((x, i) => {
       for (const y of g.entities.slice(i + 1)) {
@@ -903,7 +1006,10 @@ export function candidatePairs(
 }
 
 export async function listCandidatePairs(db: SqlDriver): Promise<CandidatePair[]> {
-  const [groups, judgements] = await Promise.all([findDuplicateCandidates(db), listJudgements(db)]);
+  const [groups, judgements] = await Promise.all([
+    findDuplicateCandidates(db),
+    listJudgements(db, { includeDeleted: true }),
+  ]);
   const ids = [...new Set(groups.flatMap((g) => g.entities.filter((e) => e.type === "account").map((e) => e.id)))];
   const rows = ids.length
     ? await db.select<{ id: string; platform: string | null }>(
