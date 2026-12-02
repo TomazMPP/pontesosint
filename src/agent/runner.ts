@@ -54,6 +54,8 @@ export class AgentRunner {
   private readonly deps: RunnerDeps;
   private readonly drives = new Map<string, ActiveDrive>();
   private readonly listeners = new Set<Listener>();
+  /** Runs being cancelled: nothing starts them again meanwhile. */
+  private readonly cancelling = new Set<string>();
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
@@ -106,19 +108,26 @@ export class AgentRunner {
   /** Goes on from the history, with a new budget when the old one ended. */
   async resume(runId: string, budget?: Budget): Promise<void> {
     if (this.drives.has(runId)) throw new ConflictError("Esta execução já está em andamento");
+    if (this.cancelling.has(runId)) throw new ConflictError("Esta execução está sendo cancelada");
     const opened = reopenRun(this.deps.userCtx(), runId, budget);
     this.launch(runId, null, opened);
     await opened;
   }
 
   async cancel(runId: string): Promise<void> {
-    for (let drive = this.drives.get(runId); drive; drive = this.drives.get(runId)) {
-      drive.abort.abort();
-      // Without the native side there is nothing on the network to stop.
-      await this.deps.llmCancel(runId).catch(() => {});
-      await drive.done;
+    this.cancelling.add(runId);
+    try {
+      const drive = this.drives.get(runId);
+      if (drive) {
+        drive.abort.abort();
+        // Without the native side there is nothing on the network to stop.
+        await this.deps.llmCancel(runId).catch(() => {});
+        await drive.done;
+      }
+      await cancelRun(this.deps.userCtx(), runId);
+    } finally {
+      this.cancelling.delete(runId);
     }
-    await cancelRun(this.deps.userCtx(), runId);
   }
 
   /** False means the person gave up in the native dialog. */
@@ -183,6 +192,7 @@ export class AgentRunner {
     ]);
     const open = new Set(approvals.filter((a) => a.status === "pending").map((a) => a.id));
     const decided = calls.some((c) => c.status === "awaiting_approval" && c.approval_id && !open.has(c.approval_id));
-    if (decided && run.status !== "running" && !this.drives.has(runId)) await this.resume(runId);
+    const free = !this.drives.has(runId) && !this.cancelling.has(runId);
+    if (decided && run.status !== "running" && free) await this.resume(runId);
   }
 }

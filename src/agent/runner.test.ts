@@ -227,6 +227,21 @@ describe("cancel", () => {
     await expect(h.runner.decide(approval.id, { status: "approved" })).rejects.toThrow("já foi decidido ou expirou");
   });
 
+  it.each(["cancel", "resume"] as const)("ends a run that was being resumed, %s first", async (first) => {
+    const runId = await h.run({}, calls([["username_scan", { username: "ana_souza" }]]));
+    const [approval] = await listRunApprovals(h.db, runId);
+    h.provider.add(says("Segui."));
+    const acts = {
+      cancel: () => h.runner.cancel(runId),
+      resume: () => h.runner.decide(approval.id, { status: "rejected" }),
+    };
+    const second = first === "cancel" ? "resume" : "cancel";
+    await Promise.allSettled([acts[first](), acts[second]()]);
+    await h.runner.wait(runId);
+    expect(await statusOf(runId)).toBe("cancelled");
+    expect(h.provider.requests).toHaveLength(1);
+  });
+
   it("leaves a session that can go on", async () => {
     const runId = await h.run({}, calls([["username_scan", { username: "ana_souza" }]]));
     await h.runner.cancel(runId);
