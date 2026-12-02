@@ -1,0 +1,325 @@
+/**
+ * R0: reads of the local base. Rows no person wrote, evidence text and quotes
+ * may carry text from outside, so they come back as untrusted.
+ */
+import { z } from "zod";
+import { NOTE_KINDS, type Relation } from "@/domain/model";
+import { anyNotByPerson, type ProvenanceTable } from "@/repo/agent";
+import { entityHistory } from "@/repo/audit";
+import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities";
+import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence } from "@/repo/evidence";
+import { listNotes } from "@/repo/notes";
+import { pendingCounts } from "@/repo/review";
+import { HL_END, HL_START, search, type SearchHit } from "@/repo/search";
+import { listAttributes, listRelations, pendingReview, relationsAmong, type RelationView } from "@/repo/statements";
+import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
+
+const MAX_ROWS = 50;
+const MAX_HITS = 20;
+/** Characters of evidence text the model gets at once. */
+export const MAX_TEXT = 24_000;
+
+const id = z.string().min(1).max(64);
+
+function json(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+function list(rows: unknown[], what: string, untrusted: boolean): ToolOutput {
+  const cut = rows.length > MAX_ROWS;
+  const body = json(rows.slice(0, MAX_ROWS));
+  return {
+    summary: `${rows.length} ${what}`,
+    forModel: cut ? `${body}\n(mostrando ${MAX_ROWS} de ${rows.length})` : body,
+    untrusted,
+  };
+}
+
+const byMachine = (rows: { origin: string }[]) => rows.some((r) => r.origin !== "user");
+
+const HIT_TABLES: ProvenanceTable[] = ["entity", "attribute", "relation", "evidence", "note"];
+
+/** Evidence hits show text of the evidence, whoever registered it. */
+async function hitsUntrusted(ctx: ToolCtx, hits: SearchHit[]): Promise<boolean> {
+  if (hits.some((h) => h.kind === "evidence")) return true;
+  for (const table of HIT_TABLES) {
+    const ids = hits.filter((h) => h.kind === table).map((h) => h.refId);
+    if (await anyNotByPerson(ctx.db, table, ids)) return true;
+  }
+  return false;
+}
+
+const plain = (text: string) => text.replaceAll(HL_START, "").replaceAll(HL_END, "");
+
+const kbSearch = agentTool({
+  name: "kb_search",
+  description:
+    "Busca na base local por entidades, atributos, relações, evidências e notas. Use antes de propor algo novo. Devolve ids e trechos.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({
+    query: z.string().min(1).max(200),
+    scope: z.enum(["investigation", "all"]).describe("investigation: só a investigação atual; all: a base inteira"),
+  }),
+  async run({ query, scope }, ctx) {
+    const investigationId = scope === "investigation" ? (ctx.investigationId ?? undefined) : undefined;
+    const hits = await search(ctx.db, query, { investigationId, limit: MAX_HITS });
+    const rows = hits.map((h) => ({
+      kind: h.kind,
+      id: h.refId,
+      type: h.entityType,
+      title: h.title,
+      of: h.parentLabel,
+      platform: h.platform,
+      snippet: plain(h.snippet),
+    }));
+    return list(rows, "resultados", await hitsUntrusted(ctx, hits));
+  },
+});
+
+const getEntityTool = agentTool({
+  name: "get_entity",
+  description: "Lê uma entidade pelo id, com as investigações em que está.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ entityId: id }),
+  async run({ entityId }, ctx) {
+    const entity = await getEntity(ctx.db, entityId);
+    if (!entity) throw new Error("Entidade não encontrada.");
+    const investigations = await entityInvestigations(ctx.db, entityId);
+    return {
+      summary: `Entidade ${entity.label}`,
+      forModel: json({
+        id: entity.id,
+        type: entity.type,
+        label: entity.label,
+        summary: entity.summary,
+        data: entity.data,
+        origin: entity.origin,
+        review_state: entity.review_state,
+        deleted: entity.deleted_at !== null,
+        investigations: investigations.map((i) => ({ id: i.id, title: i.title, role: i.role })),
+      }),
+      untrusted: entity.origin !== "user",
+    };
+  },
+});
+
+const listAttributesTool = agentTool({
+  name: "list_attributes",
+  description:
+    "Lista os atributos de uma entidade, com status, confiança, estado de revisão e datas. Retratados só aparecem quando pedidos.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ entityId: id, includeRetracted: z.boolean() }),
+  async run({ entityId, includeRetracted }, ctx) {
+    await mustGetEntity(ctx.db, entityId);
+    const rows = await listAttributes(ctx.db, entityId, { includeRetracted });
+    const view = rows.map((a) => ({
+      id: a.id,
+      prop: a.prop,
+      value: a.value,
+      status: a.status,
+      confidence: a.confidence,
+      review_state: a.review_state,
+      origin: a.origin,
+      valid_from: a.valid_from,
+      valid_to: a.valid_to,
+      retracted_at: a.retracted_at,
+    }));
+    return list(view, "atributos", byMachine(rows));
+  },
+});
+
+const listRelationsTool = agentTool({
+  name: "list_relations",
+  description:
+    "Com um id, lista as relações da entidade. Com dois ou mais, só as relações entre essas entidades. Relações retratadas não aparecem.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ entityIds: z.array(id).min(1).max(30) }),
+  async run({ entityIds }, ctx) {
+    const rows: (Relation & Partial<RelationView>)[] =
+      entityIds.length === 1 ? await listRelations(ctx.db, entityIds[0]) : await relationsAmong(ctx.db, entityIds);
+    const ends = [...new Set(rows.flatMap((r) => [r.source_id, r.target_id]))].slice(0, 200);
+    const view = rows.map((r) => ({
+      id: r.id,
+      type: r.type,
+      source_id: r.source_id,
+      target_id: r.target_id,
+      label: r.label,
+      status: r.status,
+      confidence: r.confidence,
+      review_state: r.review_state,
+      origin: r.origin,
+      other: r.other_label,
+      other_type: r.other_type,
+    }));
+    return list(view, "relações", byMachine(rows) || (await anyNotByPerson(ctx.db, "entity", ends)));
+  },
+});
+
+const getEvidenceTool = agentTool({
+  name: "get_evidence",
+  description:
+    "Lê os metadados de uma evidência, as entidades ligadas e o que a cita. Peça o texto (withText) só quando precisar dele: ele vem de fora e limita a rede no resto da execução.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ evidenceId: id, withText: z.boolean() }),
+  async run({ evidenceId, withText }, ctx) {
+    const evidence = await getEvidence(ctx.db, evidenceId);
+    if (!evidence) throw new Error("Evidência não encontrada.");
+    const [entities, citations] = await Promise.all([
+      evidenceEntities(ctx.db, evidenceId),
+      citationsOfEvidence(ctx.db, evidenceId),
+    ]);
+    const text = withText ? evidence.content_text : null;
+    return {
+      summary: withText ? "Evidência, com texto" : "Evidência, só metadados",
+      forModel: json({
+        id: evidence.id,
+        kind: evidence.kind,
+        title: evidence.title,
+        url: evidence.final_url ?? evidence.url,
+        collected_at: evidence.collected_at,
+        published_at: evidence.published_at,
+        source: evidence.source_name,
+        reliability: evidence.source_reliability,
+        sha256: evidence.sha256,
+        origin: evidence.origin,
+        entities,
+        cited_by: citations.map((c) => ({ type: c.target_type, id: c.target_id, stance: c.stance, label: c.target_label })),
+        ...(withText && { text: text?.slice(0, MAX_TEXT) ?? null, text_cut: (text?.length ?? 0) > MAX_TEXT }),
+      }),
+      untrusted: text !== null || evidence.origin !== "user" || citations.some((c) => c.target_label !== null),
+    };
+  },
+});
+
+const citationsForTool = agentTool({
+  name: "citations_for",
+  description: "Lista as evidências citadas por atributos, relações, notas ou entidades, com postura e trecho.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({
+    targetType: z.enum(["attribute", "relation", "note", "entity"]),
+    targetIds: z.array(id).min(1).max(30),
+  }),
+  async run({ targetType, targetIds }, ctx) {
+    const rows = await citationsFor(ctx.db, targetType, targetIds);
+    const view = rows.map((c) => ({
+      id: c.id,
+      target_id: c.target_id,
+      evidence_id: c.evidence_id,
+      evidence: c.evidence_title,
+      stance: c.stance,
+      locator: c.locator,
+      quote: c.quote,
+      collected_at: c.evidence_collected_at,
+      reliability: c.source_reliability,
+    }));
+    const evidenceIds = [...new Set(rows.map((c) => c.evidence_id))];
+    const untrusted = rows.some((c) => c.quote) || (await anyNotByPerson(ctx.db, "evidence", evidenceIds));
+    return list(view, "citações", untrusted);
+  },
+});
+
+const listNotesTool = agentTool({
+  name: "list_notes",
+  description: "Lista as notas da investigação atual: observações, hipóteses e conclusões, com estado e confiança.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ kind: z.enum(["any", ...NOTE_KINDS]) }),
+  async run({ kind }, ctx) {
+    if (!ctx.investigationId) throw new Error("Esta sessão não tem investigação.");
+    const rows = await listNotes(ctx.db, {
+      investigationId: ctx.investigationId,
+      kind: kind === "any" ? undefined : kind,
+    });
+    const view = rows.map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      title: n.title,
+      body: n.body.slice(0, 2000),
+      hypothesis_state: n.hypothesis_state,
+      confidence: n.confidence,
+      review_state: n.review_state,
+      origin: n.origin,
+      entities: n.entityIds,
+    }));
+    return list(view, "notas", byMachine(rows));
+  },
+});
+
+const pendingReviewTool = agentTool({
+  name: "pending_review",
+  description: "Mostra o que espera revisão humana: contagens da base e os itens da investigação atual.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({}),
+  async run(_input, ctx) {
+    const [counts, pending] = await Promise.all([
+      pendingCounts(ctx.db),
+      pendingReview(ctx.db, ctx.investigationId ?? undefined),
+    ]);
+    const attributes = pending.attributes.slice(0, MAX_ROWS);
+    const relations = pending.relations.slice(0, MAX_ROWS);
+    return {
+      summary: `${counts.total} itens pendentes`,
+      forModel: json({
+        counts,
+        attributes: attributes.map((a) => ({
+          id: a.id,
+          entity_id: a.entity_id,
+          prop: a.prop,
+          value: a.value,
+          status: a.status,
+          origin: a.origin,
+        })),
+        relations: relations.map((r) => ({
+          id: r.id,
+          type: r.type,
+          source_id: r.source_id,
+          target_id: r.target_id,
+          status: r.status,
+          origin: r.origin,
+        })),
+      }),
+      untrusted: byMachine([...attributes, ...relations]),
+    };
+  },
+});
+
+const entityHistoryTool = agentTool({
+  name: "entity_history",
+  description: "Lê o histórico de mudanças de uma entidade e do que se afirma dela, da mais nova para a mais antiga.",
+  permission: "R0",
+  dbPermission: "read",
+  input: z.object({ entityId: id }),
+  async run({ entityId }, ctx) {
+    await mustGetEntity(ctx.db, entityId);
+    const rows = await entityHistory(ctx.db, entityId, MAX_ROWS);
+    const view = rows.map((h) => ({
+      ts: h.ts,
+      actor: h.actor,
+      action: h.action,
+      table: h.tbl,
+      id: h.row_id,
+      after: h.after?.slice(0, 400) ?? null,
+      reason: h.reason,
+    }));
+    return list(view, "mudanças", rows.some((h) => h.actor !== "user"));
+  },
+});
+
+export const READ_TOOLS: ToolDef[] = [
+  kbSearch,
+  getEntityTool,
+  listAttributesTool,
+  listRelationsTool,
+  getEvidenceTool,
+  citationsForTool,
+  listNotesTool,
+  pendingReviewTool,
+  entityHistoryTool,
+];
