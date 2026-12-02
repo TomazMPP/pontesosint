@@ -1,6 +1,6 @@
 /** Keys, clicks and labels of the open text. */
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
-import { openLink } from "../open-link";
+import { openLink } from "@/lib/open-link";
 import { editNode, insertNode } from "./actions";
 import type { ReportView } from "./context";
 

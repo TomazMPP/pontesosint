@@ -1,7 +1,7 @@
 /** A model answer as React nodes. No HTML, no images; links open only on click. */
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { openLink } from "./open-link";
+import { openLink } from "@/lib/open-link";
 import { parseText, type Inline, type TextBlock } from "./rich-text";
 
 export function RichText({ text, className }: { text: string; className?: string }) {
