@@ -4,6 +4,7 @@ mod db;
 mod error;
 mod export;
 mod reports;
+mod save;
 mod secrets;
 mod tools;
 mod vault;
@@ -38,6 +39,7 @@ pub fn run() {
             commands::vault_put_text,
             commands::vault_read,
             commands::vault_export,
+            save::export_save,
             commands::secret_set,
             commands::secret_delete,
             commands::secret_status,

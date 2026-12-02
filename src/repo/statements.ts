@@ -286,7 +286,8 @@ export interface NewRelation extends StatementInput {
   label?: string | null;
 }
 
-export async function addRelation(ctx: Ctx, input: NewRelation): Promise<Relation> {
+/** A new relation with its audit row and citations, for callers that write a larger batch. */
+export function relationStmts(ctx: Ctx, input: NewRelation) {
   const status = input.status ?? "claim";
   assertStatusAllowed(ctx, status);
   if (input.sourceId === input.targetId) throw new Error("Uma relação precisa de duas entidades diferentes");
@@ -315,16 +316,19 @@ export async function addRelation(ctx: Ctx, input: NewRelation): Promise<Relatio
     retracted_at: null,
     retraction_reason: null,
   };
-  await commit(
-    ctx,
-    [
-      insertStmt("relation", row),
-      auditStmt(ctx, "create", "relation", row.id, null, row),
-      ...citationStmts(ctx, "relation", row.id, input.evidenceIds),
-    ],
-    input.evidenceIds?.length ? [...RELATION_TABLES, "citation"] : RELATION_TABLES,
-  );
-  return row as Relation;
+  const stmts: Statement[] = [
+    insertStmt("relation", row),
+    auditStmt(ctx, "create", "relation", row.id, null, row),
+    ...citationStmts(ctx, "relation", row.id, input.evidenceIds),
+  ];
+  const tables = input.evidenceIds?.length ? [...RELATION_TABLES, "citation"] : RELATION_TABLES;
+  return { relation: row as Relation, stmts, tables };
+}
+
+export async function addRelation(ctx: Ctx, input: NewRelation): Promise<Relation> {
+  const { relation, stmts, tables } = relationStmts(ctx, input);
+  await commit(ctx, stmts, tables);
+  return relation;
 }
 
 /** A relation seen from one entity, with the entity on the other end. */

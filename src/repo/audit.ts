@@ -142,6 +142,7 @@ const LINK_ENDS: Record<string, [string, string]> = {
   investigation_evidence: ["investigation", "evidence"],
   evidence_entity: ["evidence", "entity"],
   note_entity: ["note", "entity"],
+  canvas_hidden_relation: ["canvas", "relation"],
 };
 
 /** The rows an entry is about, as `[table, id]` pairs. */
@@ -165,6 +166,11 @@ function references(e: AuditEntry): [string, string][] {
   if (e.tbl === "citation") {
     const { after, before } = auditPayload(e);
     return [["evidence", String((after ?? before)?.evidence_id ?? "")]];
+  }
+  if (e.tbl === "canvas_node") {
+    const { after, before } = auditPayload(e);
+    const node = after ?? before;
+    return [[String(node?.kind), String(node?.ref_id)]];
   }
   return [[e.tbl, e.row_id]];
 }

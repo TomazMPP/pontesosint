@@ -36,7 +36,8 @@ Cada seção traz uma destas marcas:
 | Ferramentas (busca por nome de usuário, histórico e triagem) | implementado | `src/features/tools/` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
 | Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; falta a imagem vinda do canvas (seção 3.8) |
-| Investigações, Pessoas, Entidades, Evidências, Canvas, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`) e canvas (`/canvas/:id`) | planejado (M1 a M7) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; não conferido no navegador nem no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
+| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | planejado (M1, M2, M4 e M5) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
 | Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
 
 ## 1. Princípios visuais
@@ -69,7 +70,7 @@ Matiz aparece só nestes usos:
 |---|---|---|
 | Erro real | `--destructive` | `toast.error`, `Input` e `Textarea` com `aria-invalid`, texto de erro do `Field`, `ReviewBadge` "Rejeitado" |
 | Aviso | `--warning` | `ReviewBadge` "Aguardando revisão" |
-| Categoria de entidade | `--cat-person` a `--cat-other` (12 tokens) | `EntityAvatar`, nós do canvas (M3) |
+| Categoria de entidade | `--cat-person` a `--cat-other` (12 tokens) | `EntityAvatar`, nós do canvas |
 
 O comentário de `globals.css` fala em dois usos (erro e categorias); o
 `--warning` do selo de revisão é o terceiro e deve continuar restrito a ele.
@@ -90,8 +91,8 @@ Status: implementado (tokens e tabela); vale para todas as telas planejadas.
 
 ### 1.5 Status epistêmico pela forma
 
-Status: implementado (`StatusMark`, `StatusBadge` e classes `.status-*`); a
-aresta do canvas está planejada (M3).
+Status: implementado (`StatusMark`, `StatusBadge`, classes `.status-*` e as arestas
+do canvas).
 
 | Status | Rótulo | Dica (`STATUS_HINT`) | Marca na UI | Classe | Aresta no canvas |
 |---|---|---|---|---|---|
@@ -187,7 +188,7 @@ navegar. "Nova investigação" leva a `/investigations?new=1`.
 | `/people` | Pessoas | `g p` | placeholder | M1 |
 | `/entities` | Entidades | `g e` | placeholder | M1 |
 | `/evidence` | Evidências | `g v` | placeholder | M4 |
-| `/canvas` | Canvas | `g c` | placeholder | M3 |
+| `/canvas` | Canvas | `g c` | canvases da investigação ativa; `/canvas/:id` abre um | M3 |
 | `/tools` | Ferramentas | `g f` | implementado | M6 |
 | `/reports` | Relatórios | `g r` | implementado | M8 |
 | `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
@@ -279,8 +280,10 @@ Regras do código:
   `SELECT` ou elemento `contentEditable`, com Ctrl, ⌘ ou Alt pressionado e com
   a paleta aberta.
 - Os quatro atalhos com Ctrl/⌘ só valem sem Shift e sem Alt, disparam mesmo
-  durante a digitação e chamam `preventDefault`. Exceção: com o foco em elemento
-  `contentEditable`, Ctrl/⌘ com K, B e I ficam para o editor.
+  durante a digitação em campos comuns e chamam `preventDefault`.
+- Dentro de editores de texto (`contentEditable`) e do canvas (`.react-flow`), só
+  Ctrl/⌘+J dispara: Ctrl+K, Ctrl+B, Ctrl+I e os chords ficam para a tela. A regra
+  é a função pura `mayFire`, com teste em `src/app/shell/shortcuts.test.ts`.
 
 Consequências para as telas novas:
 
@@ -289,10 +292,9 @@ Consequências para as telas novas:
   link; a paleta continua acessível pelo botão da sidebar. O editor de
   relatórios usa os três (seção 3.8). Num campo comum, como `TEXTAREA`, os
   atalhos seguem com o shell.
-- Fora de campos de texto, `g` seguido da tecla de uma rota navega em
-  qualquer tela. No canvas (M3), `g` e depois `e` ou `p` colidem com Expandir
-  e Fixar; o conflito e as saídas estão em [`canvas.md`](canvas.md), seção 12,
-  junto com os demais atalhos do canvas.
+- Fora de campos de texto, editores e canvas, `g` seguido da tecla de uma rota
+  navega em qualquer tela. Os atalhos do canvas estão em
+  [`canvas.md`](canvas.md), seção 12.
 
 ### 2.6 Links e parâmetros de URL
 
@@ -675,9 +677,8 @@ Planejado:
   `--muted-foreground` e `--faint-foreground` sobre `--background`,
   `--card` e `--sunken`) e ajustar o que ficar abaixo de WCAG AA. Ainda não
   medido.
-- Canvas: navegação por teclado do React Flow, rótulos de nó lidos por leitor
-  de tela e uma vista em lista equivalente (ver [`canvas.md`](canvas.md),
-  seção 13). Status: planejado (M3).
+- Canvas: conferir com leitor de tela a navegação por teclado, os rótulos dos nós e
+  a vista Lista, que já existem (ver [`canvas.md`](canvas.md), seção 13).
 - Anunciar por `aria-live` o resultado de ações em lote e de runs de
   ferramenta. Status: parcial. A busca por nome de usuário anuncia a fase, o
   fim e a triagem em lote (M6); as outras ações em lote são do M5.

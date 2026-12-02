@@ -2,14 +2,14 @@
  * Typed wrappers over the Tauri commands that are not SQL. The webview never
  * touches the filesystem, the keychain or the network directly.
  */
-import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ReportIR } from "@/domain/report/ir";
 
 /** Native commands exist only inside the desktop app (not in the browser preview). */
-function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   if (!isTauri()) return Promise.reject(new Error("Disponível apenas no app desktop."));
-  return tauriInvoke<T>(cmd, args);
+  return tauriInvoke<T>(cmd, args, options);
 }
 
 export interface ImportedFile {
@@ -70,6 +70,9 @@ export interface InvestigationExported {
   /** Files that are absent from the vault or were altered. */
   missing: number;
 }
+
+/** What the app exports; Rust keeps the same list. */
+export type ExportExtension = "png" | "svg" | "json" | "md" | "html" | "pdf";
 
 // ------------------------------------------------------------------ username checker
 
@@ -143,6 +146,11 @@ export const ipc = {
   putText: (text: string) => invoke<StoredBlob>("vault_put_text", { text }),
   readBlob: (sha256: string) => invoke<ArrayBuffer>("vault_read", { sha256 }),
   exportBlob: (sha256: string, filename: string) => invoke<boolean>("vault_export", { sha256, filename }),
+  /** Saves exported bytes where the person chooses. `false` when they close the dialog. */
+  exportSave: (name: string, extension: ExportExtension, bytes: Uint8Array) =>
+    invoke<boolean>("export_save", bytes, {
+      headers: { "x-export": new URLSearchParams({ name, extension }).toString() },
+    }),
   setSecret: (name: SecretName, value: string) => invoke<void>("secret_set", { name, value }),
   deleteSecret: (name: SecretName) => invoke<void>("secret_delete", { name }),
   secretStatus: () => invoke<SecretStatus[]>("secret_status"),

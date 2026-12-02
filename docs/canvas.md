@@ -1,8 +1,13 @@
 # Canvas (M3)
 
-Estado em 2026-12-02. Status geral: planejado (M3). O que já existe está
-marcado como implementado; todo o resto é especificação. A interface geral
-está em [`interface.md`](interface.md) e a pesquisa de bibliotecas em
+Estado em 2026-12-02. Status geral: implementado no código (M3), ainda não
+conferido com o app aberto. O núcleo tem testes; as partes puras da tela também.
+Nenhuma tela foi vista num navegador ou no WebView, o elk não rodou no worker de
+verdade, nenhuma imagem foi exportada pelo app e a taxa de quadros não foi medida.
+Faltam: importar JSON, o campo de investigação ao desenhar uma ligação, mover itens
+para dentro e para fora de grupos, renomear grupo e texto e apagar anotação. Cada
+seção diz o que existe. A interface geral está em [`interface.md`](interface.md) e
+a pesquisa de bibliotecas em
 [`pesquisa/graph-canvas.md`](pesquisa/graph-canvas.md).
 
 **Decisão.** O canvas usa `@xyflow/react` 13 (só o núcleo MIT, sem Pro), faz
@@ -32,10 +37,21 @@ canvas, no perfil e no relatório.
 | Relações entre um conjunto de entidades | implementado | `relationsAmong(db, entityIds)` em `src/repo/statements.ts` |
 | Vizinhos de uma entidade | implementado | `listRelations(db, entityId)` |
 | Evidências e notas de uma entidade | implementado | `listEvidence(db, { entityId })`, `listNotes(db, { entityId })` |
-| Rotas `/canvas` e `/canvas/:id`, link `canvasHref` | rotas implementadas; as duas telas são placeholder "Em construção" | `src/app/router.tsx`, `src/features/canvas/` |
+| Rotas `/canvas` e `/canvas/:id` (carregadas sob demanda), link `canvasHref` | implementado | `src/app/router.tsx`, `CanvasIndexPage.tsx` e `CanvasPage.tsx` em `src/features/canvas/` |
 | Tokens de categoria `--cat-*` e formas de status | implementado | `src/styles/globals.css` |
 | Atalho `g c` e item "Canvas" na sidebar | implementado | `src/app/shell/nav.ts` |
-| Repositório do canvas, componentes, layout, barramento | planejado (M3) | `src/repo/canvas.ts` e `src/features/canvas/` (a criar) |
+| Dependências `@xyflow/react`, `elkjs`, `html-to-image` | instaladas | `package.json` |
+| Comandos, filtros e limites do agente | implementado | `src/domain/canvas.ts` |
+| Layout elk | implementado | `src/domain/canvas-layout.ts` (entrada e resultado, puro) e `src/lib/elk.ts` (Web Worker) |
+| Repositório: criar, renomear, duplicar, excluir, carregar, gravar posições, viewport e filtros, vizinhos | implementado | `src/repo/canvas.ts` |
+| Execução dos comandos num commit atômico, com inverso | implementado | `src/repo/canvas-commands.ts`, `src/repo/canvas-steps.ts` |
+| Barramento com histórico e entrada do agente | implementado | `src/features/canvas/bus.ts`, `src/features/canvas/agent.ts` |
+| Exportação JSON e comando nativo de salvar | implementado | `src/features/canvas/export.ts`, `src-tauri/src/save.rs` |
+| Dados da base para nós e arestas do React Flow (filtros, feixes, grupos recolhidos) | implementado, com teste | `src/features/canvas/view.ts`, `geometry.ts` |
+| Tela: superfície, nós, arestas, barra, busca, filtros, menus, diálogos, lista | implementado; não conferido no navegador | `src/features/canvas/` |
+| Camada de proposta do agente | implementado, resumo com teste; não conferida no navegador | `src/features/canvas/proposal.ts`, `AgentBar.tsx` |
+| Exportação PNG e SVG | implementado; não conferida no app | `src/features/canvas/export-image.ts`, `ExportDialog.tsx` |
+| Importar JSON | planejado (M3) | |
 
 O schema atual, resumido:
 
@@ -56,7 +72,11 @@ O schema atual, resumido:
 
 ## 1. Arestas como visões do domínio
 
-Status: implementado no schema; comportamento planejado (M3).
+Status: implementado (`LinkPopover.tsx`, `commands.ts`). Ligar nota a entidade não
+tem comando na seção 11.3: a tela chama `setNoteEntities` direto, sem passo de
+undo, e avisa isso. O popover ainda não tem o campo de investigação: a relação
+nasce sempre na do canvas. Retratar age na base e também não é um passo de undo do
+canvas.
 
 | Ação no canvas | Efeito | Onde age |
 |---|---|---|
@@ -65,7 +85,7 @@ Status: implementado no schema; comportamento planejado (M3).
 | Retratar relação | `retractRelation(ctx, id, motivo)` | base global |
 | Remover nó (Delete) | apaga a linha de `canvas_node` | só este canvas; a entidade fica |
 | Desenhar ligação entre entidades | popover de tipo e status, depois `addRelation` | base |
-| Desenhar ligação e escolher "Só anotação" | insere em `canvas_annotation` (proposta) | só este canvas |
+| Desenhar ligação e escolher "Só anotação" | insere em `canvas_annotation` | só este canvas |
 | Ligar evidência a entidade | `linkEvidenceEntity` | base |
 | Ligar nota a entidade | `setNoteEntities` com o conjunto atual mais a nova | base |
 
@@ -86,12 +106,11 @@ agente nasce `pending` (`defaultReviewState`).
 
 ## 2. Bibliotecas
 
-Status: planejado (M3). Nenhuma está instalada; fixar a versão exata na
-instalação.
+Status: as três primeiras estão instaladas nas versões da tabela e em uso.
 
 | Pacote | Versão a fixar | Licença | Uso |
 |---|---|---|---|
-| `@xyflow/react` | 13.0.3 (npm em 2026-12-02; v13 saiu em 2026-11-16) | MIT | canvas, nós e arestas customizados, MiniMap, Controls, NodeResizer, NodeToolbar |
+| `@xyflow/react` | 13.0.3 (npm em 2026-12-02; v13 saiu em 2026-11-16) | MIT | canvas, nós e arestas customizados, MiniMap, NodeResizeControl (os botões de zoom e a barra da seleção são nossos) |
 | `elkjs` | 0.12.2 (fixar `~0.12.2`; 0.13.0 está marcada como deprecated) | EPL-2.0 OR GPL-3.0-or-later | layout |
 | `html-to-image` | 1.11.11, a mesma que o React Flow fixa (a mais nova é 1.11.13; o bug #516 segue aberto) | MIT | exportar PNG e SVG |
 | `sigma` 4.0.6, `@react-sigma/core` 6.0.0, `graphology` | só depois do MVP | MIT | explorador grande (seção 10) |
@@ -106,15 +125,18 @@ instalar):
 - `changeParent()` para mover um nó entre grupos.
 - `onConnectEnd` informa coordenadas do fluxo; o padding de `fitView` é em
   pixels.
-- Os estilos ficam em `@layer xyflow`; a ordem das camadas precisa ser
-  conferida com o Tailwind v4.
+- Os estilos ficam em `@layer xyflow`. `canvas.css` os importa dentro da camada
+  `components` do Tailwind, para as classes utilitárias vencerem. Conferido no CSS
+  do build, não na tela.
 
 Recursos do pacote Pro (undo/redo pronto, linhas-guia) são apenas exemplos
 pagos e não são usados; undo/redo é nosso (seção 8).
 
 ## 3. Tipos de nó
 
-Status: planejado (M3).
+Status: implementado (`src/features/canvas/nodes.tsx`), não conferido na tela. Fora
+do app desktop não há miniatura. Grupo e texto não podem ser renomeados depois de
+criados, e nada entra ou sai de um grupo arrastando (só agrupar e desagrupar).
 
 | Componente | `kind` | Mostra | Dados vêm de |
 |---|---|---|---|
@@ -137,7 +159,8 @@ Regras:
 
 ## 4. Arestas e estilo por status
 
-Status: planejado (M3).
+Status: implementado (`src/features/canvas/edges.tsx`), não conferido na tela. Uma
+anotação não pode ser apagada: não há comando para isso.
 
 Três componentes de aresta:
 
@@ -145,7 +168,7 @@ Três componentes de aresta:
 |---|---|---|
 | `RelationEdge` | `relation` | estilo pelo status (tabela abaixo), rótulo `relationLabel(type)`, seta no alvo |
 | `LinkEdge` | `evidence_entity`, `note_entity` | linha fina em `--faint-foreground`, sem seta, sem rótulo |
-| `AnnotationEdge` | `canvas_annotation` (proposta) | linha fina em `--faint-foreground`, ponta em círculo, rótulo em itálico com ícone de nota |
+| `AnnotationEdge` | `canvas_annotation` | linha fina em `--faint-foreground`, ponta em círculo, rótulo em itálico com ícone de nota |
 
 O estilo segue as formas da interface, não cores. A pesquisa sugeria `claim`
 tracejado e hipótese em âmbar tracejado; isso foi descartado para manter a
@@ -167,13 +190,17 @@ Mais regras:
   filtro "mostrar confiança" está ligado e sempre no inspector.
 - Tipos simétricos (`label` igual a `inverse`, como `knows`, `family_of`,
   `partner_of`, `associated_with`) não têm seta.
-- Várias relações entre o mesmo par viram um feixe com contador; clicar abre a
-  lista no inspector.
+- Várias relações entre o mesmo par viram um feixe com contador. Clicar abre a
+  lista num popover ao lado do clique; escolher uma a mostra no inspector, que só
+  sabe mostrar um registro por vez.
 - A anotação nunca usa as formas de status, para não ser lida como afirmação.
 
 ## 5. Layout
 
-Status: planejado (M3).
+Status: implementado (`layoutCanvas` em `src/domain/canvas-layout.ts`, comando
+`layout`, menu "Arrumar" e transição em `canvas.css`). A transição e o worker não
+foram conferidos na tela. "Arrumar novos" vale para o que entrou desde que o canvas
+foi aberto.
 
 **Decisão.** elkjs num Web Worker, aplicado só aos nós não fixados ou à
 seleção. O resultado entra como um comando, com undo.
@@ -186,11 +213,20 @@ seleção. O resultado entra como um comando, com undo.
 | `disco` | componentes desconectados lado a lado | opcional |
 
 - O worker carrega o elkjs (cerca de 1,45 MB) fora da thread da interface. A
-  CSP já permite `worker-src 'self' blob:`. A forma de criar o worker no Vite
-  com elkjs 0.12 (`workerUrl` ou `workerFactory`, import com `?url`) não foi
-  verificada.
+  CSP já permite `worker-src 'self' blob:`. `src/lib/elk.ts` importa
+  `elk-worker.min.js?url` e cria o worker com `workerFactory`. Conferido no build
+  do Vite, com o arquivo do worker executado fora do navegador; ainda não
+  conferido no WebView do app. Nos testes (node) o mesmo motor roda na própria
+  thread.
 - Nós fixados (`pinned = 1`) nunca são movidos por layout, nem do usuário nem
   do agente. Arrastar um nó o fixa; "Soltar" desfaz.
+- No elk, `stress.fixed` só segura um nó quando o grafo é conexo. Por isso cada
+  componente com nó fixado roda separado e o resultado é deslocado para o nó
+  fixado voltar ao seu lugar exato. Os demais componentes rodam juntos.
+- Em `layered`, `radial` e `disco` os nós fixados ficam fora do cálculo (a raiz do
+  radial só serve de centro). Nenhum algoritmo desvia o resultado dos nós que
+  ficaram parados: pode haver sobreposição.
+- Um grupo com filho fixado fica parado inteiro.
 - A transição dura 220 ms (`--dur-3`); com `prefers-reduced-motion`, os nós
   pulam direto.
 - Nós novos vindos de "Expandir" entram num anel determinístico em volta do
@@ -198,7 +234,9 @@ seleção. O resultado entra como um comando, com undo.
 
 ## 6. Persistência
 
-Status: tabelas base implementadas; adições e repositório planejados (M3).
+Status: implementado. O debounce é de 400 ms (`src/features/canvas/autosave.ts`, com
+teste) e grava também ao sair da tela. Arrastar vira um passo de undo com
+`move_nodes` e `pin`; a viewport é gravada à parte e não tem undo.
 
 ### 6.1 Adições da migração `0004_canvas.sql`
 
@@ -235,16 +273,24 @@ Para pedidos do agente que precisam de aprovação, reaproveitar a tabela
   `src-tauri/src/db.rs`) roda numa transação e volta tudo em caso de erro; os
   drivers de teste (`src/lib/db/testing.ts`) e de navegador
   (`src/lib/db/browser-driver.ts`) também.
-- Em `canvas version conflict`, o canvas recarrega do banco e o comando é
-  reaplicado se os ids ainda existirem; senão, um toast explica o que mudou.
+- Em `canvas version conflict`, o comando é reaplicado uma vez sobre a versão lida
+  de novo. Se os ids não existirem mais, ou se o conflito se repetir, uma faixa
+  sobre o canvas explica e oferece "Recarregar".
 - Posições usam "último escritor vence" por nó.
-- Hoje cada função de `src/repo/` faz o seu próprio `commit()`. O barramento
-  precisa de variantes que devolvam as statements (por exemplo, a de
-  `addRelation`), para compor relação, nó e versão num batch atômico.
-- As queries do canvas declaram `meta.tables` com `canvas`, `canvas_node`,
-  `canvas_hidden_relation`, `canvas_annotation`, `relation`, `entity`,
-  `evidence_entity` e `note_entity`, para que `commit()` invalide só o que
-  mudou.
+- Cada função de `src/repo/` faz o seu próprio `commit()`. Para compor relação, nó
+  e versão num batch atômico, `src/repo/statements.ts` tem `relationStmts`, a
+  variante de `addRelation` que devolve as statements. `CanvasDraft`
+  (`src/repo/canvas-steps.ts`) junta tudo e faz um `commit()` só.
+- Posição, tamanho, cor, fixar e recolher podem ir por dois caminhos:
+  `saveNodes` (debounce, sem auditoria, sem undo) ou um comando do barramento
+  (`move_nodes`, `resize_node`, `set_style`, `pin`, `collapse`), que grava na
+  mesma hora e entra no undo. Nenhum dos dois incrementa `version`. Arrastar deve
+  mandar `move_nodes` e `pin` no mesmo lote, e a tela precisa gravar o que está
+  no debounce antes de mandar outro comando.
+- `move_nodes` recebe as coordenadas como são gravadas: relativas ao grupo quando
+  o nó tem `parent_id`.
+- As queries do canvas declaram `meta.tables` com `CANVAS_TABLES`
+  (`src/repo/canvas.ts`), para que `commit()` invalide só o que mudou.
 
 ### 6.3 Leitura das arestas
 
@@ -269,11 +315,17 @@ SELECT r.*
 
 Os filtros de rejeitadas e de investigação mudam conforme a seção 7.2.
 
+Status: implementado em `loadCanvas`, que devolve as relações visíveis, as
+escondidas neste canvas (`hidden`) e as ligações de evidência e nota.
+
 ## 7. Comportamento
 
-Status: planejado (M3), salvo indicação.
+Status: implementado, não conferido na tela.
 
 ### 7.1 Vários canvases por investigação
+
+Status: implementado (`CanvasIndexPage.tsx`, `CanvasPicker.tsx`). Um canvas excluído
+pode ser restaurado na própria página e na lista "Excluídos".
 
 - `/canvas` lista os canvases da investigação ativa; `/canvas/:id` abre um.
 - Criar, renomear, duplicar e excluir (exclusão lógica por `deleted_at`).
@@ -282,7 +334,11 @@ Status: planejado (M3), salvo indicação.
 
 ### 7.2 Filtros
 
-Guardados em `canvas.settings`. Filtro nunca apaga nada.
+Status: implementado (`saveFilters`, `parseFilters`, `filteredOut` e
+`FiltersPopover.tsx`). A tela também liga a confiança no rótulo e traz de volta as
+relações escondidas neste canvas.
+
+Guardados em `canvas.settings.filters`. Filtro nunca apaga nada.
 
 | Filtro | Padrão |
 |---|---|
@@ -296,16 +352,19 @@ Guardados em `canvas.settings`. Filtro nunca apaga nada.
 
 ### 7.3 Expandir nó a partir do banco
 
-- "Expandir" (menu do nó ou tecla E) consulta `listRelations`,
-  `listEvidence({ entityId })` e `listNotes({ entityId })`. Nada sai para a
-  rede.
+Status: implementado (`canvasNeighbors`, o comando `expand` e `ExpandDialog.tsx`).
+
+- "Expandir" (menu do nó ou tecla E) consulta `canvasNeighbors`: as entidades
+  ligadas por relação, as evidências e as notas da entidade que ainda não estão
+  no canvas, no mesmo escopo das arestas (6.3). Nada sai para a rede.
 - Até 25 vizinhos (valor proposto), entram direto; acima disso, abre um
   seletor agrupado por tipo de relação.
-- Uma entidade que ainda não é membro da investigação entra com
-  `addToInvestigation(..., "related")` no mesmo comando; o undo desfaz as duas
-  coisas.
+- Uma entidade que ainda não é membro da investigação entra nela como `related`
+  no mesmo commit, também com `add_nodes`; o undo desfaz as duas coisas.
 
 ### 7.4 Grupos e cores
+
+Status: implementado.
 
 - Ctrl+G agrupa a seleção num `GroupNode`; Ctrl+Shift+G desagrupa. Filhos
   usam `parent_id`.
@@ -317,16 +376,23 @@ Guardados em `canvas.settings`. Filtro nunca apaga nada.
 
 ### 7.5 Clique, seleção e menu
 
+Status: implementado no canvas. Os detalhes de relação e de nota são do inspector
+(`RelationDetails` e `NoteDetails`), fora deste documento.
+
 | Gesto | Efeito |
 |---|---|
 | Clique em nó | `useUi.select({ kind, id })`, que abre o painel Detalhes se nenhum painel estiver aberto |
 | Duplo clique em entidade | abre o perfil (`entityHref`) |
 | Duplo clique em evidência | abre `evidenceHref` |
-| Clique em aresta | seleção `relation`; o inspector precisa ganhar `RelationDetails` (M3) |
-| Clique em nota | seleção `note`; o inspector precisa ganhar `NoteDetails` (M3) |
-| Menu de contexto | Expandir, Fixar ou Soltar, Esconder do canvas, Abrir perfil, Retratar relação (pede motivo) |
+| Clique em aresta | seleção `relation` |
+| Clique em nota | seleção `note` |
+| Menu de contexto do nó | Abrir perfil, Expandir, Fixar ou Soltar, Recolher grupo, Agrupar, Desagrupar, Remover do canvas |
+| Menu de contexto da aresta | Ver detalhes, Esconder do canvas, Retratar relação (pede motivo) |
+| Menu de contexto do fundo | Adicionar da base, Criar entidade, Adicionar texto, Selecionar tudo, Arrumar, Enquadrar tudo |
 
 ### 7.6 Nível de detalhe por zoom
+
+Status: implementado (`useLod` em `context.ts`). Grupo e texto não mudam de forma.
 
 Limiares iniciais, a ajustar com medição:
 
@@ -338,11 +404,13 @@ Limiares iniciais, a ajustar com medição:
 
 ## 8. Undo e redo
 
-Status: planejado (M3).
+Status: implementado (`CanvasBus` em `src/features/canvas/bus.ts`, botões da barra e
+atalhos). O botão de desfazer mostra o selo "Agente" quando o próximo passo é dele.
 
-- Barramento de comandos em memória, um por canvas aberto. Cada comando tem
-  `apply` e um inverso calculado antes de aplicar.
-- Histórico limitado (100 passos, valor proposto); não sobrevive a fechar o
+- Barramento de comandos em memória, um por canvas, o mesmo para a tela e para
+  o agente (`canvasBus`). O lote é montado em memória, e cada passo calcula o
+  seu inverso antes do commit.
+- Histórico limitado (100 passos); sobrevive a fechar a tela, não a fechar o
   app.
 - Ctrl+Z desfaz; Ctrl+Shift+Z ou Ctrl+Y refaz. Só com o foco no canvas.
 - Comandos que mexem na base usam ações da base, todas auditadas:
@@ -351,27 +419,39 @@ Status: planejado (M3).
   - desfazer a entrada na investigação chama `removeFromInvestigation`.
 - Um lote do agente é um passo só, rotulado "Agente: …".
 - Se a relação foi editada em outro lugar depois do comando, o undo recusa e
-  explica, em vez de sobrescrever.
+  explica, em vez de sobrescrever. O passo recusado sai do histórico, para não
+  travar os anteriores.
+- Só uma pessoa desfaz e refaz.
 
 ## 9. Exportação
 
-Status: planejado (M3).
+Status: PNG, SVG, JSON e o diálogo de exportação implementados (`ExportDialog.tsx`,
+`export-image.ts`, `export.ts`); importar JSON é planejado. Nenhuma imagem foi gerada
+nem salva com o app aberto. No preview do navegador o diálogo mostra a mensagem
+"Disponível apenas no app desktop.".
 
 | Formato | Como | Observação |
 |---|---|---|
-| PNG | `toPng` em `.react-flow__viewport`, com `getNodesBounds` e `getViewportForBounds`, `pixelRatio: 2` | formato recomendado |
+| PNG | `toBlob` em `.react-flow__viewport`, com `getNodesBounds` e `getViewportForBounds`, `pixelRatio: 2` | formato recomendado |
 | SVG | `toSvg` | é SVG com `foreignObject`, não vetor puro; outros programas podem não abrir bem |
 | JSON | serialização própria | refaz o canvas num banco que tenha as mesmas entidades (mesmos ids) |
 
-- Salvar usa um comando Rust novo no padrão de `vault_export`: nome de arquivo
-  saneado e diálogo nativo de salvar (`tauri-plugin-dialog`, que já é
-  dependência do Rust). O webview não tem plugin de arquivo nem de diálogo nas
-  capabilities (`core:default`, `opener:default`).
-- Risco: para embutir fontes, o `html-to-image` busca os arquivos com
-  `fetch`, e a CSP de produção tem `connect-src` só com `ipc:` e
-  `http://ipc.localhost`, sem `'self'`. Opções: passar `fontEmbedCSS` pronto,
-  com as fontes em `data:`, que mantém a CSP do ADR-014 como está, ou incluir
-  `'self'` em `connect-src`. Não testado.
+- Salvar usa o comando Rust `export_save` (`src-tauri/src/save.rs`), no padrão de
+  `vault_export` e reaproveitável pelos relatórios: o webview sugere um nome, uma
+  extensão da lista (`png`, `svg`, `json`, `md`, `html`, `pdf`) e os bytes; o
+  caminho só vem do diálogo nativo. O nome é saneado e o arquivo sempre termina na
+  extensão pedida. No webview é `ipc.exportSave(nome, extensão, bytes)`, que
+  responde `false` se o diálogo for fechado. O webview não tem plugin de arquivo
+  nem de diálogo nas capabilities (`core:default`, `opener:default`).
+- **Decisão.** A CSP de produção não deixa o `html-to-image` buscar arquivos com
+  `fetch` (`connect-src` sem `'self'`). As fontes vão prontas em `fontEmbedCSS`, como
+  `data:`, e a CSP do ADR-014 fica como está. Só o subconjunto latino de Inter e
+  JetBrains Mono entra. Pelo mesmo motivo as miniaturas de evidência ficam fora da
+  imagem. Fontes e biblioteca pesam cerca de 131 kB num chunk carregado só ao
+  exportar. Não testado no app.
+- A imagem traz o canvas inteiro com os cartões completos, sem seleção, em qualquer
+  zoom. O lado maior vai até 4.000 px (o PNG tem o dobro de pixels); acima disso o
+  desenho é reduzido. PNG e SVG saem da vista Canvas; JSON sai também da Lista.
 - O comportamento no WebKit (macOS e Linux) não foi verificado; no Windows o
   WebView2 é Chromium.
 - A exportação contém dados pessoais da investigação; o diálogo avisa e nada
@@ -417,7 +497,12 @@ vence.
 
 ## 10. Desempenho
 
-Status: planejado (M3).
+Status: parcial. Nós e arestas são memoizados, `nodeTypes` e `edgeTypes` não mudam, só
+o que mudou ganha objeto novo (`mergeNodes`, `mergeEdges`, com teste), há nível de
+detalhe por zoom e o layout roda no worker. `onlyRenderVisibleElements` está
+desligado, à espera de medição. **A taxa de quadros não foi medida**, então o aceite
+de 300 nós continua em aberto. Medido uma vez no node, sem navegador, com 300 nós:
+montar a vista 0,7 ms, montar e comparar 1,3 ms, layout `stress` 534 ms.
 
 - Aceite do roadmap: 300 nós continuam fluidos.
 - Meta: de centenas até cerca de 1.000 nós, com nós memoizados, stores
@@ -431,7 +516,11 @@ Status: planejado (M3).
 
 ## 11. Controle pelo agente
 
-Status: planejado (M3 para o barramento; M7 para o agente).
+Status: implementado o lado do canvas (`applyAgentCanvas` e `readCanvasForAgent` em
+`src/features/canvas/agent.ts`) e a camada de proposta (`AgentBar.tsx`); o agente que
+chama as duas funções é planejado (M7). A proposta vive na memória da tela: fechar o
+canvas a descarta, e o que foi gravado continua no histórico de undo e na Revisão.
+"Desfazer tudo" só aparece enquanto o lote é o próximo passo de undo.
 
 **Decisão.** O agente controla o canvas com comandos estruturados que passam
 pelo mesmo barramento do usuário. Comandos de visão aplicam na hora, com selo
@@ -448,10 +537,11 @@ depois de aceitas por uma pessoa.
   triggers do banco continuam como última barreira. Eles conferem `origin` e
   `updated_by`, que o próprio TS grava; garantia contra um webview
   comprometido exigiria comandos Rust específicos (ADR-002).
-- Ids precisam existir. O agente só adiciona entidades que já são membros da
-  investigação ou vizinhas de nós que já estão no canvas.
-- Limites por chamada (valores propostos): 50 comandos, 100 nós, `ttlMs` de
-  `highlight` até 10 s.
+- Ids precisam existir. O agente só adiciona entidades, evidências e notas que já
+  são da investigação ou vizinhas de nós que já estão no canvas, e só cita
+  evidência dentro do mesmo alcance.
+- Limites por chamada: 50 comandos, 100 nós novos, `ttlMs` de `highlight` até 10 s.
+  Passar do limite recusa o lote inteiro com o erro `limit`.
 - `connect` sempre cria relação pendente, com status `hypothesis`, `inference`
   ou `claim`. Os triggers `relation_machine_no_fact_*` impedem `fact`. Aceitar é
   `reviewRelation`, que recusa ator de máquina.
@@ -480,8 +570,9 @@ depois de aceitas por uma pessoa.
 1. O agente chama `canvas_read` (permissão `read`).
 2. O agente chama `canvas_apply` (permissão `write`) com `rationale` e
    `commands`.
-3. O código valida, carimba o ator, lê `canvas.version` e executa tudo como um
-   lote atômico.
+3. O código valida, carimba o ator e executa tudo como um lote atômico sobre a
+   versão que o agente leu. Se o canvas mudou desde então, responde
+   `version_conflict` com o canvas atual, para o agente tentar de novo.
 4. A camada de proposta destaca o que mudou e lista o lote: "Agente adicionou
    5 nós, agrupou 3 e propôs 2 relações", com a justificativa e a marca de
    taint se o run leu conteúdo externo (`agent_run.tainted`).
@@ -575,36 +666,40 @@ apareçam em `nodeIds`.
 
 ## 12. Atalhos do canvas
 
-Status: planejado (M3). Valem só com o foco no canvas. O canvas não usa `g`,
-porque o shell usa `g` como prefixo de navegação.
+Status: implementado (`src/features/canvas/keyboard.ts`), não conferido na tela. Valem
+só com o foco no canvas. O canvas não usa `g`, porque o shell usa `g` como prefixo de
+navegação.
 
-Conflito a resolver no M3: `src/app/shell/shortcuts.ts` só ignora o acorde
-dentro de campos de texto e com a paleta aberta. Com o foco no canvas, `g`
-seguido de `e` ou `p` em até 1,2 s ainda navega para Entidades ou Pessoas em
-vez de expandir ou fixar. O shell precisa ignorar o acorde com o foco no
-canvas, ou o canvas precisa interromper a propagação dessas teclas.
+Com o foco no canvas (dentro de `.react-flow`), o shell ignora os acordes com
+`g`, Ctrl+K, Ctrl+B e Ctrl+I, então `g` seguido de `e` não navega. Status:
+implementado (`mayFire` em `src/app/shell/shortcuts.ts`, com teste). A regra olha
+o elemento focado: a tela põe o foco no canvas ao abrir, ao clicar no fundo e ao
+fechar um diálogo.
 
 | Atalho | Ação |
 |---|---|
 | Ctrl+Z | Desfazer |
 | Ctrl+Shift+Z ou Ctrl+Y | Refazer |
 | Ctrl+G / Ctrl+Shift+G | Agrupar / desagrupar |
-| Delete ou Backspace | Remover do canvas (a entidade fica) |
+| Delete ou Backspace | Remover do canvas (a entidade fica); com uma aresta selecionada, esconder a relação neste canvas |
 | Ctrl+A | Selecionar tudo |
 | Esc | Cancelar ligação em curso ou limpar seleção |
 | Setas | Mover nós selecionados (teclado do React Flow) |
 | Tab | Percorrer nós |
-| Enter | Abrir o item focado no painel Detalhes |
+| Enter | Mostrar o item focado no painel Detalhes; de novo no mesmo item, abrir o perfil |
 | E | Expandir o nó focado |
 | L | Layout padrão (`stress`) nos nós não fixados |
 | P | Fixar ou soltar |
 | Shift+1 / Shift+2 | Enquadrar tudo / enquadrar seleção |
 
-Os atalhos globais (Ctrl+K, Ctrl+B, Ctrl+J, Ctrl+I) continuam valendo.
+Dos atalhos globais, só Ctrl+J continua valendo com o foco no canvas.
 
 ## 13. Acessibilidade
 
-Status: planejado (M3).
+Status: implementado (rótulos em `view.ts`, vista em `CanvasList.tsx`); não conferido
+com leitor de tela. A Lista mostra e filtra, abre o item em Detalhes e o perfil, mas
+não agrupa, fixa nem liga: isso se faz na vista Canvas, também só com o teclado
+("Ligar os dois" na barra da seleção).
 
 - Navegação por teclado do React Flow (foco em nós e arestas, mover com
   setas).

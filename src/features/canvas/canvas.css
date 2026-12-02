@@ -1,0 +1,81 @@
+/* Inside the components layer, so that utilities still win over React Flow. */
+@import "@xyflow/react/dist/base.css" layer(components);
+
+@layer components {
+  .react-flow {
+    --xy-background-color: var(--background);
+    --xy-background-pattern-color: var(--border-strong);
+    --xy-connectionline-stroke: var(--foreground);
+    --xy-handle-background-color: var(--foreground);
+    --xy-minimap-background-color: var(--card);
+    --xy-minimap-mask-background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+    --xy-selection-background-color: color-mix(in oklab, var(--foreground) 5%, transparent);
+    --xy-selection-border: 1px solid var(--border-strong);
+    --xy-resize-background-color: var(--foreground);
+    --xy-attribution-background-color: transparent;
+    outline: none;
+  }
+
+  .react-flow__node:focus-visible,
+  .react-flow__nodesselection-rect:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-lg);
+  }
+
+  .react-flow__handle {
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--card);
+    border-radius: 999px;
+    opacity: 0;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  .react-flow__node:hover .react-flow__handle,
+  .react-flow__node:focus-within .react-flow__handle,
+  .react-flow__node.selected .react-flow__handle,
+  .react-flow__handle.connectingfrom {
+    opacity: 1;
+  }
+
+  .react-flow__resize-control.handle {
+    width: 9px;
+    height: 9px;
+    border-color: var(--card);
+  }
+
+  /* Strokes are ours: the shape of the line is the status. */
+  .react-flow__edge .canvas-halo {
+    stroke: var(--foreground);
+    stroke-width: 12;
+    stroke-linecap: round;
+    stroke-opacity: 0;
+  }
+  .react-flow__edge .canvas-halo[data-mark] {
+    stroke-opacity: 0.1;
+  }
+  .react-flow__edge.selected .canvas-halo,
+  .react-flow__edge:focus-visible .canvas-halo {
+    stroke-opacity: 0.16;
+  }
+
+  .react-flow__attribution {
+    font-size: 9px;
+    opacity: 0.6;
+  }
+
+  /* After a layout or an undo the cards glide, and the lines come back in place. */
+  .canvas-glide .react-flow__node {
+    transition: transform var(--dur-3) var(--ease-out);
+  }
+  .canvas-glide .react-flow__edges,
+  .canvas-glide .react-flow__edgelabel-renderer {
+    animation: canvas-fade var(--dur-3) var(--ease-out);
+  }
+}
+
+@keyframes canvas-fade {
+  from {
+    opacity: 0;
+  }
+}
