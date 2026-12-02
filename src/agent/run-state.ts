@@ -20,16 +20,23 @@ export function runState(
   searchProvider: SearchProvider,
 ): RunState {
   const prompts: string[] = [];
-  const results: string[] = [];
   const localText: string[] = [];
+  const seenUrls = new Set<string>();
   const toolOf = new Map<string, string>();
+  let written = "";
   for (const { message } of messages) {
-    if (message.role === "user") prompts.push(textOf(message));
-    for (const call of toolCallsOf(message)) toolOf.set(call.id, call.name);
+    const calls = toolCallsOf(message);
+    for (const call of calls) toolOf.set(call.id, call.name);
+    if (message.role === "assistant") written += bare(JSON.stringify([textOf(message), calls.map((c) => c.input)]));
+    if (message.role === "user") {
+      prompts.push(textOf(message));
+      for (const url of urlsIn(textOf(message))) seenUrls.add(url);
+    }
     for (const block of message.content) {
       if (block.type !== "tool_result") continue;
       const text = unmark(block.content);
-      results.push(text);
+      // An address the model wrote and read back was not given by anybody.
+      for (const url of urlsIn(text)) if (!written.includes(bare(url))) seenUrls.add(url);
       if (registry.get(toolOf.get(block.callId) ?? "")?.permission === "R0") localText.push(text);
     }
   }
@@ -39,8 +46,17 @@ export function runState(
     tainted: run.tainted,
     autoNetwork: run.budget.autoNetwork === true,
     prompts,
-    seenUrls: new Set([...prompts, ...results].flatMap(urlsIn)),
+    seenUrls,
     localText,
     searchProvider,
   };
+}
+
+/** Without what differs between an address as written and as the app gives it back. */
+function bare(text: string): string {
+  return text
+    .toLowerCase()
+    .replaceAll("\\", "")
+    .replace(/^https?:\/\/(www\.)?/, "")
+    .replace(/\/$/, "");
 }
