@@ -1,22 +1,23 @@
 /** Small pieces the agent screens share. */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** One line that opens. Native, so the keyboard works by itself. */
+/** One line that opens. Native, so the keyboard works by itself. What is inside mounts when it opens. */
 export function Disclosure({
   summary,
   children,
-  open,
+  defaultOpen = false,
   className,
 }: {
   summary: ReactNode;
   children: ReactNode;
-  open?: boolean;
+  defaultOpen?: boolean;
   className?: string;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <details open={open} className={cn("group min-w-0", className)}>
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className={cn("group min-w-0", className)}>
       <summary className="flex min-h-7 cursor-default list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_1px_var(--ring)] [&::-webkit-details-marker]:hidden">
         <ChevronRight
           className="size-3.5 shrink-0 transition-transform duration-(--dur-2) group-open:rotate-90 motion-reduce:transition-none"
@@ -24,7 +25,7 @@ export function Disclosure({
         />
         {summary}
       </summary>
-      <div className="flex flex-col gap-2 pt-1 pb-2 pl-5">{children}</div>
+      {open && <div className="flex min-w-0 flex-col gap-2 pt-1 pb-2 pl-5">{children}</div>}
     </details>
   );
 }

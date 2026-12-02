@@ -4,7 +4,6 @@
  */
 import { useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
-import { createRegistry, TOOLS } from "@/agent/registry";
 import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
@@ -15,8 +14,7 @@ import { Caption, Disclosure, Verbatim } from "./bits";
 import { diffRows } from "./diff";
 import { APPROVAL_STATUS, editableFields, egressPayload, fieldLabel, pretty, WHY } from "./format";
 import { loadRunner } from "./runtime";
-
-const registry = createRegistry(TOOLS);
+import { registry } from "./tools";
 
 export function ApprovalCard({ approval, className }: { approval: Approval; className?: string }) {
   const { payload } = approval;
