@@ -4,6 +4,9 @@
  * Writes go through the real repositories, so audit, review states and the
  * agent guards behave exactly as in the app.
  */
+import { WMN_DATASET } from "@/domain/wmn-dataset";
+import type { Outcome, WmnObservation } from "@/lib/ipc";
+import { nowIso } from "@/lib/utils";
 import type { SqlDriver } from "./driver";
 import type { Ctx } from "@/repo/core";
 import { createInvestigation } from "@/repo/investigations";
@@ -11,10 +14,64 @@ import { createEntity } from "@/repo/entities";
 import { addAttribute, addRelation } from "@/repo/statements";
 import { createEvidence } from "@/repo/evidence";
 import { createNote } from "@/repo/notes";
+import { recordWmnRun, startWmnRun } from "@/repo/tools";
 
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A username search as the app would have recorded it. The sites do not exist. */
+async function seedToolRun(user: Ctx, investigationId: string): Promise<void> {
+  const username = "ana_exemplo";
+  const now = nowIso();
+  const answer = (site: string, category: string, outcome: Outcome, httpStatus: number | null, detail: string | null = null): WmnObservation => ({
+    site,
+    category,
+    url: `https://${site.toLowerCase().replace(/W+/g, "-")}.example.com/${username}`,
+    requestUrl: null,
+    method: null,
+    outcome,
+    httpStatus,
+    detail,
+    location: null,
+    bodySha256: null,
+    bodySize: null,
+    bodyMime: null,
+    bodyStored: false,
+    isApi: false,
+    collectedAt: now,
+    elapsedMs: null,
+  });
+  const observations = [
+    answer("Fotos Exemplo", "images", "found", 200),
+    answer("Forum Exemplo", "social", "found", 200),
+    answer("Blog Exemplo", "blog", "partial", 200, "partial_found"),
+    answer("Jogos Exemplo", "gaming", "conflicting", 200),
+    answer("Codigo Exemplo", "coding", "not_found", 404),
+    answer("Musica Exemplo", "music", "not_found", 404),
+    answer("Video Exemplo", "video", "blocked", 403),
+    answer("Social Exemplo", "social", "rate_limited", 429),
+    answer("Arte Exemplo", "art", "error", null, "timeout"),
+    answer("Loja Exemplo", "shopping", "skipped", null, "captcha"),
+  ];
+  const stats: Partial<Record<Outcome, number>> = {};
+  for (const { outcome } of observations) stats[outcome] = (stats[outcome] ?? 0) + 1;
+
+  const run = await startWmnRun(user, {
+    username,
+    investigationId,
+    info: { version: "0.1.0", datasetSha: WMN_DATASET.sha256 },
+  });
+  const manifest = JSON.stringify(observations);
+  await recordWmnRun(user.db, run.id, observations, {
+    manifestSha256: await sha256(manifest),
+    manifestSize: manifest.length,
+    stats,
+    startedAt: now,
+    finishedAt: now,
+    stopped: null,
+  });
 }
 
 export async function seedDemo(db: SqlDriver): Promise<void> {
@@ -101,6 +158,7 @@ export async function seedDemo(db: SqlDriver): Promise<void> {
     ...inCase,
   });
   await addAttribute(agent, { entityId: ana.id, prop: "birth_date", value: "1990", status: "hypothesis", confidence: 20, ...inCase });
+  await seedToolRun(user, inv.id);
 
   await createNote(user, {
     investigationId: inv.id,
