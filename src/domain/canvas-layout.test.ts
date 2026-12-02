@@ -152,8 +152,8 @@ describe("placement", () => {
     expect(ring({ x: 0, y: 0 }, 4)).toEqual(spots);
   });
 
-  it("puts nodes without a position to the right of the others", () => {
-    expect(freeSpot([], 0)).toEqual({ x: 0, y: 0 });
-    expect(freeSpot([node("a", 100, 50)], 1)).toEqual({ x: 380, y: 162 });
+  it("puts a node without a position below the others", () => {
+    expect(freeSpot([])).toEqual({ x: 0, y: 0 });
+    expect(freeSpot([node("a", 100, 50)])).toEqual({ x: 100, y: 130 });
   });
 });

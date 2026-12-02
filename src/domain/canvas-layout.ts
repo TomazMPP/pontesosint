@@ -100,13 +100,12 @@ export function ring(center: Point, count: number): Point[] {
   });
 }
 
-/** Where the i-th node without a position goes: a column to the right of everything. */
-export function freeSpot(nodes: LayoutNode[], i: number): Point {
+/** Where a node without a position goes: below everything, aligned to the left. */
+export function freeSpot(nodes: LayoutNode[]): Point {
   const top = nodes.filter((n) => !n.parent_id);
-  const row = i * (NODE_SIZE.evidence.h + 24);
-  if (top.length === 0) return { x: 0, y: row };
+  if (top.length === 0) return { x: 0, y: 0 };
   const b = boundsOf(top.map((n) => ({ x: n.x, y: n.y, ...nodeSize(n) })));
-  return { x: b.x + b.w + 80, y: b.y + row };
+  return { x: b.x, y: b.y + b.h + 24 };
 }
 
 // ------------------------------------------------------------------ ELK graphs
