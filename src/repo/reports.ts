@@ -6,7 +6,14 @@ import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { canonicalJson, sha256Hex } from "@/domain/report/canonical";
 import type { Evidence } from "@/domain/model";
-import { parseReportDoc, walk, type CitationNode, type ReportDoc, type SuggestionNode } from "@/domain/report/doc";
+import {
+  parseReportDoc,
+  walk,
+  type CitationNode,
+  type ReportDoc,
+  type SectionKey,
+  type SuggestionNode,
+} from "@/domain/report/doc";
 import { formatMoment, plain, type ReportIR } from "@/domain/report/ir";
 import {
   assertHuman,
@@ -364,19 +371,24 @@ export async function restoreReport(ctx: Ctx, id: string): Promise<void> {
 
 // ------------------------------------------------------------------ what a machine may write
 
+export interface AddedSuggestion {
+  section: SectionKey;
+  node: SuggestionNode;
+}
+
 /** The suggestions `after` adds to `before`, or `null` when anything else changed. */
-function addedSuggestions(before: ReportDoc, after: ReportDoc): SuggestionNode[] | null {
+export function addedSuggestions(before: ReportDoc, after: ReportDoc): AddedSuggestion[] | null {
   const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
   if (!same(before.meta, after.meta)) return null;
   const old = before.content.content;
   if (old.length !== after.content.content.length) return null;
-  const added: SuggestionNode[] = [];
+  const added: AddedSuggestion[] = [];
   for (const [i, section] of after.content.content.entries()) {
     if (!same(old[i].attrs, section.attrs)) return null;
     let kept = 0;
     for (const node of section.content) {
       if (kept < old[i].content.length && same(old[i].content[kept], node)) kept++;
-      else if (node.type === "suggestion") added.push(node);
+      else if (node.type === "suggestion") added.push({ section: section.attrs.key, node });
       else return null;
     }
     if (kept < old[i].content.length) return null;
@@ -385,7 +397,7 @@ function addedSuggestions(before: ReportDoc, after: ReportDoc): SuggestionNode[]
 }
 
 async function assertOnlySuggests(ctx: Ctx, before: ReportDoc, after: ReportDoc): Promise<void> {
-  const added = addedSuggestions(before, after);
+  const added = addedSuggestions(before, after)?.map((a) => a.node);
   if (!added) throw new PermissionError("O agente só acrescenta sugestões ao relatório");
   if (added.some((s) => s.attrs.runId !== originRef(ctx.actor))) {
     throw new PermissionError("A sugestão não é deste run");

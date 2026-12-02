@@ -419,6 +419,12 @@ export function parseReportDoc(value: unknown): ReportDoc {
   throw new Error(`Documento de relatório inválido em ${issue.path.join(".") || "raiz"}: ${issue.message}`);
 }
 
+/** One node that came from outside, or `null` when a report cannot hold it. */
+export function parseNode(value: unknown): InlineNode | BlockNode | null {
+  const parsed = z.union([inline, block]).safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 // ------------------------------------------------------------------ walking
 
 export type ReportNode = SectionNode | SuggestionNode | BlockNode | ListItemNode | InlineNode;
