@@ -116,8 +116,6 @@ export function ProfileProvider({ entity, children }: { entity: Entity; children
     remove: (s) => remove.mutate(s),
     review: (s, state) => review.mutate({ s, state }),
   };
-  // Each one closes only itself: another may be open by the time a run ends.
-  const close = (serial: number) => setDialog((d) => (d?.serial === serial ? { ...d, open: false } : d));
 
   return (
     <ProfileContext value={profile}>
@@ -129,16 +127,14 @@ export function ProfileProvider({ entity, children }: { entity: Entity; children
               key={dialog.serial}
               entity={entity}
               dialog={dialog.what}
-              onDone={() => close(dialog.serial)}
+              onDone={() => setDialog((d) => d && { ...d, open: false })}
             />
           </DialogContent>
         )}
       </FormDialog>
       <ReasonDialog
         open={retracting?.open ?? false}
-        onOpenChange={(open) =>
-          setRetracting((r) => (r && r.statement === retracting?.statement ? { ...r, open } : r))
-        }
+        onOpenChange={(open) => setRetracting((r) => r && { ...r, open })}
         title="Retratar afirmação"
         description={
           retracting && (

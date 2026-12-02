@@ -3,7 +3,6 @@ import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } 
 import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -13,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import type { Investigation } from "@/domain/model";
+import { FormDialog, useDialogBusy } from "@/features/entities/profile/FormBody";
 import type { NewInvestigation } from "@/repo/investigations";
 
 /** Ctrl+Enter submits from any field, including the multi-line ones. */
@@ -35,11 +35,11 @@ export function InvestigationDialog({
 }: FormProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const titleRef = useRef<HTMLInputElement>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <FormDialog open={open} onOpenChange={onOpenChange}>
       <DialogContent initialFocus={titleRef}>
         <InvestigationForm {...form} titleRef={titleRef} />
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -53,6 +53,7 @@ function InvestigationForm({
   const [summary, setSummary] = useState(investigation?.summary ?? "");
   const [missing, setMissing] = useState(false);
   const save = useAction(onSubmit, { error: "Não foi possível salvar a investigação" });
+  useDialogBusy(save.isPending);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -85,7 +86,9 @@ function InvestigationForm({
         </Field>
       </DialogBody>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" type="button" />}>Cancelar</DialogClose>
+        <DialogClose disabled={save.isPending} render={<Button variant="ghost" type="button" />}>
+          Cancelar
+        </DialogClose>
         <Button type="submit" variant="default" disabled={save.isPending}>
           {investigation ? "Salvar" : "Criar investigação"}
         </Button>

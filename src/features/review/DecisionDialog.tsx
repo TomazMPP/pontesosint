@@ -2,7 +2,6 @@ import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { EntityChip } from "@/components/domain/entity-chip";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -14,6 +13,7 @@ import {
 import { Field, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { MATCH_TIER_LABEL } from "@/domain/model";
+import { FormDialog, useDialogBusy } from "@/features/entities/profile/FormBody";
 import { userCtx } from "@/lib/db";
 import { assess, decideMatch, type MatchDecision, type PairView } from "@/repo/matches";
 import { TIER_RULE, decisionLabels } from "./identity";
@@ -42,14 +42,8 @@ export function DecisionDialog({
   doneFocus: RefObject<HTMLElement | null>;
 }) {
   const decided = useRef(false);
-  const [busy, setBusy] = useState(false);
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !busy) onClose();
-      }}
-    >
+    <FormDialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
         size="md"
         finalFocus={() => {
@@ -63,36 +57,32 @@ export function DecisionDialog({
         <DecisionForm
           decision={decision}
           pair={pair}
-          busy={busy}
-          setBusy={setBusy}
           onDone={() => {
             decided.current = true;
             onClose();
           }}
         />
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
 function DecisionForm({
   decision,
   pair,
-  busy,
-  setBusy,
   onDone,
 }: {
   decision: Decision;
   pair: PairView;
-  busy: boolean;
-  setBusy: (busy: boolean) => void;
   onDone: () => void;
 }) {
   const { allowed, suggested } = assess(pair.signals);
   const [tier, setTier] = useState(suggested);
   const [confirmed, setConfirmed] = useState(false);
   const [rationale, setRationale] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useDialogBusy(busy);
   const positive = decision === "positive";
   const label = decisionLabels(pair.a.entity.type)[decision];
 

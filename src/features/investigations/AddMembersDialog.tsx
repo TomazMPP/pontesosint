@@ -4,7 +4,6 @@ import { useAction } from "@/app/query";
 import { EntityMultiPicker, type PickedEntity } from "@/components/domain/entity-picker";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -16,6 +15,7 @@ import {
 import { Field } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { MemberRole } from "@/domain/model";
+import { FormDialog, useDialogBusy } from "@/features/entities/profile/FormBody";
 import { userCtx } from "@/lib/db";
 import { addToInvestigation } from "@/repo/investigations";
 import { submitOnModEnter } from "./InvestigationDialog";
@@ -29,11 +29,11 @@ interface Props {
 
 export function AddMembersDialog({ open, ...form }: Props & { open: boolean }) {
   return (
-    <Dialog open={open} onOpenChange={form.onOpenChange}>
+    <FormDialog open={open} onOpenChange={form.onOpenChange}>
       <DialogContent>
         <AddMembersForm {...form} />
       </DialogContent>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -53,6 +53,7 @@ function AddMembersForm({ investigationId, memberIds, onOpenChange }: Props) {
     },
     { error: "Não foi possível adicionar à investigação" },
   );
+  useDialogBusy(add.isPending);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -86,7 +87,9 @@ function AddMembersForm({ investigationId, memberIds, onOpenChange }: Props) {
         </Field>
       </DialogBody>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" type="button" />}>Cancelar</DialogClose>
+        <DialogClose disabled={add.isPending} render={<Button variant="ghost" type="button" />}>
+          Cancelar
+        </DialogClose>
         <Button type="submit" variant="default" disabled={add.isPending}>
           Adicionar
         </Button>

@@ -1,5 +1,5 @@
 /** Inside of a dialog with a form: header, fields, error line, Enter or Ctrl+Enter to submit. */
-import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +13,7 @@ import {
 
 const Busy = createContext<RefObject<boolean> | null>(null);
 
-/** Dialog of a `FormBody`. It stays open while the form saves, so that the end of a run finds its own dialog. */
+/** Dialog that stays open while its form saves, so that the end of a run finds its own dialog. */
 export function FormDialog({
   open,
   onOpenChange,
@@ -37,6 +37,18 @@ export function FormDialog({
   );
 }
 
+/** How a form tells the `FormDialog` around it that it is saving. */
+export function useDialogBusy(busy: boolean) {
+  const dialog = useContext(Busy);
+  useEffect(() => {
+    if (!dialog || !busy) return;
+    dialog.current = true;
+    return () => {
+      dialog.current = false;
+    };
+  }, [dialog, busy]);
+}
+
 export function FormBody({
   title,
   description,
@@ -58,16 +70,11 @@ export function FormBody({
   const form = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const dialogBusy = useContext(Busy);
-
-  const changeBusy = (next: boolean) => {
-    setBusy(next);
-    if (dialogBusy) dialogBusy.current = next;
-  };
+  useDialogBusy(busy);
 
   const submit = async () => {
     if (busy || disabled) return;
-    changeBusy(true);
+    setBusy(true);
     setError(null);
     try {
       if ((await onSubmit()) !== false) onDone();
@@ -75,7 +82,7 @@ export function FormBody({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      changeBusy(false);
+      setBusy(false);
     }
   };
 
