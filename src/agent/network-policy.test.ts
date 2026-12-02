@@ -33,6 +33,8 @@ describe("a search", () => {
     ["words that end like an e-mail", "ana;mora;na;rua@dez.br"],
     ["more digits than a telephone has", "4901 2312 9981 2310 0012 8839"],
     ["characters nobody sees", "ana souza\u{e0130}\u{e0151}\u{e0142}"],
+    ["spaces nobody tells apart", "ana\u2003souza"],
+    ["a telephone with such spaces", "+55\u200281\u20039999\u20091234"],
   ])("waits for a person with %s", (_, query) => {
     expect(searchApproval(query, run())).toMatchObject({
       kind: "external_send",

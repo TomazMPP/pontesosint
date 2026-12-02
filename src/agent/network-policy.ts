@@ -94,7 +94,7 @@ function isDenied(url: string): boolean {
 
 /** A handle, an e-mail or a domain: one word, of the characters those have. */
 const WORD_SELECTOR = /^[\p{L}\p{N}._@+-]{1,64}$/u;
-const PHONE = /^\+?[\d\s().-]{7,24}$/;
+const PHONE = /^\+?[\d ().-]{7,24}$/;
 
 /** One selector and nothing else, or something the person typed. */
 function isSelector(query: string, { prompts, seenUrls }: RunState): boolean {
@@ -105,7 +105,7 @@ function isSelector(query: string, { prompts, seenUrls }: RunState): boolean {
 }
 
 function typed(text: string): string {
-  return text.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+  return text.normalize("NFC").toLowerCase();
 }
 
 // ------------------------------------------------------------------ decisions
