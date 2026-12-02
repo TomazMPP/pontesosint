@@ -3,6 +3,7 @@ import { MemoryDriver } from "@/lib/db/testing";
 import { elkLayout } from "@/lib/elk";
 import { AGENT_OPS, type CanvasCommand, type CommandError, type CommandResult, type NodeRef } from "@/domain/canvas";
 import type { EntityType } from "@/domain/model";
+import { auditSubjects, recentAudit } from "./audit";
 import { listCanvases, listNodes, loadCanvas, saveNodes } from "./canvas";
 import { runBatch, type BatchOutcome } from "./canvas-commands";
 import { CanvasDraft, runSteps, UNDO_REASON } from "./canvas-steps";
@@ -498,5 +499,20 @@ describe("the agent", () => {
     await expect(runSteps(agent, canvasId, inverse)).rejects.toThrow("pessoa");
     await runSteps(user, canvasId, inverse);
     expect((await nodesOf()).size).toBe(0);
+  });
+});
+
+describe("audit", () => {
+  it("names what left the canvas and what was hidden in it", async () => {
+    const [a, b] = await members("Ana", "Bruno");
+    const rel = await relate(a!, b!, "knows");
+    const { nodeIds } = await ok([add(a!, b!), { op: "hide_relations", relationIds: [rel.id], hidden: true }]);
+    await ok([{ op: "remove_nodes", nodeIds: [nodeIds[0]!] }]);
+    const entries = await recentAudit(db);
+    const subjects = await auditSubjects(db, entries);
+    const text = (tbl: string, action: string) =>
+      entries.filter((e) => e.tbl === tbl && e.action === action).map((e) => subjects.get(e.id));
+    expect(text("canvas_node", "delete")).toEqual(["Ana"]);
+    expect(text("canvas_hidden_relation", "link")).toEqual(["Canvas principal · Ana conhece Bruno"]);
   });
 });
