@@ -449,6 +449,10 @@ export const JUDGEMENT_LABEL: Record<Judgement, string> = {
 };
 
 /** Who wrote a row, for people to read. */
+const TOOL_LABEL: Record<string, string> = { wmn: "WhatsMyName" };
+
+export const toolLabel = (tool: string) => TOOL_LABEL[tool] ?? tool;
+
 export function actorLabel(actor: string): string {
   if (actor === "user") return "Você";
   if (actor === "system") return "Sistema";

@@ -5,7 +5,7 @@
  */
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
-import type { EntityType, NoteKind, Status } from "@/domain/model";
+import { toolLabel, type EntityType, type NoteKind, type Status } from "@/domain/model";
 import { assertHuman, auditStmt, commit, parseJson, updateStmt, type Ctx, type Origin, type ReviewState } from "./core";
 
 export const REVIEW_TABLES = ["entity", "attribute", "relation", "note"];
@@ -19,8 +19,8 @@ export interface PendingCounts {
 }
 
 /** Statements about a deleted entity are out of sight, so they do not wait. */
-const PENDING_ATTRIBUTE = `a.review_state = 'pending' AND a.retracted_at IS NULL AND e.deleted_at IS NULL`;
-const PENDING_RELATION = `r.review_state = 'pending' AND r.retracted_at IS NULL AND s.deleted_at IS NULL AND t.deleted_at IS NULL`;
+export const PENDING_ATTRIBUTE = `a.review_state = 'pending' AND a.retracted_at IS NULL AND e.deleted_at IS NULL`;
+export const PENDING_RELATION = `r.review_state = 'pending' AND r.retracted_at IS NULL AND s.deleted_at IS NULL AND t.deleted_at IS NULL`;
 
 export async function pendingCounts(db: SqlDriver): Promise<PendingCounts> {
   const [row] = await db.select<Omit<PendingCounts, "total">>(
@@ -210,7 +210,7 @@ async function pendingNotes(db: SqlDriver): Promise<PendingItem[]> {
 export interface PendingGroup {
   key: string;
   origin: Origin;
-  /** Title of the agent session or name of the tool, when the run is known. */
+  /** Title of the agent session, or the tool and what it looked for, when the run is known. */
   title: string | null;
   /** When the run started, or its oldest proposal. */
   date: string;
@@ -226,13 +226,25 @@ interface RunInfo {
 async function runInfo(db: SqlDriver, ids: string[]): Promise<RunInfo[]> {
   if (ids.length === 0) return [];
   const marks = ids.map(() => "?").join(", ");
-  return db.select<RunInfo>(
-    `SELECT r.id, s.title, r.started_at AS date FROM agent_run r JOIN agent_session s ON s.id = r.session_id
-     WHERE r.id IN (${marks})
-     UNION ALL
-     SELECT id, tool, coalesce(started_at, created_at) FROM tool_run WHERE id IN (${marks})`,
-    [...ids, ...ids],
-  );
+  const [agents, tools] = await Promise.all([
+    db.select<RunInfo>(
+      `SELECT r.id, s.title, r.started_at AS date FROM agent_run r JOIN agent_session s ON s.id = r.session_id
+       WHERE r.id IN (${marks})`,
+      ids,
+    ),
+    db.select<{ id: string; tool: string; input: string; date: string }>(
+      `SELECT id, tool, input, coalesce(started_at, created_at) AS date FROM tool_run WHERE id IN (${marks})`,
+      ids,
+    ),
+  ]);
+  return [
+    ...agents,
+    ...tools.map((r) => {
+      const { username } = parseJson<Record<string, unknown>>(r.input, {});
+      const name = toolLabel(r.tool);
+      return { id: r.id, title: typeof username === "string" ? `${name}: ${username}` : name, date: r.date };
+    }),
+  ];
 }
 
 /** Newest run first; inside a run, in the order things were proposed. */
