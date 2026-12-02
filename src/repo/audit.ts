@@ -100,6 +100,8 @@ const SUBJECT_SQL: Record<string, string> = {
   tag: "SELECT id, name AS text FROM tag",
   canvas: "SELECT id, name AS text FROM canvas",
   report: "SELECT id, title AS text FROM report",
+  tool_run: "SELECT id, json_extract(input, '$.username') AS text FROM tool_run",
+  tool_result: "SELECT id, site AS text FROM tool_result",
   attribute: "SELECT id, prop, value AS text FROM attribute",
   relation: `SELECT id, type AS prop,
       (SELECT label FROM entity WHERE id = source_id) AS text,

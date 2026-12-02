@@ -2,7 +2,7 @@
  * Typed wrappers over the Tauri commands that are not SQL. The webview never
  * touches the filesystem, the keychain or the network directly.
  */
-import { invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 
 /** Native commands exist only inside the desktop app (not in the browser preview). */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -35,6 +35,70 @@ export interface AppInfo {
   sqliteVersion: string;
 }
 
+// ------------------------------------------------------------------ username checker
+
+export const OUTCOMES = [
+  "found",
+  "conflicting",
+  "partial",
+  "not_found",
+  "blocked",
+  "rate_limited",
+  "error",
+  "skipped",
+] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** Scope, rules and attribution of the username checker. */
+export interface WmnInfo {
+  version: string;
+  userAgent: string;
+  datasetSha: string;
+  datasetCommit: string;
+  datasetUrl: string;
+  overridesSha: string;
+  license: string[];
+  authors: string[];
+  totalSites: number;
+  categories: { name: string; sites: number; nsfw: boolean }[];
+  /** Sites never queried, by reason. */
+  disabled: Record<string, number>;
+}
+
+/** What one site answered. Every text field comes from outside. */
+export interface WmnObservation {
+  site: string;
+  category: string;
+  /** Page a person would open. */
+  url: string;
+  requestUrl: string | null;
+  method: string | null;
+  outcome: Outcome;
+  httpStatus: number | null;
+  detail: string | null;
+  location: string | null;
+  bodySha256: string | null;
+  bodySize: number | null;
+  bodyMime: string | null;
+  /** The body is in the vault. */
+  bodyStored: boolean;
+  /** The request went to an API, not to the profile page. */
+  isApi: boolean;
+  collectedAt: string | null;
+  elapsedMs: number | null;
+}
+
+export type WmnEvent = { type: "started"; total: number } | { type: "result"; observation: WmnObservation };
+
+export interface WmnSummary {
+  manifestSha256: string;
+  manifestSize: number;
+  stats: Partial<Record<Outcome, number>>;
+  startedAt: string;
+  finishedAt: string;
+  stopped: "cancelled" | "run_timeout" | null;
+}
+
 export const ipc = {
   /** Opens the native picker and copies the chosen files into the vault. */
   importFiles: () => invoke<ImportedFile[]>("vault_import_files"),
@@ -48,6 +112,12 @@ export const ipc = {
   confirm: (title: string, message: string, confirmLabel = "Confirmar") =>
     invoke<boolean>("native_confirm", { title, message, confirmLabel }),
   appInfo: () => invoke<AppInfo>("app_info"),
+  wmnInfo: () => invoke<WmnInfo>("wmn_info"),
+  /** Runs the scan a `running` tool_run row describes, reporting each site as it answers. */
+  wmnScan: (runId: string, onEvent: (event: WmnEvent) => void) =>
+    invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) }),
+  /** Stops the scan in progress. `false` when there is none. */
+  wmnCancel: () => invoke<boolean>("wmn_cancel"),
 };
 
 /** Reads a vault blob as text (UTF-8). */

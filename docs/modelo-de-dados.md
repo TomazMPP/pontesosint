@@ -196,7 +196,7 @@ id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 | `match_judgement`, `match_signal` | resolução de identidade | nenhum | planejado (M5), tabelas já criadas |
 | `canvas` | um ou mais canvas por investigação | só o insert em `createInvestigation` | parcial (M3) |
 | `canvas_node`, `canvas_hidden_relation`, `canvas_annotation` | nós, arestas ocultas e ligações desenhadas | nenhum | planejado (M3), tabelas já criadas |
-| `tool_run`, `tool_result` | execuções de integrações OSINT | nenhum | planejado (M6), tabelas já criadas |
+| `tool_run`, `tool_result` | execuções de integrações OSINT | `src/repo/tools.ts` | implementado (WhatsMyName), sem tela |
 | `agent_session`, `agent_message`, `agent_run`, `agent_step`, `agent_tool_call`, `agent_egress`, `approval` | agente, registro de saída e aprovações | nenhum | planejado (M7), tabelas já criadas |
 | `report`, `report_version`, `report_citation`, `report_export` | relatórios, versões congeladas, citações e exportações | nenhum | planejado (M8), tabelas já criadas |
 | `tag`, `tagging` | etiquetas | `src/repo/tags.ts` | implementado (repositório); a edição no perfil chega no M1 |

@@ -2,7 +2,7 @@
 
 Este documento define como o Pontes OSINT vai coletar dados de fontes externas: as regras de coleta, quais ferramentas de terceiros entram e quais ficam de fora, a especificação do checador de nomes de usuário (M6) e o contrato de adaptadores para as integrações seguintes.
 
-**Status geral: planejado (M6).** Nenhum código de coleta existe ainda. Não há módulo Rust que faça requisições HTTP, nenhum processo filho, nenhum comando Tauri de ferramenta, e a página Ferramentas (`src/features/tools/ToolsPage.tsx`) é um placeholder. O que existe é a base de dados e de proveniência que essa camada vai usar (seção 0).
+**Status geral: parcial (M6).** O checador de nomes de usuário existe: motor e comandos em Rust, gravação e triagem em `src/repo/tools.ts`. Falta a tela (`src/features/tools/ToolsPage.tsx` é um placeholder). Não há processo filho nem adaptador externo.
 
 Fontes: `docs/pesquisa/username-tools.md` e `docs/pesquisa/other-osint-tools.md`, verificadas em 2026-12-02. Datas, versões e licenças de terceiros vêm dessas pesquisas. Itens marcados **UNVERIFIED** não foram confirmados na pesquisa e continuam assim. Os números do dataset do WhatsMyName foram reconferidos contra o arquivo fixado em 2026-12-02 (seção 3.2).
 
@@ -17,11 +17,11 @@ Fontes: `docs/pesquisa/username-tools.md` e `docs/pesquisa/other-osint-tools.md`
 
 ## 0. Base existente e lacunas
 
-Status: parcial. A base abaixo e o checador em Rust existem; repositório e tela (TypeScript), ainda não.
+Status: parcial. A base abaixo, o checador em Rust e o repositório existem; a tela, ainda não.
 
 | Peça | Onde | Status |
 |---|---|---|
-| Tabelas `tool_run` e `tool_result` | `src-tauri/migrations/0001_init.sql` | implementado (só schema; sem repositório nem tela) |
+| Tabelas `tool_run` e `tool_result` | `src-tauri/migrations/0001_init.sql`, `0005_tool_outcomes.sql`; `src/repo/tools.ts` | implementado, com testes; sem tela |
 | Evidência `kind = 'tool_output'`, colunas `tool`, `tool_version`, `sha256`, `collector`, `derived_from` | `0001_init.sql`, tabela `evidence` | implementado |
 | Triggers `evidence_hash_immutable` e `evidence_collected_immutable` | `0001_init.sql` | implementado |
 | Cofre endereçado por conteúdo (`Vault::put`, `Vault::read` com verificação de hash, teto de 200 MB) | `src-tauri/src/vault.rs` | implementado |
@@ -40,7 +40,7 @@ Lacunas que o M6 precisa fechar:
 
 1. **`tool_result.outcome` não aceita `partial`.** Fechada: a migração `0005_tool_outcomes.sql` recria a tabela com `partial`.
 2. **Triggers de "sem fato" para ferramentas.** Fechada: a migração `0002_machine_no_fact.sql` cobre `origin = 'tool'` e `updated_by LIKE 'tool%'`.
-3. **Não há repositório TypeScript para `tool_run` e `tool_result`** (proposto: `src/repo/tools.ts`).
+3. **Repositório de `tool_run` e `tool_result`.** Fechada: `src/repo/tools.ts`, com testes em `src/repo/tools.test.ts`.
 4. **JSON Schema.** Fechada sem crate novo: o arquivo só carrega com o SHA-256 fixado, e o parse tipado (`deny_unknown_fields`) recusa campo desconhecido, ausente ou de outro tipo. Validar o mesmo arquivo contra um schema não acrescentaria nada.
 5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Ainda não tem atribuição.
 6. **`secrets::ALLOWED`** só tem `anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`. Chaves de ferramentas OSINT exigem estender essa lista e o tipo `SecretName` em `src/lib/ipc.ts`.
@@ -163,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. Faltam o repositório, a tela e a atribuição (3.7, 3.8, 3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. Faltam a tela e a atribuição (3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
 
 ### 3.1 Decisão e motivo
 
@@ -279,7 +279,7 @@ Toda escrita da execução usa o ator `tool:<tool_run.id>`. O tipo `Actor` em `s
 
 | O quê | Onde (schema atual) |
 |---|---|
-| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias, NSFW, filtro, SHA dos overrides, se usou proxy), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
+| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias e NSFW: só os campos que o Rust aceita; o SHA dos overrides vai no manifesto), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
 | Cada site | `tool_result`: `site`, `category`, `url`, `outcome`, `http_status`, `detail`, `body_sha256`, `evidence_id`, `triage = 'new'`, `entity_id` |
 | Manifesto da execução | Blob JSON no cofre com versão do motor, SHA do dataset e dos overrides, UA usado, proxy (sim ou não) e, por site, método, URL, status, `Location`, SHA do corpo e tempo. Vira evidência `kind = 'tool_output'`, `tool = 'wmn'`, `tool_version`, `sha256`, `collector = 'tool:<run>'`. O WMN nativo não tem argv; nos adaptadores externos, o argv vai neste manifesto (seção 4.3) |
 | Corpo de `found`, `conflicting` e `partial` | Blob no cofre, evidência `kind = 'webpage'` (ou `'api_response'` quando há `uri_pretty`, sinal de que `uri_check` é uma API), `url = uri_check`, `derived_from` = evidência do manifesto, `collected_at` da resposta |
@@ -288,22 +288,36 @@ Toda escrita da execução usa o ator `tool:<tool_run.id>`. O tipo `Actor` em `s
 
 Os triggers `evidence_hash_immutable` e `evidence_collected_immutable` já impedem alterar `sha256` e `collected_at` depois de gravados.
 
-Fluxo proposto, mantendo uma única camada de repositórios:
+Fluxo, mantendo uma única camada de repositórios:
 
 1. TypeScript cria o `tool_run` (`status = 'running'`) e obtém o `run_id`.
 2. Um comando Rust executa o checador com esse `run_id`, grava no cofre os corpos de `found`, `conflicting` e `partial` e transmite as observações por `tauri::ipc::Channel`. O manifesto sai mesmo quando a execução é cancelada.
 3. TypeScript grava evidências, `tool_result`, contas, afirmações e citações pelos repositórios, com auditoria, e fecha o `tool_run` com `stats`.
+
+Decisões da implementação:
+
+- A gravação acontece quando a busca termina, não site a site. Se a janela for
+  recarregada no meio, os resultados daquela busca se perdem e a execução fica
+  `failed` (`failOrphanRuns`). Os corpos já gravados no cofre ficam.
+- Contas e evidências de corpo só entram na investigação da execução quando uma
+  pessoa aceita o resultado. O manifesto entra sempre.
+- Achar de novo uma conta que já tem a afirmação acrescenta uma citação a ela,
+  sem criar outra.
+- Corpo que não coube no cofre: o resultado cita o manifesto.
+- Uma conta que alguém excluiu continua excluída até alguém aceitar o resultado.
+- Dispensar um resultado rejeita só o que a execução propôs, e só quando nenhum
+  outro resultado dela aponta para a mesma conta.
 
 ### 3.8 Contas: `claim` pendente, nunca `fact`, nunca vínculo automático
 
 Para cada `found`:
 
 - `createEntity` com `type = 'account'` e `data = { platform, handle, url }`, ator `tool:<run>`. A entidade entra com `review_state = 'pending'`. A chave de deduplicação é `account:<platform>:<handle>` (`dedupeKey` em `src/domain/normalize.ts`). Se a conta já existir, a função devolve a existente e ela é reaproveitada.
-- `platform` é o id de `PLATFORMS` (`src/domain/model.ts`) quando houver correspondência, senão um slug do `name` da entrada (proposta). Exemplo: "GitHub (User)" não pode virar a plataforma `github (user)`.
-- Uma afirmação `claim` sobre a conta, via `addAttribute`, com citação `supports` para a evidência do corpo. Proposta: `prop = 'account_status'`, `value = 'active'`, `qualifiers` com o site WMN, o id do `tool_result` e o SHA do dataset.
+- `platform` é o id de `PLATFORMS` (`src/domain/model.ts`) quando houver correspondência, senão um slug do `name` da entrada (`wmnAccount` em `src/domain/wmn.ts`). Exemplo: "GitHub (User)" vira `github`. Em servidores Mastodon o handle leva o host: o mesmo nome em dois servidores são duas contas. Entradas que acham buscas, cópias ou menções, e não um perfil, não viram conta.
+- Uma afirmação `claim` sobre a conta, via `addAttribute`, com citação `supports` para a evidência do corpo. `prop = 'account_status'`, `value = 'active'`, `qualifiers` com o site WMN, o id do `tool_result` e o SHA do dataset.
 - `tool_result.entity_id` aponta para a conta.
 
-`conflicting` e `partial` não criam entidade sozinhos. Ficam em `tool_result` com `triage = 'new'` até o usuário decidir.
+`conflicting` e `partial` não criam entidade sozinhos. Ficam em `tool_result` com `triage = 'new'` até o usuário decidir. Aceitar cria a conta e a afirmação, que continua `claim`.
 
 O que a ferramenta nunca faz:
 
@@ -324,7 +338,7 @@ Status: planejado (M6).
 
 ### 3.10 Interface
 
-Status: comandos prontos; tela no M6; agente no M7.
+Status: comandos e repositório prontos; tela no M6; agente no M7.
 
 - **Comandos Tauri** (implementados): `wmn_scan` recebe só o `run_id` e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
 - **Tela:** `src/features/tools/ToolsPage.tsx` ganha formulário, tabela de resultados por categoria e triagem.

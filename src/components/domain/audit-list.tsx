@@ -37,6 +37,8 @@ const TABLE_LABEL: Record<string, string> = {
   canvas: "canvas",
   report: "relatório",
   setting: "preferência",
+  tool_run: "busca",
+  tool_result: "resultado de busca",
 };
 
 const ACTION_LABEL: Record<AuditAction, string> = {

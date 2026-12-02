@@ -147,6 +147,7 @@ src/
                            ATTRIBUTE_PROPS, PLATFORMS e interfaces
     normalize.ts           normalizeEmail, normalizePhone, normalizeUrl, dedupeKey,
                            detectSelector e afins
+    wmn.ts                 da entrada do WhatsMyName à conta
   repo/
     core.ts                Actor, Ctx, commit(), auditStmt(), helpers de SQL
     entities.ts            entidades e deduplicação de seletores
@@ -157,6 +158,7 @@ src/
     review.ts              contagem de pendências
     audit.ts               histórico e configurações
     search.ts              busca FTS e candidatos a duplicata
+    tools.ts               execuções e resultados das ferramentas, triagem
     repo.test.ts           20 testes
     guards.test.ts         14 testes: o que máquina não faz, cobertura da auditoria
   lib/
@@ -178,9 +180,10 @@ src-tauri/
     db.rs                  conexão, PRAGMAs, migrações, authorizer, testes
     vault.rs               cofre endereçado por conteúdo, testes
     secrets.rs             keychain
+    tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre
     error.rs               AppError (serializado como texto)
   migrations/0001_init.sql schema completo, triggers e índices de busca
-  migrations/0002_machine_no_fact.sql  triggers "sem fato" também para tool
+  migrations/0002 a 0007   travas, canvas, ferramentas, relatórios e agente
   capabilities/default.json
   tauri.conf.json, build.rs, Cargo.toml
 ```
@@ -193,10 +196,7 @@ Status: planejado. Nomes provisórios.
 src/agent/                 loop do agente, interface de provedor, adaptadores
                            (anthropic, openai-compatível), ferramentas e política (M7)
 src/features/<x>/          telas reais no lugar dos placeholders (M1 a M8)
-src-tauri/src/tools/       checador WMN: rede e corpos no cofre (M6)
-src/repo/tools.ts          escrita em tool_run/tool_result, com auditoria (M6)
 src-tauri/src/llm/         proxy LLM com allow-list de hosts e chave do keychain (M7)
-src-tauri/migrations/0003_*.sql e seguintes
 ```
 
 ## 5. Fluxo de uma escrita
