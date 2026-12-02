@@ -243,7 +243,7 @@ fn params(stmt: &Statement) -> AppResult<Vec<Value>> {
 // Bridge statements are prepared fresh (not cached) so every one of them is
 // compiled under the authorizer that is active at that moment.
 
-fn select(conn: &Connection, stmt: &Statement) -> AppResult<Vec<Row>> {
+pub(crate) fn select(conn: &Connection, stmt: &Statement) -> AppResult<Vec<Row>> {
     let mut prepared = conn.prepare(&stmt.sql)?;
     if !prepared.readonly() {
         return Err(AppError::msg("db_select only accepts read-only statements"));

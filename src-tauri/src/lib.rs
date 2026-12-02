@@ -2,6 +2,7 @@ mod backup;
 mod commands;
 mod db;
 mod error;
+mod export;
 mod secrets;
 mod tools;
 mod vault;
@@ -38,6 +39,7 @@ pub fn run() {
             commands::wmn_cancel,
             commands::backup_create,
             commands::backup_restore,
+            commands::investigation_export,
             commands::native_confirm,
             commands::app_info,
         ])

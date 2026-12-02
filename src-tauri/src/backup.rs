@@ -41,9 +41,9 @@ const REFERENCES: &str = "SELECT sha256 FROM evidence WHERE sha256 IS NOT NULL
      ORDER BY 1";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct FileRef {
-    sha256: String,
-    size: u64,
+pub(crate) struct FileRef {
+    pub sha256: String,
+    pub size: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -108,7 +108,7 @@ fn hash_file(path: &Path) -> AppResult<FileRef> {
 }
 
 /// Copies `src` to `dest` and returns the hash and size of what was written.
-fn copy_hashed(src: &Path, dest: &Path) -> AppResult<FileRef> {
+pub(crate) fn copy_hashed(src: &Path, dest: &Path) -> AppResult<FileRef> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -128,10 +128,27 @@ fn short(sha: &str) -> &str {
 }
 
 /// `2026-12-02T18:30:05.123Z` as `20261202-183005`.
-fn file_stamp(now: &str) -> String {
+pub(crate) fn file_stamp(now: &str) -> String {
     let digits: String = now.chars().filter(char::is_ascii_digit).take(14).collect();
     let (day, time) = digits.split_at(digits.len().min(8));
     format!("{day}-{time}")
+}
+
+/// Fills a folder that does not exist yet. It only gets its name once complete.
+pub(crate) fn new_folder<T>(dest: &Path, fill: impl FnOnce(&Path) -> AppResult<T>) -> AppResult<T> {
+    let part = dest.with_extension("part");
+    if dest.exists() || part.exists() {
+        return Err(AppError::msg("Já existe uma pasta com este nome no lugar escolhido."));
+    }
+    fs::create_dir(&part)?;
+    let filled = fill(&part).and_then(|out| {
+        fs::rename(&part, dest)?;
+        Ok(out)
+    });
+    if filled.is_err() {
+        let _ = fs::remove_dir_all(&part);
+    }
+    filled
 }
 
 // ---------------------------------------------------------------- database
@@ -212,19 +229,8 @@ fn open_checked(path: &Path) -> AppResult<Connection> {
 pub fn create(db: &Db, vault: &Vault, parent: &Path, app_version: &str) -> AppResult<Summary> {
     let created_at = db.now()?;
     let dest = parent.join(format!("pontesosint-backup-{}", file_stamp(&created_at)));
-    let part = dest.with_extension("part");
-    if dest.exists() || part.exists() {
-        return Err(AppError::msg("Já existe um backup com este nome na pasta escolhida."));
-    }
-    fs::create_dir(&part)?;
-    let written = write(db, vault, &part, &created_at, app_version).and_then(|summary| {
-        fs::rename(&part, &dest)?;
-        Ok(Summary { path: dest.to_string_lossy().into_owned(), ..summary })
-    });
-    if written.is_err() {
-        let _ = fs::remove_dir_all(&part);
-    }
-    written
+    let summary = new_folder(&dest, |part| write(db, vault, part, &created_at, app_version))?;
+    Ok(Summary { path: dest.to_string_lossy().into_owned(), ..summary })
 }
 
 fn write(db: &Db, vault: &Vault, dir: &Path, created_at: &str, app_version: &str) -> AppResult<Summary> {

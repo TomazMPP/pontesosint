@@ -17,6 +17,7 @@ use tokio::sync::watch;
 use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
 use crate::error::{AppError, AppResult};
+use crate::export::{self, Exported};
 use crate::secrets;
 use crate::tools::wmn;
 use crate::vault::{StoredBlob, Vault, mime_from_name};
@@ -245,6 +246,23 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
             return Ok(None);
         }
         backup::restore(&state.db, &state.vault, &state.data_dir, &dir).map(Some)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("task failed: {e}")))?
+}
+
+/// Writes one investigation, in an open format, inside a folder chosen in the
+/// native dialog.
+#[tauri::command]
+pub async fn investigation_export(app: AppHandle, id: String) -> AppResult<Option<Exported>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Onde exportar a investigação").blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let parent = picked.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
+        let state = app.state::<AppState>();
+        let version = app.package_info().version.to_string();
+        export::create(&state.db, &state.vault, &id, &parent, &version).map(Some)
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
