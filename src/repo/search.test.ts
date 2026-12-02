@@ -3,7 +3,7 @@ import { hitHref } from "@/app/links";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { Ctx } from "./core";
 import { createEntity, deleteEntity, reviewEntity } from "./entities";
-import { createEvidence } from "./evidence";
+import { cite, createEvidence, deleteEvidence, restoreEvidence, uncite, updateEvidence } from "./evidence";
 import { createInvestigation } from "./investigations";
 import { createNote } from "./notes";
 import { findDuplicateCandidates, search } from "./search";
@@ -35,6 +35,39 @@ describe("search", () => {
     expect(await ids("884c7d65")).toEqual([file.id]);
     expect(await ids("exemplo_d")).toContain(conta.entity.id);
     expect(await ids("seguranca da informa")).toEqual([page.id]);
+  });
+
+  it("finds an evidence by the quotes of its citations", async () => {
+    const ana = await person("Ana");
+    const file = await createEvidence(user, { kind: "document", title: "Ata", contentText: "Texto da ata" });
+    const quote = (text: string) =>
+      cite(user, { evidenceId: file.id, targetType: "entity", targetId: ana.id, quote: text });
+    const first = await quote("assinou como diretora");
+    const second = await quote("mudou para Olinda");
+    expect(await ids("assinou diretora")).toEqual([file.id]);
+    expect(await ids("olinda")).toEqual([file.id]);
+
+    await updateEvidence(user, file.id, { title: "Ata da reunião" });
+    expect(await ids("olinda")).toEqual([file.id]);
+
+    await db.execute("UPDATE citation SET quote = 'mudou para Caruaru' WHERE id = ?", [second.id]);
+    expect(await ids("olinda")).toEqual([]);
+    expect(await ids("caruaru")).toEqual([file.id]);
+
+    await uncite(user, second.id);
+    expect(await ids("caruaru")).toEqual([]);
+    expect(await ids("assinou diretora")).toEqual([file.id]);
+
+    await deleteEvidence(user, file.id);
+    expect(await ids("assinou diretora")).toEqual([]);
+    await uncite(user, first.id);
+    await quote("voltou para Recife");
+    expect(await ids("recife")).toEqual([]);
+
+    await restoreEvidence(user, file.id);
+    expect(await ids("recife")).toEqual([file.id]);
+    expect(await ids("texto da ata")).toEqual([file.id]);
+    expect(await ids("assinou")).toEqual([]);
   });
 
   it("carries status, confidence, review and origin of the source rows", async () => {

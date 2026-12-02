@@ -33,6 +33,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0005_tool_outcomes", include_str!("../migrations/0005_tool_outcomes.sql")),
     ("0006_reports", include_str!("../migrations/0006_reports.sql")),
     ("0007_agent_log", include_str!("../migrations/0007_agent_log.sql")),
+    ("0008_citation_search", include_str!("../migrations/0008_citation_search.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
@@ -371,6 +372,22 @@ mod tests {
         db.bridge_execute(&st("DELETE FROM entity WHERE id = 'e1'", vec![])).unwrap();
         let n = db.bridge_select(&st("SELECT count(*) AS n FROM search_doc", vec![])).unwrap();
         assert_eq!(n[0]["n"], json!(0));
+
+        db.bridge_execute(&st(
+            "INSERT INTO evidence (id, kind, title, collected_at, created_at, updated_at)
+             VALUES ('ev', 'text', 'T', ?1, ?1, ?1)",
+            vec![json!(NOW)],
+        ))
+        .unwrap();
+        db.bridge_execute(&st(
+            "INSERT INTO citation (id, evidence_id, target_type, target_id, quote, created_at)
+             VALUES ('c1', 'ev', 'entity', 'e1', 'Olinda', ?1)",
+            vec![json!(NOW)],
+        ))
+        .unwrap();
+        assert_eq!(q("olinda", "search_fts"), 1, "quotes belong to the evidence");
+        db.bridge_execute(&st("DELETE FROM citation WHERE id = 'c1'", vec![])).unwrap();
+        assert_eq!(q("olinda", "search_fts"), 0);
     }
 
     #[test]
