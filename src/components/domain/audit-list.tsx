@@ -40,11 +40,40 @@ const TABLE_LABEL: Record<string, string> = {
   canvas_annotation: "anotação do canvas",
   canvas_hidden_relation: "relação escondida no canvas",
   report: "relatório",
+  report_export: "exportação de relatório",
   setting: "preferência",
   tool_run: "busca",
   tool_result: "resultado de busca",
+  agent_session: "sessão do agente",
+  agent_run: "execução do agente",
+  agent_tool_call: "chamada do agente",
+  approval: "pedido do agente",
   database: "banco de dados",
 };
+
+/** Status values of the tables that have their own, by table. Others use STATUS_LABEL. */
+const STATUS_BY_TABLE: Record<string, Record<string, string>> = {
+  investigation: INVESTIGATION_STATUS_LABEL,
+  agent_run: {
+    running: "Em andamento",
+    waiting_approval: "Esperando aprovação",
+    completed: "Concluída",
+    failed: "Falhou",
+    cancelled: "Cancelada",
+    limit_reached: "Limite atingido",
+  },
+  approval: { pending: "Pendente", approved: "Aprovado", rejected: "Rejeitado", expired: "Expirado" },
+  tool_run: {
+    queued: "Na fila",
+    running: "Em andamento",
+    completed: "Concluída",
+    failed: "Falhou",
+    cancelled: "Interrompida",
+  },
+  report: { draft: "Rascunho", final: "Final" },
+};
+
+const TRIAGE_LABEL: Record<string, string> = { new: "Por triar", accepted: "Aceito", dismissed: "Descartado" };
 
 const ACTION_LABEL: Record<AuditAction, string> = {
   create: "criou",
@@ -85,6 +114,11 @@ const FIELD_LABEL: Record<string, string> = {
   description: "descrição",
   published_at: "publicação",
   rank: "prioridade",
+  name: "nome",
+  error: "erro",
+  triage: "triagem",
+  decision_note: "observação",
+  version: "versão",
 };
 
 /** Columns that say nothing to a reader, or repeat what the sentence says. */
@@ -94,7 +128,8 @@ function shown(entry: AuditEntry, field: string, value: unknown): string {
   if (value == null || value === "") return "vazio";
   const v = String(value);
   const maps: Record<string, Record<string, string>> = {
-    status: entry.tbl === "investigation" ? INVESTIGATION_STATUS_LABEL : STATUS_LABEL,
+    status: STATUS_BY_TABLE[entry.tbl] ?? STATUS_LABEL,
+    triage: TRIAGE_LABEL,
     role: MEMBER_ROLE_LABEL,
     hypothesis_state: HYPOTHESIS_STATE_LABEL,
     judgement: JUDGEMENT_LABEL,
@@ -111,7 +146,14 @@ function shown(entry: AuditEntry, field: string, value: unknown): string {
 
 function verb(entry: AuditEntry): string {
   if (entry.action === "review") {
-    const state = auditPayload(entry).after?.review_state;
+    const after = auditPayload(entry).after;
+    if (entry.tbl === "approval") {
+      return after?.status === "approved" ? "aprovou" : after?.status === "rejected" ? "rejeitou" : ACTION_LABEL.review;
+    }
+    if (entry.tbl === "tool_result") {
+      return after?.triage === "accepted" ? "aceitou" : after?.triage === "dismissed" ? "descartou" : ACTION_LABEL.review;
+    }
+    const state = after?.review_state;
     return state === "accepted" ? "aceitou" : state === "rejected" ? "rejeitou" : ACTION_LABEL.review;
   }
   if (entry.action === "update") {
@@ -125,7 +167,10 @@ function verb(entry: AuditEntry): string {
 function Changes({ entry }: { entry: AuditEntry }) {
   const { before, after } = auditPayload(entry);
   if (!before || !after) return null;
-  const fields = Object.keys(after).filter((f) => !HIDDEN.has(f) && FIELD_LABEL[f]);
+  // A write may restate a value it kept (a run that ended without error).
+  const fields = Object.keys(after).filter(
+    (f) => !HIDDEN.has(f) && FIELD_LABEL[f] && shown(entry, f, before[f]) !== shown(entry, f, after[f]),
+  );
   if (fields.length === 0) return null;
   return (
     <ul className="mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
