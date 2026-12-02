@@ -1,0 +1,189 @@
+/**
+ * Control of the runs (docs/agente.md, section 12): start, go on, resume,
+ * cancel, decide. One drive at a time per run; the state is in the database.
+ */
+import {
+  cancelRun,
+  closeOpenCalls,
+  closeRun,
+  createRun,
+  createSession,
+  DEFAULT_BUDGET,
+  failInterruptedRuns,
+  getSession,
+  listRuns,
+  listToolCalls,
+  mustGetRun,
+  reopenRun,
+  setPlan,
+} from "@/repo/agent";
+import { getApproval, listRunApprovals, type ApprovalDecision } from "@/repo/approvals";
+import { ConflictError, NotFoundError } from "@/repo/core";
+import { decideRequest, type DecideDeps } from "./decide";
+import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
+import { getTask, type TaskId } from "./tasks";
+import type { Budget, PlanStep, ProviderId } from "./types";
+
+export const DEFAULT_MODEL = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+
+export interface RunnerDeps extends DecideDeps {
+  /** Stops what the run has on the network, for good. */
+  llmCancel(runId: string): Promise<unknown>;
+}
+
+export interface StartInput {
+  investigationId: string | null;
+  task: TaskId;
+  prompt: string;
+  model?: { provider: ProviderId; model: string };
+  budget?: Partial<Budget>;
+}
+
+export interface StartedRun {
+  sessionId: string;
+  runId: string;
+}
+
+type Listener = (runId: string, event: DriveEvent) => void;
+
+interface ActiveDrive {
+  abort: AbortController;
+  done: Promise<void>;
+}
+
+export class AgentRunner {
+  private readonly deps: RunnerDeps;
+  private readonly drives = new Map<string, ActiveDrive>();
+  private readonly listeners = new Set<Listener>();
+
+  constructor(deps: RunnerDeps) {
+    this.deps = deps;
+  }
+
+  /** Text and reasoning as they arrive. The rest comes from the database. */
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  isActive(runId: string): boolean {
+    return this.drives.has(runId);
+  }
+
+  /** Resolves when the run stops: ended, waiting for a person or cancelled. */
+  async wait(runId: string): Promise<void> {
+    for (let drive = this.drives.get(runId); drive; drive = this.drives.get(runId)) await drive.done;
+  }
+
+  async start(input: StartInput): Promise<StartedRun> {
+    const { investigationId, prompt } = input;
+    const task = getTask(input.task);
+    const { provider, model } = input.model ?? DEFAULT_MODEL;
+    const session = await createSession(this.deps.userCtx(), { investigationId, title: prompt, provider, model });
+    const run = await createRun(this.deps.userCtx(), {
+      sessionId: session.id,
+      task: task.id,
+      budget: { ...DEFAULT_BUDGET, ...input.budget },
+    });
+    this.launch(run.id, prompt);
+    return { sessionId: session.id, runId: run.id };
+  }
+
+  /** Another message in the session: a new run, with the same task and history. */
+  async continueSession(sessionId: string, prompt: string, budget?: Partial<Budget>): Promise<StartedRun> {
+    const session = await getSession(this.deps.db, sessionId);
+    const last = (await listRuns(this.deps.db, sessionId)).at(-1);
+    if (!session || !last) throw new NotFoundError("agent_session", sessionId);
+    const run = await createRun(this.deps.userCtx(), {
+      sessionId,
+      task: getTask(last.task).id,
+      budget: { ...DEFAULT_BUDGET, ...budget },
+    });
+    await closeOpenCalls(this.deps.userCtx(), last.id);
+    this.launch(run.id, prompt);
+    return { sessionId, runId: run.id };
+  }
+
+  /** Goes on from the history, with a new budget when the old one ended. */
+  async resume(runId: string, budget?: Budget): Promise<void> {
+    if (this.drives.has(runId)) throw new ConflictError("Esta execução já está em andamento");
+    const opened = reopenRun(this.deps.userCtx(), runId, budget);
+    this.launch(runId, null, opened);
+    await opened;
+  }
+
+  async cancel(runId: string): Promise<void> {
+    for (let drive = this.drives.get(runId); drive; drive = this.drives.get(runId)) {
+      drive.abort.abort();
+      // Without the native side there is nothing on the network to stop.
+      await this.deps.llmCancel(runId).catch(() => {});
+      await drive.done;
+    }
+    await cancelRun(this.deps.userCtx(), runId);
+  }
+
+  /** False means the person gave up in the native dialog. */
+  async decide(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
+    const approval = await getApproval(this.deps.db, approvalId);
+    if (!approval) throw new NotFoundError("approval", approvalId);
+    if (!(await decideRequest(this.deps, approval, decision))) return false;
+    await this.resumeIfDecided(approval.run_id);
+    return true;
+  }
+
+  async editPlan(runId: string, steps: PlanStep[]): Promise<void> {
+    await setPlan(this.deps.userCtx(), runId, { steps, edited: true });
+  }
+
+  /** When the app opens: runs left by a process that is gone. Returns their ids. */
+  recover(): Promise<string[]> {
+    return failInterruptedRuns(this.deps.userCtx(), [...this.drives.keys()]);
+  }
+
+  /** Takes the place of the run at once, so nothing else drives it. */
+  private launch(runId: string, prompt: string | null, opened: Promise<unknown> = Promise.resolve()): void {
+    const abort = new AbortController();
+    const ready = opened.then(
+      () => true,
+      () => false,
+    );
+    const done = ready.then(async (ok) => {
+      try {
+        if (ok) await this.drive(runId, abort.signal, prompt);
+      } finally {
+        this.drives.delete(runId);
+      }
+      // What was decided while the run was stopping.
+      if (ok && !abort.signal.aborted) await this.resumeIfDecided(runId);
+    });
+    this.drives.set(runId, { abort, done });
+  }
+
+  private async drive(runId: string, signal: AbortSignal, prompt: string | null): Promise<void> {
+    let end: DriveEnd | null;
+    try {
+      const drive = await Drive.load(this.deps, runId, signal, (event) => this.emit(runId, event));
+      end = await drive.go(prompt);
+    } catch (error) {
+      end = signal.aborted ? null : { status: "failed", error: errorText(error) };
+    }
+    if (end) await closeRun({ db: this.deps.db, actor: `agent:${runId}` }, runId, end.status, end.error ?? null);
+  }
+
+  private emit(runId: string, event: DriveEvent): void {
+    for (const listener of this.listeners) listener(runId, event);
+  }
+
+  /** A stopped run goes on when a request of its was decided. */
+  private async resumeIfDecided(runId: string): Promise<void> {
+    const { db } = this.deps;
+    const [run, calls, approvals] = await Promise.all([
+      mustGetRun(db, runId),
+      listToolCalls(db, runId),
+      listRunApprovals(db, runId),
+    ]);
+    const open = new Set(approvals.filter((a) => a.status === "pending").map((a) => a.id));
+    const decided = calls.some((c) => c.status === "awaiting_approval" && c.approval_id && !open.has(c.approval_id));
+    if (decided && run.status !== "running" && !this.drives.has(runId)) await this.resume(runId);
+  }
+}
