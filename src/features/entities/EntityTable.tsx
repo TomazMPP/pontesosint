@@ -32,6 +32,9 @@ export interface EntityTableProps {
 /** Narrowest table, in pixels, that shows each column. The name is always there. */
 const FROM = { type: 480, updated: 560, identity: 640, tags: 820, origin: 960, investigations: 1100 };
 
+/** Of the role column, which is never hidden and leaves less room for the others. */
+const ROLE_WIDTH = 152;
+
 const NO_TAGS: ReadonlyMap<string, Tag[]> = new Map();
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 
@@ -52,9 +55,10 @@ export function EntityTable({
   const select = useUi((s) => s.select);
   const selectedId = useUi((s) => (s.selection?.kind === "entity" ? s.selection.id : null));
   const [ref, width] = useWidth();
+  const room = roles ? width - ROLE_WIDTH : width;
 
   const ids = useMemo(() => entities.map((e) => e.id), [entities]);
-  const wide = width >= FROM.tags;
+  const wide = room >= FROM.tags;
   const { data: tags = NO_TAGS } = useDb(
     ["entity-table", "tags", ids],
     (db) => tagsByItem(db, "entity", ids),
@@ -65,11 +69,11 @@ export function EntityTable({
     ["entity-table", "investigations", ids],
     (db) => investigationCounts(db, ids),
     ["investigation_entity", "investigation"],
-    { enabled: width >= FROM.investigations, keepPrevious: true },
+    { enabled: room >= FROM.investigations, keepPrevious: true },
   );
 
   const columns = useMemo(() => {
-    const shows = (id: keyof typeof FROM) => width >= FROM[id];
+    const shows = (id: keyof typeof FROM) => room >= FROM[id];
     const out: Column<Entity>[] = [
       {
         id: "name",
@@ -124,7 +128,7 @@ export function EntityTable({
       out.push({
         id: "role",
         header: "Papel",
-        width: "136px",
+        width: `${ROLE_WIDTH}px`,
         sort: (e) => MEMBER_ROLES.indexOf(roles.get(e.id) ?? "reference"),
         cell: (e) => {
           const role = roles.get(e.id);
@@ -146,7 +150,7 @@ export function EntityTable({
       out.push({
         id: "updated",
         header: "Atualizado",
-        width: "120px",
+        width: "136px",
         align: "right",
         sort: (e) => e.updated_at,
         cell: (e) => (
@@ -157,7 +161,7 @@ export function EntityTable({
       });
     }
     return out;
-  }, [width, hideType, roles, onRoleChange, tags, counts]);
+  }, [room, hideType, roles, onRoleChange, tags, counts]);
 
   return (
     <div ref={ref} className="min-w-0">
