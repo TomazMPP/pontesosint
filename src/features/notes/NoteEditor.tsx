@@ -1,5 +1,5 @@
 /** Dialog to write or edit a note. Closing it keeps the draft; only "Descartar" drops it. */
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { NoteKind } from "@/domain/model";
 import { modKey } from "@/lib/utils";
 import { EntityMultiPicker } from "@/components/domain/entity-picker";
@@ -16,16 +16,31 @@ interface FormProps {
   /** Kinds offered; the select is hidden when there is only one. */
   kinds: readonly NoteKind[];
   dirty: boolean;
+  /** Nothing changes and the dialog stays open until the save ends. */
   saving: boolean;
+  submitLabel?: string;
   onChange: (draft: NoteDraft) => void;
   onDiscard: () => void;
   onSave: () => void;
 }
 
-function NoteForm({ title, draft, kinds, dirty, saving, onChange, onDiscard, onSave }: FormProps) {
+function NoteForm({
+  title,
+  draft,
+  kinds,
+  dirty,
+  saving,
+  submitLabel = "Salvar",
+  titleRef,
+  onChange,
+  onDiscard,
+  onSave,
+}: FormProps & { titleRef: RefObject<HTMLInputElement | null> }) {
   const [tried, setTried] = useState(false);
   const errors = tried ? draftErrors(draft) : {};
-  const set = (patch: Partial<NoteDraft>) => onChange({ ...draft, ...patch });
+  const set = (patch: Partial<NoteDraft>) => {
+    if (!saving) onChange({ ...draft, ...patch });
+  };
 
   const submit = () => {
     if (saving) return;
@@ -53,10 +68,21 @@ function NoteForm({ title, draft, kinds, dirty, saving, onChange, onDiscard, onS
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         <Field label="Título">
-          <Input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} placeholder="Opcional" />
+          <Input
+            ref={titleRef}
+            readOnly={saving}
+            value={draft.title}
+            onChange={(e) => set({ title: e.target.value })}
+            placeholder="Opcional"
+          />
         </Field>
         <Field label="Texto" error={errors.body}>
-          <Textarea className="min-h-48" value={draft.body} onChange={(e) => set({ body: e.target.value })} />
+          <Textarea
+            className="min-h-48"
+            readOnly={saving}
+            value={draft.body}
+            onChange={(e) => set({ body: e.target.value })}
+          />
         </Field>
         {kinds.length > 1 && (
           <Field label="Tipo">
@@ -75,6 +101,7 @@ function NoteForm({ title, draft, kinds, dirty, saving, onChange, onDiscard, onS
             <Field label="Confiança" hint="De 0 a 100, opcional." error={errors.confidence}>
               <Input
                 inputMode="numeric"
+                readOnly={saving}
                 value={draft.confidence}
                 onChange={(e) => set({ confidence: e.target.value })}
                 className="tabular"
@@ -88,22 +115,35 @@ function NoteForm({ title, draft, kinds, dirty, saving, onChange, onDiscard, onS
       </DialogBody>
       <DialogFooter className="flex-wrap">
         {dirty && <span className="mr-auto text-xs text-faint-foreground">Fechar mantém o rascunho.</span>}
-        <Button variant="ghost" onClick={onDiscard}>
+        <Button variant="ghost" disabled={saving} onClick={onDiscard}>
           {dirty ? "Descartar" : "Cancelar"}
         </Button>
         <Button type="submit" variant="default" disabled={saving} title={`${modKey()}+Enter`}>
-          Salvar
+          {submitLabel}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
-export function NoteEditor({ open, onClose, ...form }: FormProps & { open: boolean; onClose: () => void }) {
+export function NoteEditor({
+  open,
+  onClose,
+  popup,
+  finalFocus,
+  ...form
+}: FormProps & {
+  open: boolean;
+  onClose: () => void;
+  /** Focused when the dialog opens, in place of the title. */
+  popup?: RefObject<HTMLDivElement | null>;
+  finalFocus?: () => false;
+}) {
+  const titleRef = useRef<HTMLInputElement>(null);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent size="lg">
-        <NoteForm {...form} />
+    <Dialog open={open} onOpenChange={(next) => !next && !form.saving && onClose()}>
+      <DialogContent size="lg" ref={popup} initialFocus={popup ?? titleRef} finalFocus={finalFocus}>
+        <NoteForm {...form} titleRef={titleRef} />
       </DialogContent>
     </Dialog>
   );
