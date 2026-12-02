@@ -28,7 +28,7 @@ async function seedToolRun(user: Ctx, investigationId: string): Promise<void> {
   const answer = (site: string, category: string, outcome: Outcome, httpStatus: number | null, detail: string | null = null): WmnObservation => ({
     site,
     category,
-    url: `https://${site.toLowerCase().replace(/W+/g, "-")}.example.com/${username}`,
+    url: `https://${site.toLowerCase().replace(/\W+/g, "-")}.example.com/${username}`,
     requestUrl: null,
     method: null,
     outcome,
