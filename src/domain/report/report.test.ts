@@ -108,7 +108,8 @@ describe("document schema", () => {
 
   it("keeps only plain web addresses", () => {
     expect(webUrl("https://exemplo.org/a b")).toBe("https://exemplo.org/a%20b");
-    for (const href of ["javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "//x", "", null]) {
+    const long = `https://exemplo.org/${"x".repeat(8000)}`;
+    for (const href of ["javascript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "//x", long, "", null]) {
       expect(webUrl(href)).toBeNull();
     }
   });

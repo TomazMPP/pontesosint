@@ -257,12 +257,16 @@ export interface ReportDoc {
 
 // ------------------------------------------------------------------ schemas
 
+/** Longest address that is still a link (Typst refuses longer ones). */
+const MAX_URL = 8000;
+
 /** Normalized URL, or `null` when it is not plain http(s). */
 export function webUrl(href: string | null | undefined): string | null {
   if (!href) return null;
   try {
     const url = new URL(href);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+    const web = url.protocol === "http:" || url.protocol === "https:";
+    return web && url.href.length <= MAX_URL ? url.href : null;
   } catch {
     return null;
   }
