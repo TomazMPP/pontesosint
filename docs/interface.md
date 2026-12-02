@@ -543,11 +543,14 @@ O dataset do WhatsMyName foi arquivado em 2026-11-09 (dataset final, CC BY-SA
 
 ### 3.8 Gerar relatório
 
-Status: planejado (M8). Existem as tabelas `report` (`doc` em JSON, status
-`draft` ou `final`) e `report_version` (com `sha256`). Detalhes em
-[`relatorios.md`](relatorios.md).
+Status: parcial (M8). Existe só o núcleo, sem tela: repositório
+(`src/repo/reports.ts`), documento inicial com as seções da investigação,
+validador, versões com `sha256` e exportação em Markdown, HTML e PDF
+(`src/features/reports/export.ts`). Não há editor, seletor de evidências,
+sugestões do agente nem botão: `/reports` e `/reports/:id` ainda são
+placeholders. Detalhes em [`relatorios.md`](relatorios.md).
 
-Passos planejados:
+Passos planejados para a tela:
 
 1. Relatórios, "Novo" a partir da investigação ativa.
 2. O editor abre com as seções do modelo. Inserir citação abre o seletor de

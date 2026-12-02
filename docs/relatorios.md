@@ -1,8 +1,10 @@
 # Relatórios
 
-Especificação do M8. Estado em 2026-12-02: só as tabelas `report` e
-`report_version` existem. Não há repositório, editor, exportação nem trigger
-de proteção, e as páginas `/reports` e `/reports/:id` são placeholders.
+Especificação do M8. Estado em 2026-12-02: o núcleo existe (tabelas com
+triggers, repositório, modelo do documento, validador, resolvedor, documento
+inicial e exportação em Markdown, HTML e PDF). Não há tela: as páginas
+`/reports` e `/reports/:id` são placeholders, o Tiptap não está instalado e
+o agente ainda não tem a ferramenta `report_suggest`.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -33,20 +35,30 @@ parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe)
 
 | Peça | Onde | Status |
 |---|---|---|
-| `report` (`investigation_id`, `title`, `status` `draft` ou `final`, `doc` JSON, `updated_by`, `deleted_at`) | `src-tauri/migrations/0001_init.sql` | parcial: só schema |
-| `report_version` (`version`, `doc`, `sha256`, `note`; único por `report_id` e `version`) | `0001_init.sql` | parcial: só schema, sem trigger de imutabilidade |
+| `report`, `report_version`, `report_citation`, `report_export` e os triggers | `0001_init.sql`, `0006_reports.sql` (seção 11) | implementado |
+| Repositório: criar, listar, ler, salvar, versões, finalizar, reabrir, excluir e restaurar, exportações | `src/repo/reports.ts` | implementado |
+| Modelo do documento, `ReportIR`, Markdown e HTML | `src/domain/report/` | implementado |
+| Validador, resolvedor e documento inicial | `src/repo/report-validate.ts`, `report-resolve.ts`, `report-initial.ts` | implementado |
+| PDF e diálogo de salvar | `src-tauri/src/reports.rs`, `src-tauri/resources/report/report.typ` | implementado |
+| Exportar com registro | `exportReport` em `src/features/reports/export.ts` | implementado; nenhuma tela chama ainda |
 | Rotas `/reports` e `/reports/:id` | `src/app/router.tsx`; `src/features/reports/ReportsPage.tsx` e `ReportPage.tsx` | placeholder |
 | Evidência com `sha256`, `url`, `final_url`, `collected_at`, `published_at`, `collector`, `tool`, `derived_from` | tabela `evidence`; `src/repo/evidence.ts` | implementado |
 | Citações (`citation`: `evidence_id` com `ON DELETE RESTRICT`, `stance`, `locator`, `quote`) | `cite`, `citationsFor`, `citationsOfEvidence` em `src/repo/evidence.ts` | implementado |
 | Cofre endereçado por SHA-256, com checagem de integridade na leitura | `src-tauri/src/vault.rs`; comandos `vault_put_text`, `vault_read`, `vault_export` | implementado |
 | Rótulos de status e de Admiralty | `STATUS_LABEL`, `RELIABILITY_LABEL`, `CREDIBILITY_LABEL` em `src/domain/model.ts` | implementado |
 | Relações entre um conjunto de entidades | `relationsAmong` em `src/repo/statements.ts` | implementado; inclui rejeitadas e não filtra investigação (ver [canvas.md](canvas.md), seção 15) |
-| Tiptap, Typst | nenhum pacote instalado | planejado (M8) |
-| Resultados do WhatsMyName | checador planejado em [ferramentas-osint.md](ferramentas-osint.md) | planejado (M6) |
+| Typst | `typst`, `typst-layout` e `typst-pdf` 0.15.1; `typst-as-lib` 0.18.0 | implementado |
+| Tiptap | nenhum pacote instalado | planejado (M8) |
+| Resultados do WhatsMyName | [ferramentas-osint.md](ferramentas-osint.md), seção 3 | implementado |
 
 ## 2. Estrutura do relatório
 
-Status: planejado (M8).
+Status: parcial (M8). `buildInitialDoc` (`src/repo/report-initial.ts`) monta o
+documento de uma investigação com capa, escopo e as dez seções, preenchidas com
+o que a base tem; seção sem conteúdo recebe "Nada a relatar.". O sumário
+executivo nasce só com a frase de escopo, porque julgamento-chave é do autor. A
+seção 7 (grafo) nasce vazia, porque a imagem depende do canvas na tela. Falta a
+tela que edita.
 
 **Decisão.** Modelo fixo. As dez seções do escopo existem sempre, na ordem
 abaixo, e não podem ser apagadas. Uma seção sem conteúdo mostra "Nada a
@@ -79,10 +91,10 @@ Partes extras, sugeridas pela pesquisa ([pesquisa/reports-editor.md](pesquisa/re
 
 | Parte | Conteúdo | Status |
 |---|---|---|
-| Capa | título, id do relatório, versão, data, rótulo de autoria, marcação TLP | planejado (M8) |
-| Escopo e método | `investigation.purpose`, ferramentas usadas, limites legais e éticos | planejado (M8) |
-| Apêndice de fontes | seção 9.5 | planejado (M8) |
-| Atribuições | WhatsMyName e outras licenças de dados (seção 10) | planejado (M8) |
+| Capa | título, id do relatório, versão, data, rótulo de autoria, marcação TLP | implementado (gerada no `ReportIR`) |
+| Escopo e método | `investigation.purpose`, ferramentas usadas, limites legais e éticos | implementado no documento inicial |
+| Apêndice de fontes | seção 9.5 | implementado |
+| Atribuições | WhatsMyName (seção 10); outras licenças de dados não existem ainda | implementado |
 | Avaliação das fontes, hipóteses alternativas, glossário, registro de ferramentas, cadeia de custódia completa | | pós-MVP |
 
 O rótulo de autoria é texto livre definido pelo usuário. O app não preenche
@@ -94,7 +106,10 @@ Inferência ou Hipótese.
 
 ## 3. Linguagem e confiança
 
-Status: planejado (M8).
+Status: parcial (M8). Os termos, as faixas e a frase de confiança saem nos três
+formatos, e o documento inicial escreve cada status com a fórmula dele. A
+escolha numa lista e a sugestão de faixa a partir de `confidence` dependem do
+editor.
 
 **Decisão.** Julgamentos usam os sete termos de probabilidade do ICD 203
 (assinado em 2015-01-02, alterado em 2022-01-21, segundo a pesquisa). A
@@ -178,14 +193,14 @@ Ressalvas:
 
 ## 5. Modelo do documento
 
-Status: planejado (M8).
+Status: implementado em `src/domain/report/doc.ts` (tipos, schemas zod e
+`parseReportDoc`, com limite de 20 níveis). Falta o que depende do editor: o
+plugin que protege as seções e a captura da imagem do grafo.
 
 **Decisão.** JSON do Tiptap (ProseMirror) dentro de um envelope versionado,
 guardado em `report.doc` e validado com zod na leitura e antes de gravar.
 
 ```ts
-import type { JSONContent } from "@tiptap/core";
-
 export interface ReportDoc {
   schemaVersion: 1;
   meta: {
@@ -194,7 +209,7 @@ export interface ReportDoc {
     authorLabel?: string; // texto livre do usuário
     tlp?: "TLP:CLEAR" | "TLP:GREEN" | "TLP:AMBER" | "TLP:AMBER+STRICT" | "TLP:RED";
   };
-  content: JSONContent; // nó "doc"
+  content: { type: "doc"; content: SectionNode[] }; // tipos nossos, no formato do Tiptap
 }
 
 type StatementRef = { table: "attribute" | "relation" | "note"; id: string };
@@ -246,20 +261,30 @@ Regras:
   ([decisoes.md](decisoes.md), ADR-010), guardado no cofre. A imagem é
   capturada quando o usuário insere ou atualiza o nó, não na exportação.
 - `section` não pode ser removido: um plugin do ProseMirror recusa transações
-  que apagam uma seção.
+  que apagam uma seção (planejado). Hoje o schema recusa seção repetida ou fora
+  de ordem, e o validador bloqueia quando falta uma das dez.
+- Os blocos padrão aceitos são parágrafo, título, listas, citação em bloco,
+  código e linha horizontal. Um atributo desconhecido é descartado; um nó
+  desconhecido é recusado.
 - Mudou o schema: `schemaVersion` sobe e uma função de migração em TS
   converte na leitura. Versões finais nunca são migradas no lugar; os
   migradores ficam no código enquanto houver versão antiga.
-- Hash: SHA-256 do JSON canônico (chaves ordenadas, sem espaço). Usar JCS (RFC
-  8785) ou uma ordenação simples fica para a implementação.
-- A marcação TLP segue o TLP 2.0 do FIRST; conferir os rótulos ao implementar.
+- Hash: SHA-256 do JSON canônico (chaves ordenadas, sem espaço), com ordenação
+  simples (`src/domain/report/canonical.ts`), não JCS (RFC 8785).
+- A marcação TLP segue o TLP 2.0 do FIRST; os rótulos não foram conferidos na
+  fonte.
+- Link: só `http` e `https`, até 8000 caracteres já normalizado. Um endereço
+  maior, vindo da base, sai como texto.
 
 ## 6. Regra de citação
 
-Status: planejado (M8).
+Status: parcial (M8). O validador (`validateReport`) existe, devolve o lugar de
+cada problema e bloqueia finalizar e exportar. Falta mostrar os avisos no
+texto.
 
 **Decisão.** Toda afirmação cita evidência que existe na base. O validador
 roda ao salvar (mostra avisos no texto) e bloqueia finalizar e exportar.
+Salvar um rascunho com problema é permitido.
 
 Bloqueia:
 
@@ -268,6 +293,7 @@ Bloqueia:
 | Evidência não existe | `getEvidence` devolve nulo |
 | Evidência excluída | `evidence.deleted_at` preenchido. Evidência não tem retratação; excluir é o equivalente |
 | Afirmação citada foi retratada | `retracted_at` preenchido em `attribute` ou `relation` |
+| Afirmação citada não existe mais | id que não está na base, ou nota excluída (acrescentado na implementação: é a "citação quebrada" de [interface.md](interface.md), seção 3.8) |
 | Afirmação citada foi rejeitada | `review_state = 'rejected'` |
 | Hash diferente | `evidenceSha256` do nó diferente de `evidence.sha256`, com os dois preenchidos. O trigger `evidence_hash_immutable` torna isso improvável; checamos assim mesmo |
 | `keyJudgment` sem base | `basis` vazio, ou um id de `basis` cai num dos casos acima |
@@ -283,6 +309,8 @@ Avisa, sem bloquear:
 | Evidência fora de `investigation_evidence` | pode ser de outra investigação |
 | Evidência não ligada à afirmação na base | o nó tem `statement`, mas `citation` não liga aquela evidência àquela afirmação |
 | Parágrafo sem citação nas seções 2 a 6, 9 e 10 | afirmação sem fonte |
+| Entidade de um cartão ou da linha do tempo não existe mais | o item não aparece |
+| Conta em "Identidades" que só o WhatsMyName aponta | seção 10 |
 
 Numeração e notas:
 
@@ -293,7 +321,9 @@ Numeração e notas:
   exportado lista as fontes na ordem de citação".
 
 **Onde roda.** O validador e o resolvedor são TypeScript e leem a base pelos
-repositórios. A pesquisa propõe resolver no Rust, na exportação. Aqui a regra
+repositórios. O validador não confere se o PNG de um `graphImage` está no
+cofre; se faltar, a exportação falha com erro. A pesquisa propõe resolver no
+Rust, na exportação. Aqui a regra
 de dados mora nos repositórios ([decisoes.md](decisoes.md), ADR-002), então o
 Rust recebe a representação já resolvida e só renderiza.
 
@@ -304,8 +334,11 @@ evidência citada por uma versão final.
 
 ## 7. Rascunho do agente
 
-Status: planejado (M8, depende do M7). Ferramenta `report_suggest`, classe W1,
-descrita em [agente.md](agente.md).
+Status: parcial (M8, depende do M7). O repositório já confere a escrita da
+máquina (`saveDraft` com ator de agente): só aceita acrescentar `suggestion` do
+próprio run, sem `graphImage`, com ids que existem e evidência da investigação.
+Faltam a ferramenta `report_suggest`, classe W1, descrita em
+[agente.md](agente.md), e a tela que aceita ou rejeita.
 
 - O agente nunca edita o texto do usuário. Ele insere blocos `suggestion` numa
   seção, com conteúdo montado de JSON validado por zod: parágrafos, listas,
@@ -330,7 +363,11 @@ descrita em [agente.md](agente.md).
 
 ## 8. Finalização e congelamento
 
-Status: planejado (M8).
+Status: implementado em `src/repo/reports.ts` (`finalizeReport`,
+`reopenReport`, `exportIr`), com testes. Falta a tela. Ler uma versão confere o
+SHA-256 dela. Salvar e finalizar recebem o `updated_at` lido; se o relatório
+mudou no meio, nada é gravado. Depois de finalizar, as linhas de
+`report_citation` do rascunho ficam.
 
 **Finalizar** é decisão humana:
 
@@ -364,14 +401,16 @@ Proteções no banco (seção 11):
 - Ator de máquina não muda `report.status`. Como nos triggers de fato, isso
   confia em `updated_by`, que o nosso TypeScript preenche.
 
-Apagar um relatório apaga as versões em cascata (`ON DELETE CASCADE`). Só o
-usuário apaga, com `native_confirm`. Se o `authorize_bridge` também deve negar
-`DELETE` direto em `report_version`, depende de como o authorizer do SQLite
-trata exclusões em cascata: a verificar.
+Excluir um relatório é reversível: só uma pessoa exclui ou restaura
+(`deleteReport`, `restoreReport`), e as versões, citações e exportações ficam. O
+schema ainda tem `ON DELETE CASCADE`, mas o app não apaga a linha. Se o
+`authorize_bridge` também deve negar `DELETE` direto em `report_version`,
+depende de como o authorizer do SQLite trata exclusões em cascata: a verificar.
 
 ## 9. Exportação
 
-Status: planejado (M8).
+Status: implementado (núcleo). Os serializadores e o PDF têm testes; o diálogo
+de salvar ainda não foi exercitado no app aberto, porque nenhuma tela o chama.
 
 ```
 report.doc ─ validador ─ resolvedor (TS) ─ ReportIR
@@ -381,10 +420,11 @@ report.doc ─ validador ─ resolvedor (TS) ─ ReportIR
 ```
 
 Uma representação resolvida (`ReportIR`) alimenta os três formatos: seções,
-blocos, citações já numeradas, notas, apêndice e atribuições. Cada arquivo
-gerado vai para o cofre (`vault_put_text` para texto, o comando de PDF grava
-direto) e é salvo pelo usuário com `vault_export`. Cada exportação é
-registrada em `report_export` com o hash do arquivo.
+blocos, citações já numeradas, notas, apêndice e atribuições. Os comandos
+`report_save_file` (Markdown e HTML) e `report_export_pdf` abrem o diálogo
+nativo de salvar, guardam uma cópia no cofre e gravam o arquivo escolhido.
+Cancelar não grava nada. Só uma pessoa exporta, e cada exportação é registrada
+em `report_export` com o hash do arquivo.
 
 ### 9.1 Markdown
 
@@ -393,7 +433,10 @@ registrada em `report_export` com o hash do arquivo.
   evita diferença entre eles.
 - Notas no formato `[^E-1]` do GitHub Flavored Markdown.
 - Sem imagens no M8: o grafo vira legenda com o SHA-256 do PNG.
-- Todo texto vindo da base é escapado para Markdown.
+- Todo texto vindo da base é escapado para Markdown. Sublinhado e código em
+  linha saem como texto comum.
+- Os testes com texto hostil conferem a estrutura da saída; nenhum leitor de
+  Markdown de terceiros foi usado.
 
 ### 9.2 HTML
 
@@ -406,7 +449,7 @@ registrada em `report_export` com o hash do arquivo.
 ### 9.3 PDF
 
 **Decisão.** Typst embutido no Rust é o único caminho de PDF do MVP. Comando
-`report_export_pdf` (planejado), via crate `typst` com `typst-as-lib`.
+`report_export_pdf` (implementado), via crate `typst` com `typst-as-lib`.
 
 | Critério | PrintToPdf do WebView2 | Typst embutido |
 |---|---|---|
@@ -415,12 +458,11 @@ registrada em `report_export` com o hash do arquivo.
 | Sumário | manual | `outline()` |
 | PDF acessível | não | tagged PDF desde a 0.14; PDF/UA-1 e PDF/A-2a na 0.15 |
 | Margens e cabeçalho por página | `@page` com caixas de margem desde o Chrome 131 | nativo |
-| Determinismo | depende do motor do webview | o mesmo JSON gera o mesmo PDF (a verificar com data fixa) |
+| Determinismo | depende do motor do webview | o mesmo JSON gera os mesmos bytes (testado: a data do PDF é a do relatório) |
 | Custo | quase zero; um job por vez | segundo template (`report.typ`) para manter ao lado do HTML; binário maior (tamanho da biblioteca não verificado; o CLI tem de 14 a 21 MB); fontes embutidas |
 
-Versões, segundo a pesquisa: `typst` 0.15.1 (2026-07-17, Apache-2.0) e
-`typst-as-lib` 0.18.0 (2026-11-17, MIT). A API do `typst-as-lib` não foi
-testada aqui.
+Versões em uso: `typst`, `typst-layout` e `typst-pdf` 0.15.1 (Apache-2.0) e
+`typst-as-lib` 0.18.0 (MIT), este sem nenhum recurso opcional.
 
 Recusados pela pesquisa: Paged.js 0.4.3 (sem release desde 2023-07-06),
 react-pdf 4.9.2 (PDF sem tags), pdfmake 0.3.15 (sem notas de rodapé, não
@@ -431,21 +473,35 @@ PrintToPdf pode voltar depois como "imprimir como no HTML" só no Windows. Não
 
 ### 9.4 Segurança do Typst
 
+Status: implementado, menos a prévia.
+
 - `report.typ` é fixo e vai compilado dentro do binário. Os dados entram como
   arquivo virtual `report.json`, lido por `json()`.
 - Nenhuma concatenação de markup. Os valores do JSON chegam como strings do
   Typst e são mostrados como texto, sem avaliar markup que venha da base.
 - O `World` não tem raiz no disco nem baixa pacotes. Só enxerga o template,
   `report.json`, as fontes e os PNG passados por SHA-256 a partir do cofre.
-- Fontes embutidas: Source Serif 4 e Inter, ambas OFL.
+- A entrada do comando é tipada e recusa campo desconhecido. Limites: 4 MB de
+  JSON, 20 níveis de blocos, 20 imagens de até 20 MB cada e 100 megapixels no
+  total, links só `http` e `https`. A renderização roda numa thread própria.
+- Fontes embutidas, ambas OFL, com a licença ao lado em
+  `src-tauri/resources/fonts`: Source Serif 4 (4.005: normal, itálico e
+  negrito) e Inter (4.001: normal e seminegrito). Não há negrito itálico nem
+  monoespaçada. Letra que nenhuma das duas tem (japonês, hebraico, emoji) sai
+  como quadro vazio; a exportação não falha.
 - O documento declara idioma (`pt`) e título; imagens levam texto
-  alternativo. Sem isso o PDF/UA não vale.
-- Prévia no app com `typst-svg` ou `typst-render`: a verificar.
+  alternativo. Sem isso o PDF/UA não vale. O PDF sai com tags, mas a
+  conformidade com PDF/UA-1 não é exigida na geração nem foi validada.
+- Prévia no app com `typst-svg` ou `typst-render`: não feita, a verificar.
 - O SHA-256 do PDF vai para `report_export` e o arquivo fica no cofre.
 
 ### 9.5 Apêndice de fontes
 
-Uma linha por evidência, na ordem `[E-n]`:
+Status: implementado. Cada evidência é um item com os campos abaixo em rótulo e
+valor, não uma linha de tabela: dez colunas não cabem numa página A4. O hash
+sai inteiro aqui; no nó `evidenceTable` saem os 16 primeiros caracteres.
+
+Um item por evidência, na ordem `[E-n]`:
 
 | Coluna | Origem |
 |---|---|
@@ -460,12 +516,13 @@ Uma linha por evidência, na ordem `[E-n]`:
 | Integridade | `evidence.sha256` (cópia no cofre) |
 | Afirmações citadas | status epistêmico e credibilidade de cada afirmação que usa a evidência |
 
-Estimativa de esforço da pesquisa, não verificada: editor de 1 a 2 semanas,
-Typst cerca de 1 semana, HTML e Markdown cerca de 3 dias cada.
+Estimativa de esforço da pesquisa para o editor, não verificada: 1 a 2 semanas.
 
 ## 10. WhatsMyName
 
-Status: planejado (M8, depende do M6).
+Status: implementado (`src/repo/report-wmn.ts`,
+`src/domain/report/attribution.ts`), menos o resumo dos overrides: o SHA deles
+não está em `tool_run.input`, então a linha de modificações é fixa.
 
 **Decisão.** Se o relatório usa qualquer resultado do WhatsMyName, a
 atribuição CC BY-SA 4.0 entra sozinha, no fim do relatório (parte
@@ -491,7 +548,8 @@ Texto: o proposto em [ferramentas-osint.md](ferramentas-osint.md), seção 3.11:
   alteração;
 - o link da licença (https://creativecommons.org/licenses/by-sa/4.0/);
 - as modificações: nenhuma, ou o resumo dos overrides usados, a partir do SHA
-  dos overrides em `tool_run.input`;
+  dos overrides em `tool_run.input`. Hoje o texto diz que os registros não
+  mudaram e que alguns sites ficam fora da consulta por uma lista do app;
 - a frase "Os resultados são pistas a verificar, não fatos."
 
 As linhas do apêndice de fontes que vêm do WhatsMyName levam a mesma marca.
@@ -508,8 +566,8 @@ Regras de conteúdo:
 
 ## 11. Mudanças no schema
 
-Status: implementado (só schema) na migração `0006_reports.sql`, com testes em
-`src/repo/schema-guards.test.ts`.
+Status: implementado na migração `0006_reports.sql`, com testes em
+`src/repo/schema-guards.test.ts`, e usado pelo repositório.
 
 - `report_version_immutable`: versão salva não muda.
 - `report_final_frozen`: relatório final não muda de conteúdo nem de título; para
@@ -528,24 +586,33 @@ rascunho. As linhas de versões finais não mudam.
 Aceite do roadmap: "o PDF exportado lista as fontes na ordem de citação e traz
 a atribuição do WhatsMyName quando há resultados dele."
 
-Testes planejados:
+Testes que existem:
 
-- Validador: um teste por caso de bloqueio da seção 6.
-- Triggers: `UPDATE` em `report_version` aborta; `doc` de relatório final não
-  muda; ator `agent:` não muda `status`. No estilo dos testes de
-  `src-tauri/src/db.rs` e de `src/repo/repo.test.ts`.
-- Repositório: máquina não finaliza; escrita da máquina que não seja só
-  acréscimo de `suggestion` é recusada.
-- `report_suggest` com id inexistente devolve erro e não grava nada.
-- Exportação: o mesmo instantâneo gera o mesmo Markdown e o mesmo HTML, byte a
-  byte; a ordem do apêndice é a ordem da primeira citação.
+- Validador: um teste por caso de bloqueio e de aviso da seção 6, e o lugar da
+  citação quebrada (`src/repo/report-content.test.ts`).
+- Triggers: `src/repo/schema-guards.test.ts`.
+- Repositório (`src/repo/reports.test.ts`): máquina não cria, finaliza, reabre,
+  exporta nem exclui; escrita da máquina que não seja só acréscimo de
+  `suggestion` do próprio run é recusada, inclusive com id inexistente; conflito
+  de gravação; versão imprime igual depois que a base muda; hash da versão.
+- Exportação: o mesmo conteúdo gera o mesmo Markdown e o mesmo HTML, byte a
+  byte; a ordem do apêndice é a ordem da primeira citação; texto hostil
+  (Markdown, HTML, `javascript:`, Typst) fica literal nos três formatos
+  (`src/domain/report/report.test.ts` e os testes de `src-tauri/src/reports.rs`,
+  que compilam PDFs).
 - WhatsMyName: a atribuição aparece se e só se algum item resolvido chega a um
   run com `tool = 'wmn'`.
 
+Testes que faltam: a ferramenta `report_suggest`, a tela e o caminho completo
+no app aberto (diálogo de salvar).
+
 ## 13. A verificar
 
-- API do `typst-as-lib`, tamanho da biblioteca no binário, PDF determinístico
-  com data fixa, prévia com `typst-svg`.
+- Tamanho da biblioteca no binário de release, prévia com `typst-svg`,
+  conformidade com PDF/UA-1.
+- Diálogo de salvar e comandos de exportação no app aberto, nos três sistemas.
+- O perfil de release usa `panic = "abort"`: um pânico interno do Typst
+  fecharia o app, em vez de virar mensagem como em debug. Não observado.
 - Limites do PrintToPdf (`target-counter`, notas CSS, macOS) se ele voltar.
 - `@tiptap/static-renderer` para os nós padrão; compatibilidade com React 19;
   peso no bundle.
