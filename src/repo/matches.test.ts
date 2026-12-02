@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Entity, Status } from "@/domain/model";
 import { MemoryDriver } from "@/lib/db/testing";
 import { entityHistory, rowHistory } from "./audit";
-import { PermissionError, type Ctx } from "./core";
+import { NotFoundError, PermissionError, type Ctx } from "./core";
 import { createEntity, deleteEntity } from "./entities";
 import { createEvidence } from "./evidence";
 import {
@@ -274,6 +274,11 @@ describe("proposals", () => {
 });
 
 describe("open pairs", () => {
+  it("says when one of the records does not exist", async () => {
+    const a = await person("Ana");
+    await expect(getPair(db, a.id, "gone")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("forget what was computed for an unsure decision", async () => {
     const [a, b] = [await person("Ana"), await person("Beatriz")];
     const shared = await account("github", "anadev");

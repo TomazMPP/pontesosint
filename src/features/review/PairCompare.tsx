@@ -9,6 +9,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { MATCH_TIERS, MATCH_TIER_LABEL, actorLabel, type EntityType } from "@/domain/model";
 import { userCtx } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
+import { NotFoundError } from "@/repo/core";
 import {
   PAIR_TABLES,
   assess,
@@ -101,7 +102,10 @@ export function PairCompare({ aId, bId, onClose }: { aId: string; bId: string; o
       {pair ? (
         <PairBody pair={pair} />
       ) : error ? (
-        <EmptyState title="Não foi possível comparar" description={error.message} />
+        <EmptyState
+          title="Não foi possível comparar"
+          description={error instanceof NotFoundError ? "Um dos registros não existe mais." : error.message}
+        />
       ) : (
         <Spinner className="mx-6 my-4" />
       )}

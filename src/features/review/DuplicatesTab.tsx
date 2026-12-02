@@ -98,7 +98,7 @@ export function DuplicatesTab({
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {error && !rows ? (
-              <EmptyState title="Não foi possível ler os pares" description={error.message} />
+              <EmptyState title="Não foi possível ler os pares" description={`Nada foi alterado. ${error.message}`} />
             ) : !rows ? (
               <Spinner className="mx-6 my-4" />
             ) : (
