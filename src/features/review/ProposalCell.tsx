@@ -6,7 +6,7 @@ import type { PendingItem } from "@/repo/review";
 import { citationText, refWarnings, sentence } from "./pending";
 
 /** What is proposed, on what grounds. Every text here may come from outside, so it is plain text. */
-export function ProposalCell({ item, open }: { item: PendingItem; open: boolean }) {
+export function ProposalCell({ item, open, unsaved }: { item: PendingItem; open: boolean; unsaved: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 py-2">
       <p className="text-sm break-words text-muted-foreground">
@@ -25,6 +25,7 @@ export function ProposalCell({ item, open }: { item: PendingItem; open: boolean 
         {(item.status || item.confidence != null) && <ConfidenceMeter value={item.confidence} />}
         <OriginBadge origin={item.origin} />
         <span className="tabular">{citationText(item)}</span>
+        {unsaved && <span className="text-warning">Rascunho não salvo</span>}
         <time className="tabular" dateTime={item.createdAt} title={formatDateTime(item.createdAt)}>
           {formatRelative(item.createdAt)}
         </time>

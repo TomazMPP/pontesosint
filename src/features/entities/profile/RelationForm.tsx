@@ -34,11 +34,13 @@ function otherTypes(type: string, direction: Direction): EntityType[] | undefine
 export function RelationForm({
   entity,
   relation,
+  submitLabel,
   onDone,
 }: {
   /** The end the relation is seen from. */
   entity: Pick<Entity, "id" | "type" | "label">;
   relation?: RelationView;
+  submitLabel?: string;
   onDone: () => void;
 }) {
   const investigationId = useUi((s) => s.investigationId);
@@ -98,7 +100,7 @@ export function RelationForm({
       <FormBody
         title={relation ? "Editar relação" : "Nova relação"}
         description={relation ? `${entity.label} e ${relation.other_label}` : undefined}
-        submitLabel={relation ? "Salvar" : "Adicionar"}
+        submitLabel={submitLabel ?? (relation ? "Salvar" : "Adicionar")}
         onSubmit={submit}
         onDone={onDone}
       >

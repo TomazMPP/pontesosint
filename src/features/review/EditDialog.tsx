@@ -1,5 +1,5 @@
 /** Edits a proposal without leaving the queue. Saving it also accepts it. */
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useAction } from "@/app/query";
 import { DialogContent } from "@/components/ui/dialog";
 import { NOTE_KIND_LABEL, NOTE_KINDS } from "@/domain/model";
@@ -13,6 +13,8 @@ import { userCtx } from "@/lib/db";
 import { updateNote } from "@/repo/notes";
 import type { Proposal } from "./proposal";
 
+const SUBMIT_LABEL = "Salvar e aceitar";
+
 interface EditProps<P extends Proposal> {
   proposal: P;
   open: boolean;
@@ -22,19 +24,15 @@ interface EditProps<P extends Proposal> {
   finalFocus: () => false;
 }
 
-export function EditDialog({ proposal, ...props }: EditProps<Proposal>) {
-  /** Unsaved texts by note id. They outlive the dialog, not the queue. */
-  const [drafts, setDrafts] = useState<Record<string, NoteDraft>>({});
+/** Of a note: the text that was written and not saved, which outlives the dialog. */
+interface KeptDraft {
+  kept: NoteDraft | undefined;
+  keep: (draft: NoteDraft | null) => void;
+}
+
+export function EditDialog({ proposal, kept, keep, ...props }: EditProps<Proposal> & KeptDraft) {
   if (proposal.kind !== "note") return <StatementDialog {...props} proposal={proposal} />;
-  const { id } = proposal.row;
-  return (
-    <NoteDialog
-      {...props}
-      proposal={proposal}
-      kept={drafts[id]}
-      keep={(next) => setDrafts(({ [id]: _, ...others }) => (next ? { ...others, [id]: next } : others))}
-    />
-  );
+  return <NoteDialog {...props} proposal={proposal} kept={kept} keep={keep} />;
 }
 
 function StatementDialog({
@@ -54,14 +52,18 @@ function StatementDialog({
             key={proposal.row.id}
             entity={proposal.entity}
             attribute={proposal.row}
+            submitLabel={SUBMIT_LABEL}
             onDone={onSaved}
           />
         ) : (
-          <RelationForm key={proposal.row.id} entity={proposal.entity} relation={proposal.row} onDone={onSaved} />
+          <RelationForm
+            key={proposal.row.id}
+            entity={proposal.entity}
+            relation={proposal.row}
+            submitLabel={SUBMIT_LABEL}
+            onDone={onSaved}
+          />
         )}
-        <p className="border-t border-border/60 px-5 py-2.5 text-xs text-muted-foreground">
-          Salvar também aceita a proposta.
-        </p>
       </DialogContent>
     </FormDialog>
   );
@@ -75,10 +77,7 @@ function NoteDialog({
   finalFocus,
   kept,
   keep,
-}: EditProps<Extract<Proposal, { kind: "note" }>> & {
-  kept: NoteDraft | undefined;
-  keep: (draft: NoteDraft | null) => void;
-}) {
+}: EditProps<Extract<Proposal, { kind: "note" }>> & KeptDraft) {
   const popup = useRef<HTMLDivElement>(null);
   const base = draftOf(note, labels);
   const draft = kept ?? base;
@@ -102,7 +101,7 @@ function NoteDialog({
     <NoteEditor
       open={open}
       title={`Editar ${NOTE_KIND_LABEL[draft.kind].toLowerCase()}`}
-      submitLabel="Salvar e aceitar"
+      submitLabel={SUBMIT_LABEL}
       draft={draft}
       kinds={NOTE_KINDS}
       dirty={!!kept}

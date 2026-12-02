@@ -1,5 +1,5 @@
 /** What agents and tools proposed, one table per run, waiting for a person. */
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { Check, ListChecks, Pencil, X } from "lucide-react";
 import { entityHref } from "@/app/links";
@@ -10,6 +10,8 @@ import { OriginBadge } from "@/components/domain/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
+import type { NoteDraft } from "@/features/notes/draft";
+import { confirmAction } from "@/lib/confirm";
 import { db, userCtx } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
 import { listPending, REVIEW_TABLES, reviewMany, type PendingGroup, type PendingItem } from "@/repo/review";
@@ -47,6 +49,8 @@ export function PendingTab() {
   const [rejecting, setRejecting] = useState<PendingItem[] | null>(null);
   // It stays in state while the dialog closes, so it does not go blank on the way out.
   const [editing, setEditing] = useState<{ item: PendingItem; proposal: Proposal; open: boolean } | null>(null);
+  /** Texts of notes that were written and not saved, by note id. */
+  const [drafts, setDrafts] = useState<Record<string, NoteDraft>>({});
   /** The row the keyboard is on, shown in full while nothing is selected. */
   const [focused, setFocused] = useState<string | null>(null);
   const [result, setResult] = useState("");
@@ -56,6 +60,8 @@ export function PendingTab() {
   /** What opened a dialog: focus goes back there when nothing was decided. */
   const opener = useRef<Element | null>(null);
   const chordAt = useRef(-CHORD_MS);
+  /** The row the pointer pressed first in a double click. */
+  const pressed = useRef<Element | null>(null);
 
   const items = useMemo(() => (data ?? []).flatMap((g) => g.items), [data]);
   // A row that left the queue must not be touched by a batch action.
@@ -102,14 +108,36 @@ export function PendingTab() {
     setChosen((keys) => withoutDecided(keys, targets));
     setResult(decisionText(done.length, state));
   };
-  const accept = useAction((targets: PendingItem[]) => decide(targets, "accepted"), {
-    error: "Não foi possível aceitar. Nada saiu da fila.",
+  const keepDraft = (id: string, draft: NoteDraft | null) =>
+    setDrafts(({ [id]: _, ...others }) => (draft ? { ...others, [id]: draft } : others));
+  const hasDraft = (item: PendingItem) => item.kind === "note" && !!drafts[item.id];
+
+  const accept = useAction(
+    async (targets: PendingItem[]) => {
+      const unsaved = targets.filter(hasDraft);
+      const ok =
+        unsaved.length === 0 ||
+        (await confirmAction(
+          "Aceitar sem o rascunho",
+          unsaved.length === 1
+            ? "A nota será aceita como foi proposta. O que você escreveu e não salvou será perdido."
+            : `${unsaved.length} notas serão aceitas como foram propostas. O que você escreveu nelas e não salvou será perdido.`,
+          "Aceitar",
+        ));
+      if (!ok) return;
+      await decide(targets, "accepted");
+      for (const { id } of unsaved) keepDraft(id, null);
+    },
+    { error: "Não foi possível aceitar. Nada saiu da fila." },
+  );
+  const acceptEdited = useAction((item: PendingItem) => decide([item], "accepted"), {
+    error: "A edição foi salva, mas não foi possível aceitar. A proposta continua na fila.",
   });
   const load = useAction(
     async (item: PendingItem) => setEditing({ item, proposal: await loadProposal(db, item), open: true }),
     { error: "Não foi possível abrir a edição" },
   );
-  const busy = accept.isPending || load.isPending;
+  const busy = accept.isPending || acceptEdited.isPending || load.isPending;
 
   const askReject = (targets: PendingItem[]) => {
     leave(targets[0]);
@@ -152,6 +180,13 @@ export function PendingTab() {
   const onFocus = (e: FocusEvent) => {
     const item = items[rowsInView().indexOf(e.target as HTMLElement)];
     if (item && e.target.matches(":focus-visible")) setFocused(itemKey(item));
+  };
+
+  // A decided row leaves between the two clicks: the second one is not meant for the row that took its place.
+  const onSecondClick = (e: MouseEvent) => {
+    const row = (e.target as Element).closest("tr");
+    if (e.detail === 1) pressed.current = row;
+    else if (e.detail > 1 && row !== pressed.current) e.stopPropagation();
   };
 
   const columns: Column<PendingItem>[] = [
@@ -228,6 +263,8 @@ export function PendingTab() {
           onKeyDownCapture={onKeyCapture}
           onKeyDown={onKey}
           onFocus={onFocus}
+          onClickCapture={onSecondClick}
+          onDoubleClickCapture={onSecondClick}
           onClick={(e) => {
             if (e.detail > 0) setFocused(null);
           }}
@@ -242,7 +279,9 @@ export function PendingTab() {
                 {
                   id: "proposal",
                   header: <RunHeading group={group} />,
-                  cell: (item) => <ProposalCell item={item} open={itemKey(item) === shown} />,
+                  cell: (item) => (
+                    <ProposalCell item={item} open={itemKey(item) === shown} unsaved={hasDraft(item)} />
+                  ),
                   className: "w-full max-w-0 whitespace-normal",
                 },
                 ...columns,
@@ -276,11 +315,13 @@ export function PendingTab() {
       {editing && (
         <EditDialog
           proposal={editing.proposal}
+          kept={drafts[editing.item.id]}
+          keep={(draft) => keepDraft(editing.item.id, draft)}
           open={editing.open}
           onClose={closeEdit}
           onSaved={() => {
             closeEdit();
-            accept.mutate([editing.item]);
+            acceptEdited.mutate(editing.item);
           }}
           finalFocus={returnFocus}
         />

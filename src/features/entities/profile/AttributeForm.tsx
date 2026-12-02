@@ -65,12 +65,14 @@ export function AttributeForm({
   entity,
   attribute,
   initialProp,
+  submitLabel,
   onDone,
 }: {
   /** Whose attribute it is. */
   entity: Pick<Entity, "id" | "type" | "label">;
   attribute?: Attribute;
   initialProp?: string;
+  submitLabel?: string;
   onDone: () => void;
 }) {
   const investigationId = useUi((s) => s.investigationId);
@@ -117,7 +119,7 @@ export function AttributeForm({
     <FormBody
       title={attribute ? `Editar ${propLabel(attribute.prop).toLowerCase()}` : "Novo atributo"}
       description={attribute ? undefined : `O que se afirma sobre ${entity.label}.`}
-      submitLabel={attribute ? "Salvar" : "Adicionar"}
+      submitLabel={submitLabel ?? (attribute ? "Salvar" : "Adicionar")}
       onSubmit={submit}
       onDone={onDone}
     >
