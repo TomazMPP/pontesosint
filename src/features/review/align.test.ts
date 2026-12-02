@@ -60,4 +60,17 @@ describe("compareSections", () => {
     expect(sections.get("Relações em comum")!.map((r) => r.a?.text)).toEqual(["Bia"]);
     expect(sections.get("Evidências")).toHaveLength(1);
   });
+
+  it("names the platform of an account that still waits for review", async () => {
+    const agent: Ctx = { db, actor: "agent:run1" };
+    const a = (await createEntity(user, { type: "person", label: "Ana" })).entity;
+    const b = (await createEntity(user, { type: "person", label: "Bia" })).entity;
+    const account = (await createEntity(agent, { type: "account", data: { platform: "github", handle: "anadev" } })).entity;
+    await addRelation(agent, { sourceId: a.id, targetId: account.id, type: "owns_account" });
+
+    const pair = await getPair(db, a.id, b.id);
+    expect(pair.a.accounts).toEqual([]);
+    const contas = compareSections(pair.a, pair.b).find((s) => s.title === "Contas");
+    expect(contas?.rows).toMatchObject([{ label: "GitHub", a: { from: { reviewState: "pending" } }, b: null }]);
+  });
 });

@@ -142,6 +142,8 @@ export interface ProfileRelation extends Relation {
   other_id: string;
   other_label: string;
   other_type: EntityType;
+  /** Platform of the other end, when it is an account. */
+  other_platform: string | null;
   direction: "out" | "in";
 }
 
@@ -181,6 +183,7 @@ async function loadProfile(db: SqlDriver, entity: Entity): Promise<MatchProfile>
     ),
     db.select<Omit<ProfileRelation, "qualifiers"> & { qualifiers: string }>(
       `SELECT r.*, o.id AS other_id, o.label AS other_label, o.type AS other_type,
+              json_extract(o.data, '$.platform') AS other_platform,
               CASE WHEN r.source_id = ? THEN 'out' ELSE 'in' END AS direction
        FROM relation r JOIN entity o ON o.id = CASE WHEN r.source_id = ? THEN r.target_id ELSE r.source_id END
        WHERE (r.source_id = ? OR r.target_id = ?) AND r.retracted_at IS NULL AND r.review_state <> 'rejected'

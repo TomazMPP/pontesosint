@@ -120,8 +120,7 @@ const isAccount = (r: ProfileRelation) => r.type === "owns_account" && r.directi
 
 function accountItems(p: MatchProfile): Item[] {
   return p.relations.filter(isAccount).map((r) => {
-    const platform = p.accounts.find((x) => x.id === r.other_id)?.data.platform;
-    const label = platform ? platformLabel(String(platform)) : "Conta";
+    const label = r.other_platform ? platformLabel(r.other_platform) : "Conta";
     return {
       group: label,
       label,
