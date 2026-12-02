@@ -238,7 +238,7 @@ quando ele fecha (`panel-store.ts`).
   linha que abre. Cada chamada de ferramenta é uma linha com a situação por forma, o
   nome, o resumo e a marca de conteúdo de fora; abre a classe de permissão, a entrada
   e o resultado que foi ao modelo. O pedido pendente aparece logo abaixo, no cartão de
-  aprovação.
+  aprovação, que escreve como `[U+202E]` os caracteres que ninguém veria.
 - **Rodapé.** Aviso de taint, pedidos à espera, orçamento em texto, "Parar",
   "Retomar" ou "Estender e continuar". Compositor com Ctrl/⌘+Enter e o destino
   escrito ao lado; bloqueado, diz por quê.

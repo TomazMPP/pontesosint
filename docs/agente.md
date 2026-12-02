@@ -471,11 +471,12 @@ libera leitura de todas as tabelas, então ela veria `setting`, `audit_log`,
 essas tabelas, e um teto próprio de linhas (planejado).
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
-`citation.quote` e qualquer linha com `origin` igual a
+`citation.quote` (também no histórico) e qualquer linha com `origin` igual a
 `tool`, `agent` ou `import` (um rótulo vindo de um perfil coletado pode trazer
-uma instrução). Linhas com `origin = 'user'` não contam. Na prática, quase todo
-run que lê resultados de ferramenta fica contaminado; isso só limita a rede
-automática.
+uma instrução), inclusive a que só vem junto: a entidade de um atributo achado na
+busca, as entidades ligadas a uma evidência. Linhas com `origin = 'user'` não
+contam. Na prática, quase todo run que lê resultados de ferramenta fica contaminado;
+isso só limita a rede automática.
 
 ### Leitura de rede (R1)
 
@@ -483,7 +484,7 @@ automática.
 |---|---|---|
 | `web_search` | comando Rust `web_search` (implementado) para Brave, Tavily ou Exa | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
 | `fetch_url` | comando Rust `fetch_url` (implementado): baixa, extrai texto e guarda o bruto no cofre. A ferramenta cria a `evidence` pendente com o `sha256` devolvido | contamina o run; HTML nunca vai ao modelo nem à tela |
-| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` (`startWmnRun` e `recordWmnRun` em `src/repo/tools.ts`) | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos. Transformar um "found" em conta e `claim` fica com a pessoa, na tela da busca, ou com as ferramentas de proposta, sempre pendente; nunca identidade |
+| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` (`startWmnRun` e `recordWmnRun` em `src/repo/tools.ts`) | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos. Transformar um "found" em conta e `claim` fica com a pessoa, na tela da busca, ou com as ferramentas de proposta, sempre pendente; nunca identidade. Cancelado o run, a varredura não começa, e a que começou recebe o aviso de novo até ouvir |
 
 `username_scan` espalha o handle por cerca de 690 sites, e cada requisição
 revela o nome investigado a um terceiro. Por isso pede aprovação sempre, mesmo
@@ -625,19 +626,25 @@ Revisão ainda não existe; o cartão está pronto para ela.
 4. Aprovado: executa com `userCtx` e o motivo `aprovação <id>`. Rejeitado: o
    modelo recebe um `tool_result` com `is_error: true` e o texto "rejeitado pelo
    usuário".
+   Na hora de executar, um envio só sai para o destinatário que o cartão mostrou: se
+   o fornecedor de busca mudou nas Configurações, nada é enviado.
 5. O run segue a partir do histórico salvo assim que o pedido é decidido. Se o app
    fechar, a aprovação fica `pending` e o run segue quando ela for decidida.
-6. Run cancelado: aprovações pendentes viram `expired`.
+6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
+   instante continua decidida, mas nada dela é executado.
 
 Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
 normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
-sozinho.
+sozinho, mesmo que nessa hora já não precisasse de aprovação.
 
-Só os campos que a ferramenta declara em `editable` podem ser editados (a consulta
-e o endereço nas de rede). A entrada editada passa de novo pelo zod, o diálogo
+Só os campos que a ferramenta declara em `editable` podem ser editados: a consulta de
+`web_search` e o motivo de `request_retract`. O endereço de `fetch_url` e o nome de
+`username_scan` não. A entrada editada passa de novo pelo zod, o diálogo
 nativo mostra o que ela envia e o modelo fica sabendo da mudança. O texto do
 diálogo é montado só com rótulos nossos, dados da base e o que sai da máquina; a
-justificativa do modelo não entra.
+justificativa do modelo não entra. No cartão e no diálogo, caracteres que ninguém vê
+(controles, marcas de direção, largura zero, tags) aparecem como `[U+202E]`
+(`src/agent/visible.ts`), e um valor cortado no diálogo diz que continua no painel.
 
 ## 8. Defesa contra prompt injection
 
@@ -656,7 +663,7 @@ de saída, fica sob controle depois do taint (a "Rule of Two" da Meta).
 | Spotlighting | conteúdo não confiável entra entre delimitadores com marcador aleatório por run e datamarking; o prompt de sistema diz que aquilo é dado. No artigo (arXiv 2403.14720) o sucesso do ataque caiu de mais de 50% para menos de 2% nos testes deles; não é garantia |
 | Nada de HTML | o Rust extrai o texto; a tela mostra texto escapado pelo React; HTML buscado nunca é renderizado; imagens remotas bloqueadas pela CSP; links aparecem com o domínio completo e só abrem por clique do usuário |
 | Taint | o run fica `tainted` quando entra conteúdo não confiável (seção 6). O Rust marca o run e a chamada (`agent_run.tainted`, `agent_tool_call.tainted`) sozinho, antes de devolver o que um servidor respondeu (implementado) |
-| Rede depois do taint | toda R1 vira pedido `tainted_network`, como em [ferramentas-osint.md](ferramentas-osint.md) (seção 4.5). O cartão mostra o resultado das checagens da pesquisa: a URL apareceu literalmente antes, no prompt ou numa saída anterior; o domínio não está na deny-list; a consulta respeita o tamanho máximo; não há base64 nem blob de alta entropia; não há trechos da base privada. Opção por run, desligada por padrão (`budget.autoNetwork`): deixar busca e leitura de URL rodarem sozinhas quando passam em todas (proposta da pesquisa). Um run herda o taint da sessão, porque o histórico volta ao modelo |
+| Rede depois do taint | toda R1 vira pedido `tainted_network`, como em [ferramentas-osint.md](ferramentas-osint.md) (seção 4.5). O cartão mostra o resultado das checagens da pesquisa: a URL apareceu literalmente antes, no prompt ou numa saída anterior (a que o próprio modelo escreveu e leu de volta, num erro ou numa linha que ele gravou nesta sessão, não conta); o domínio não está na deny-list; a consulta respeita o tamanho máximo; não há base64 nem blob de alta entropia; não há trechos da base privada (as duas últimas olham também dentro do percent-encoding). Opção por run, desligada por padrão (`budget.autoNetwork`): deixar busca e leitura de URL rodarem sozinhas quando passam em todas (proposta da pesquisa). Um run herda o taint da sessão, porque o histórico volta ao modelo |
 | Escrita depois do taint | W1 continua, porque já entra pendente; W2 sempre pede aprovação |
 | Lista por tarefa | o usuário escolhe a tarefa ("pesquisar username", "resumir evidências", "rascunhar seção"); só as ferramentas dela vão para o modelo. A lista é fixada no início do run, o que também preserva o cache |
 | Sem execução de código | não existe ferramenta de código, shell ou eval |
@@ -692,13 +699,18 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
   `agent.local_only.<id da investigação>` em `setting` (`localOnlyKey` em
   `src/lib/ipc.ts`, gravada com `setSetting`); qualquer valor diferente de
   `false` liga. A pessoa liga no formulário de uma sessão nova. Limite: se o Ollama local repassar um
-  modelo à nuvem dele, o Rust não tem como saber.
+  modelo à nuvem dele, o Rust não tem como saber. Outro limite: a regra vale para os
+  runs da investigação. Uma sessão de outra, com provedor de nuvem, ainda lê itens
+  desta com `kb_search` em `all` ou pelo id.
 - **Consultas externas a partir de seletores.** `web_search` e
   `username_scan` recebem um seletor específico (username, domínio, nome),
   nunca notas ou texto de evidência. Texto livre, com mais de 120 caracteres ou
   com trecho do que foi lido da base vira pedido `external_send`, com ou sem
-  taint. As checagens são heurísticas: um nome e uma cidade na mesma consulta
-  passam se a pessoa os escreveu.
+  taint. Seletor é uma palavra com os caracteres de um username, e-mail ou domínio,
+  um telefone, um endereço que já apareceu, ou um trecho do prompt como a pessoa o
+  escreveu (só a caixa pode mudar). As checagens são heurísticas: um nome e uma
+  cidade na mesma consulta passam se a pessoa os escreveu, e um dado curto ou
+  reescrito pode passar por seletor.
 - **OPSEC.** Cada chamada a terceiro revela o alvo àquele fornecedor. O cartão
   e o registro mostram qual fornecedor recebeu o quê.
 - **Retenção no provedor.** A política de retenção e de uso para treino de cada
@@ -798,7 +810,10 @@ runtime, não na abertura do app. Não há exclusão de sessão.
 
 - **Cancelar.** `cancel` dispara o `AbortController`, que aborta o
   stream, chama `llm_cancel(run_id)` no Rust e sinaliza as ferramentas em
-  curso. O run fica `cancelled` e as aprovações pendentes, `expired`.
+  curso. O run fica `cancelled` e as aprovações pendentes, `expired`. Enquanto isso
+  nada o retoma, e uma ação já aprovada que não começou não começa.
+- **Uma execução aberta por sessão.** `createRun` e `reopenRun` conferem isso na
+  própria gravação, e `createRun` lê o taint da sessão no mesmo comando.
 - **Histórico.** Sessões por investigação (`agent_session.investigation_id`).
   Cada run lista passos, chamadas, aprovações, o que saiu e o custo.
 - **Plano visível e editável.** O agente escreve o plano com `update_plan` no
@@ -852,6 +867,8 @@ Depende de uma chamada real, que ainda não foi feita:
   (`src-tauri/src/db.rs`) e "blocks the agent from asserting or promoting
   facts" (`src/repo/repo.test.ts`). Que uma ferramenta nunca grava `fact` nem linha
   aceita: `src/agent/injection.test.ts` e `src/agent/registry.test.ts`.
+- O que conta como seletor, trecho da base e texto codificado:
+  `src/agent/network-policy.test.ts`.
 - Aprovação rejeitada não executa nada e o modelo recebe o erro. Coberto por
   `src/agent/approval.test.ts` e `src/repo/approvals.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
