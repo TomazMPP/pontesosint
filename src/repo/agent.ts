@@ -9,6 +9,7 @@ import { nowIso } from "@/lib/utils";
 import { expireStmts } from "./approvals";
 import {
   assertHuman,
+  auditIfStmt,
   auditStmt,
   commit,
   ConflictError,
@@ -192,6 +193,7 @@ export async function listRuns(db: SqlDriver, sessionId: string): Promise<AgentR
   return rows.map(parseRun);
 }
 
+const OPEN = "'running', 'waiting_approval'";
 const isOpen = (run: AgentRun) => run.status === "running" || run.status === "waiting_approval";
 
 /** A run inherits the taint of its session: the same history goes back to the model. */
@@ -200,22 +202,20 @@ export async function createRun(
   input: { sessionId: string; task: string; budget: Budget },
 ): Promise<AgentRun> {
   assertHuman(ctx, "Só uma pessoa começa uma execução do agente");
-  const earlier = await listRuns(ctx.db, input.sessionId);
-  if (earlier.some(isOpen)) throw new ConflictError("Já existe uma execução em andamento nesta sessão");
-  const row = {
-    id: newId(),
-    session_id: input.sessionId,
-    status: "running",
-    tainted: earlier.some((r) => r.tainted) ? 1 : 0,
-    task: input.task,
-    budget: JSON.stringify(input.budget),
-    started_at: nowIso(),
+  const { sessionId, task } = input;
+  const row = { id: newId(), session_id: sessionId, status: "running", task, budget: JSON.stringify(input.budget) };
+  const insert: Statement = {
+    sql: `INSERT INTO agent_run (id, session_id, status, task, budget, started_at, tainted)
+          SELECT ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(tainted), 0) FROM agent_run WHERE session_id = ?)
+          WHERE NOT EXISTS (SELECT 1 FROM agent_run WHERE session_id = ? AND status IN (${OPEN}))`,
+    params: [...Object.values(row), nowIso(), sessionId, sessionId],
   };
-  await commit(
+  const [{ changes }] = await commit(
     ctx,
-    [insertStmt("agent_run", row), auditStmt(ctx, "create", "agent_run", row.id, null, row)],
+    [insert, auditIfStmt(ctx, "create", "agent_run", { id: row.id }, null, row)],
     ["agent_run"],
   );
+  if (changes === 0) throw new ConflictError("Já existe uma execução em andamento nesta sessão");
   return mustGetRun(ctx.db, row.id);
 }
 
@@ -226,24 +226,26 @@ export async function reopenRun(ctx: Ctx, id: string, budget?: Budget): Promise<
   if (run.status !== "waiting_approval" && run.status !== "failed" && run.status !== "limit_reached") {
     throw new ConflictError("Esta execução não pode ser retomada");
   }
-  const others = (await listRuns(ctx.db, run.session_id)).filter((r) => r.id !== id);
-  if (others.some((r) => isOpen(r) || r.id > id)) {
-    throw new ConflictError("A sessão já seguiu com outra execução");
-  }
   const patch = {
     status: "running",
     error: null,
     finished_at: null,
     budget: budget ? JSON.stringify(budget) : undefined,
   };
-  await commit(
+  // Judged by the write itself: meanwhile the run may be cancelled, or the session go on.
+  const update = updateStmt("agent_run", { id, status: run.status }, patch);
+  const alone: Statement = {
+    sql: `${update.sql} AND NOT EXISTS (SELECT 1 FROM agent_run AS other WHERE other.session_id = ?
+          AND other.id <> ? AND (other.id > ? OR other.status IN (${OPEN})))`,
+    params: [...(update.params ?? []), run.session_id, id, id],
+  };
+  const before = { status: run.status, budget: run.budget };
+  const [{ changes }] = await commit(
     ctx,
-    [
-      updateStmt("agent_run", { id }, patch),
-      auditStmt(ctx, "update", "agent_run", id, { status: run.status, budget: run.budget }, patch),
-    ],
+    [alone, auditIfStmt(ctx, "update", "agent_run", { id, status: "running" }, before, patch)],
     ["agent_run"],
   );
+  if (changes === 0) throw new ConflictError("A sessão já seguiu com outra execução");
   return mustGetRun(ctx.db, id);
 }
 

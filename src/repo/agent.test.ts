@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { textMessage, type Message } from "@/agent/types";
 import { MemoryDriver } from "@/lib/db/testing";
 import {
@@ -13,6 +13,7 @@ import {
   getToolCall,
   listEgress,
   listMessages,
+  listRuns,
   listSessions,
   mustGetRun,
   reopenRun,
@@ -102,6 +103,24 @@ describe("runs", () => {
     await closeRun(machine(), run.id, "completed");
     expect(await statusOf(run.id)).toBe("cancelled");
     await expect(reopenRun(user, run.id)).rejects.toThrow(ConflictError);
+  });
+
+  it("stay cancelled when somebody was reopening them", async () => {
+    const run = await newRun();
+    await closeRun(machine(), run.id, "waiting_approval");
+    const batch = db.batch.bind(db);
+    vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+      await cancelRun(user, run.id);
+      return batch(statements);
+    });
+    await expect(reopenRun(user, run.id)).rejects.toThrow(ConflictError);
+    expect(await statusOf(run.id)).toBe("cancelled");
+  });
+
+  it("start one at a time, even when two are asked for together", async () => {
+    const started = await Promise.allSettled([newRun(), newRun()]);
+    expect(started.map((s) => s.status)).toEqual(["fulfilled", "rejected"]);
+    expect(await listRuns(db, session.id)).toHaveLength(1);
   });
 
   it("inherit the taint of their session", async () => {
