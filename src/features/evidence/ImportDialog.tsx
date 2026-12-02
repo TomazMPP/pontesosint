@@ -1,5 +1,5 @@
 /** Adds evidence: files through the native picker, pasted text, or a URL without a file. */
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { useNavigate } from "react-router";
 import { FilePlus2, X } from "lucide-react";
 import { useDb } from "@/app/query";
@@ -93,7 +93,9 @@ function FileBlock({
     <li className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{file.filename}</p>
+          <p className="truncate text-sm font-medium" title={file.filename}>
+            {file.filename}
+          </p>
           <p className="text-xs text-muted-foreground">
             {file.mime} · {formatBytes(file.size)}
           </p>
@@ -119,7 +121,9 @@ function RegisteredList({ rows, onOpen }: { rows: Registered[]; onOpen: (id: str
       {rows.map((r) => (
         <li key={r.id} className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{r.title}</p>
+            <p className="truncate text-sm font-medium" title={r.title}>
+              {r.title}
+            </p>
             {r.sha256 ? (
               <CopyValue value={r.sha256} label="SHA-256" />
             ) : (
@@ -135,7 +139,17 @@ function RegisteredList({ rows, onOpen }: { rows: Registered[]; onOpen: (id: str
   );
 }
 
-function ImportForm({ prefill, onOpen }: { prefill: EvidencePrefill; onOpen: (id: string) => void }) {
+function ImportForm({
+  prefill,
+  drops,
+  chooseRef,
+  onOpen,
+}: {
+  prefill: EvidencePrefill;
+  drops: number;
+  chooseRef: Ref<HTMLButtonElement>;
+  onOpen: (id: string) => void;
+}) {
   const [mode, setMode] = useState<Mode>("files");
   const [files, setFiles] = useState<FileItem[]>([]);
   const [text, setText] = useState("");
@@ -170,9 +184,11 @@ function ImportForm({ prefill, onOpen }: { prefill: EvidencePrefill; onOpen: (id
     }
   };
 
-  const chooseFiles = () =>
+  const addFiles = (read: () => Promise<ImportedFile[]>) =>
     run(async () => {
-      const chosen = await ipc.importFiles();
+      setMode("files");
+      setFinished(false);
+      const chosen = await read();
       setFiles((current) => {
         const known = new Set(current.map((f) => f.file.sha256));
         const fresh = chosen.filter((f) => !known.has(f.sha256) && known.add(f.sha256));
@@ -186,6 +202,10 @@ function ImportForm({ prefill, onOpen }: { prefill: EvidencePrefill; onOpen: (id
         ];
       });
     });
+
+  useEffect(() => {
+    if (drops > 0) void addFiles(ipc.importDropped);
+  }, [drops]);
 
   const patchFile = (sha256: string, patch: Partial<FileItem>) =>
     setFiles((all) => all.map((f) => (f.file.sha256 === sha256 ? { ...f, ...patch } : f)));
@@ -289,7 +309,7 @@ function ImportForm({ prefill, onOpen }: { prefill: EvidencePrefill; onOpen: (id
         {mode === "files" && (
           <>
             <div className="flex flex-wrap items-center gap-3">
-              <Button autoFocus disabled={busy} onClick={() => void chooseFiles()}>
+              <Button ref={chooseRef} disabled={busy} onClick={() => void addFiles(ipc.importFiles)}>
                 <FilePlus2 /> {files.length === 0 ? "Escolher arquivos" : "Escolher mais"}
               </Button>
               {files.length === 0 && (
@@ -356,17 +376,24 @@ export function ImportDialog({
   onOpenChange,
   entities = [],
   investigationId = null,
+  drops = 0,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Drops of files on the window since it opened. Each one imports what waits in the app. */
+  drops?: number;
 } & Partial<EvidencePrefill>) {
   const navigate = useNavigate();
+  const chooseRef = useRef<HTMLButtonElement>(null);
   return (
     // A click outside must not throw away a filled form.
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent size="lg">
+      {/* After a drop the button is busy and cannot take the focus. */}
+      <DialogContent size="lg" initialFocus={drops > 0 ? undefined : chooseRef}>
         <ImportForm
           prefill={{ entities, investigationId }}
+          drops={drops}
+          chooseRef={chooseRef}
           onOpen={(id) => {
             onOpenChange(false);
             void navigate(evidenceHref(id));

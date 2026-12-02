@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::Value as Json;
 use tauri::ipc::{Channel, Response};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
@@ -28,6 +28,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Stops the username scan in progress, if any.
     pub scan: Mutex<Option<watch::Sender<bool>>>,
+    /// Files dropped on the window, waiting for `vault_import_dropped`.
+    pub dropped: Mutex<Vec<PathBuf>>,
 }
 
 // ------------------------------------------------------------------ database
@@ -69,18 +71,56 @@ pub async fn vault_import_files(app: AppHandle) -> AppResult<Vec<ImportedFile>> 
         let Some(picked) = app.dialog().file().set_title("Importar evidências").blocking_pick_files() else {
             return Ok(Vec::new());
         };
-        let state = app.state::<AppState>();
-        let mut out = Vec::with_capacity(picked.len());
-        for fp in picked {
-            let path = fp.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
-            let blob = state.vault.import_file(&path)?;
-            let filename = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            out.push(ImportedFile { sha256: blob.sha256, size: blob.size, mime: mime_from_name(&filename).into(), filename });
-        }
-        Ok(out)
+        let paths = picked
+            .into_iter()
+            .map(|fp| fp.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}"))))
+            .collect::<AppResult<Vec<_>>>()?;
+        import_paths(&app.state::<AppState>().vault, &paths)
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
+}
+
+/// Copies the files last dropped on the window into the vault. A drop is imported once.
+#[tauri::command]
+pub async fn vault_import_dropped(app: AppHandle) -> AppResult<Vec<ImportedFile>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let paths = std::mem::take(&mut *state.dropped.lock().map_err(|_| AppError::msg("drop lock poisoned"))?);
+        import_paths(&state.vault, &paths)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("task failed: {e}")))?
+}
+
+fn import_paths(vault: &Vault, paths: &[PathBuf]) -> AppResult<Vec<ImportedFile>> {
+    paths
+        .iter()
+        .map(|path| {
+            let blob = vault.import_file(path)?;
+            let filename = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mime = mime_from_name(&filename).into();
+            Ok(ImportedFile { sha256: blob.sha256, size: blob.size, filename, mime })
+        })
+        .collect()
+}
+
+/// Keeps the files of a drop, in place of the last one, and tells the webview
+/// how many there are. Which paths get imported is not its choice.
+pub fn keep_dropped(app: &AppHandle, paths: &[PathBuf]) {
+    let files = without_dirs(paths);
+    let count = files.len();
+    match app.state::<AppState>().dropped.lock() {
+        Ok(mut dropped) => *dropped = files,
+        Err(_) => return,
+    }
+    if count > 0 {
+        let _ = app.emit("files-dropped", count);
+    }
+}
+
+fn without_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths.iter().filter(|p| !p.is_dir()).cloned().collect()
 }
 
 /// Stores text (pasted content, tool output, page text) as an immutable blob.
@@ -304,4 +344,27 @@ pub async fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppResult<A
         data_dir: state.data_dir.to_string_lossy().into_owned(),
         sqlite_version: rusqlite::version().to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_dropped_files_and_leaves_folders_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::new(dir.path().join("vault")).unwrap();
+        let file = dir.path().join("nota.txt");
+        std::fs::write(&file, b"evidence").unwrap();
+        let folder = dir.path().join("pasta");
+        std::fs::create_dir(&folder).unwrap();
+
+        let paths = without_dirs(&[folder.clone(), file.clone()]);
+        assert_eq!(paths, [file]);
+        let imported = import_paths(&vault, &paths).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!((imported[0].filename.as_str(), imported[0].mime.as_str()), ("nota.txt", "text/plain"));
+        assert_eq!(vault.read(&imported[0].sha256).unwrap(), b"evidence");
+        assert!(import_paths(&vault, &[folder]).is_err());
+    }
 }

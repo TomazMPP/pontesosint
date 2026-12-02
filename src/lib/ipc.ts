@@ -3,6 +3,7 @@
  * touches the filesystem, the keychain or the network directly.
  */
 import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 /** Native commands exist only inside the desktop app (not in the browser preview). */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -122,6 +123,8 @@ export interface WmnSummary {
 export const ipc = {
   /** Opens the native picker and copies the chosen files into the vault. */
   importFiles: () => invoke<ImportedFile[]>("vault_import_files"),
+  /** Copies the files last dropped on the window into the vault. Each drop is imported once. */
+  importDropped: () => invoke<ImportedFile[]>("vault_import_dropped"),
   putText: (text: string) => invoke<StoredBlob>("vault_put_text", { text }),
   readBlob: (sha256: string) => invoke<ArrayBuffer>("vault_read", { sha256 }),
   exportBlob: (sha256: string, filename: string) => invoke<boolean>("vault_export", { sha256, filename }),
@@ -143,6 +146,13 @@ export const ipc = {
   /** Stops the scan in progress. `false` when there is none. */
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
 };
+
+/** Runs after files are dropped on the window; `importDropped` takes them. Returns how to stop listening. */
+export function onFilesDropped(callback: (count: number) => void): () => void {
+  if (!isTauri()) return () => {};
+  const listening = listen<number>("files-dropped", (e) => callback(e.payload));
+  return () => void listening.then((stop) => stop());
+}
 
 /** Reads a vault blob as text (UTF-8). */
 export async function readBlobText(sha256: string): Promise<string> {

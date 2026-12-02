@@ -7,7 +7,7 @@ mod secrets;
 mod tools;
 mod vault;
 
-use tauri::Manager;
+use tauri::{DragDropEvent, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,14 +20,20 @@ pub fn run() {
             let db = db::Db::open(&data_dir.join("pontesosint.db"))?;
             db.migrate()?;
             let vault = vault::Vault::new(data_dir.join("vault"))?;
-            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default() });
+            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default(), dropped: Default::default() });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                commands::keep_dropped(window.app_handle(), paths);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::db_select,
             commands::db_execute,
             commands::db_batch,
             commands::vault_import_files,
+            commands::vault_import_dropped,
             commands::vault_put_text,
             commands::vault_read,
             commands::vault_export,
