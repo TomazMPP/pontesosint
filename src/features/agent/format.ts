@@ -1,0 +1,135 @@
+/** Labels and short lines of the agent screens. */
+import type { ApprovalSpec, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
+import type { AgentEgress, AgentRun, AgentRunStatus, ToolCallStatus } from "@/repo/agent";
+import type { ApprovalPayload, ApprovalStatus } from "@/repo/approvals";
+
+export const RUN_STATUS: Record<AgentRunStatus, string> = {
+  running: "Em andamento",
+  waiting_approval: "Esperando aprovação",
+  completed: "Concluída",
+  failed: "Falhou",
+  cancelled: "Cancelada",
+  limit_reached: "Limite atingido",
+};
+
+export const CALL_STATUS: Record<ToolCallStatus, string> = {
+  running: "Em andamento",
+  ok: "Concluída",
+  error: "Erro",
+  denied: "Recusada",
+  awaiting_approval: "Esperando aprovação",
+};
+
+export const APPROVAL_STATUS: Record<ApprovalStatus, string> = {
+  pending: "Pendente",
+  approved: "Aprovado",
+  rejected: "Rejeitado",
+  expired: "Expirado",
+};
+
+export const CLASS_LABEL: Record<PermissionClass, string> = {
+  R0: "Lê a base",
+  R1: "Lê a rede",
+  W1: "Propõe, e fica pendente",
+  W2: "Pede a sua aprovação",
+};
+
+export const PERMISSION_LABEL: Record<DbPermission, string> = {
+  read: "leitura",
+  write: "escrita",
+  destructive: "destrutiva",
+  network: "rede",
+  sensitive: "sensível",
+};
+
+export const PLAN_STATE: Record<PlanStep["state"], string> = {
+  pending: "A fazer",
+  doing: "Fazendo",
+  done: "Feito",
+};
+
+export const WHY: Record<ApprovalSpec["why"], string> = {
+  class: "Esta ferramenta sempre pede aprovação.",
+  taint: "A execução leu conteúdo de fora, então a rede passou a pedir aprovação.",
+  budget: "O pedido passa do orçamento da execução.",
+  policy: "O que sairia da máquina não passou nas checagens.",
+};
+
+export const EGRESS_KIND: Record<AgentEgress["kind"], string> = {
+  llm: "Modelo",
+  search: "Busca web",
+  fetch: "Página",
+  username: "Nome de usuário",
+};
+
+const FIELD_LABEL: Record<string, string> = { query: "Busca", url: "Endereço", reason: "Motivo" };
+
+export function fieldLabel(name: string): string {
+  return FIELD_LABEL[name] ?? name;
+}
+
+export function formatCost(microUsd: number): string {
+  const usd = (microUsd / 1_000_000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return `US$ ${usd}`;
+}
+
+export function formatCount(n: number): string {
+  return n.toLocaleString("pt-BR");
+}
+
+/** What the run used of each limit. Cost only where the model has a known price. */
+export function budgetParts(run: AgentRun, spentMs: number): string[] {
+  const { budget, steps, network_calls, input_tokens, output_tokens, cost_micro_usd } = run;
+  const minutes = (spentMs / 60_000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const tokens = formatCount(input_tokens + output_tokens);
+  const parts = [
+    `${steps} de ${budget.steps} passos`,
+    `${network_calls} de ${budget.networkCalls} chamadas de rede`,
+    `${minutes} de ${budget.minutes} min`,
+    budget.tokens === undefined ? `${tokens} tokens` : `${tokens} de ${formatCount(budget.tokens)} tokens`,
+  ];
+  if (cost_micro_usd !== null) {
+    const ceiling = budget.costMicroUsd === undefined ? "" : ` de ${formatCost(budget.costMicroUsd)}`;
+    parts.push(`${formatCost(cost_micro_usd)}${ceiling} estimados`);
+  }
+  return parts;
+}
+
+/** How a run that stopped ended, in one sentence. */
+export function runEnd(run: AgentRun): string {
+  switch (run.status) {
+    case "failed":
+      return run.error === "interrompido" ? "Interrompida: o app fechou no meio." : `Falhou: ${run.error ?? "sem detalhes"}`;
+    case "limit_reached":
+      return run.error ?? "Limite da execução atingido.";
+    default:
+      return `${RUN_STATUS[run.status]}.`;
+  }
+}
+
+export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {
+  if (row.http_status !== null) return `HTTP ${row.http_status}`;
+  return row.bytes_in === null ? "aguardando resposta" : "sem resposta";
+}
+
+export function pretty(value: unknown): string {
+  return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
+}
+
+/** Text of the fields a person may change. */
+export function editableFields(payload: ApprovalPayload, names: string[]): Record<string, string> {
+  const input = fieldsOf(payload.input);
+  return Object.fromEntries(names.filter((n) => typeof input[n] === "string").map((n) => [n, input[n] as string]));
+}
+
+/** What leaves with the edited input: where the content was one of the fields, it follows the edit. */
+export function egressPayload(payload: ApprovalPayload, edited: Record<string, string>): string {
+  const input = fieldsOf(payload.input);
+  const sent = payload.egress?.payload ?? "";
+  const field = Object.keys(edited).find((name) => input[name] === sent);
+  return field === undefined ? sent : edited[field];
+}
+
+function fieldsOf(input: unknown): Record<string, unknown> {
+  return input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {};
+}
