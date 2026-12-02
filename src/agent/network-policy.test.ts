@@ -47,12 +47,17 @@ describe("a page", () => {
   it("runs by itself when its address carries nothing of ours", () => {
     expect(fetchApproval(PAGE, run())).toBeNull();
     expect(fetchApproval("https://exemplo.org/sobre", run())).toBeNull();
+    expect(fetchApproval("https://exemplo.org/2026/05/ana-souza-vence-o-premio-de-2026", run())).toBeNull();
   });
 
   it.each([
     "https://exemplo.org/?q=o%20encontro%20foi%20marcado%20para%20sexta",
     "https://exemplo.org/o-encontro-foi-marcado-para-sexta",
+    "https://exemplo.org/?z=%FF&q=o%20encontro%20foi%20marcado%20para%20sexta",
+    "https://exemplo.org/?q=o%2520encontro%2520foi%2520marcado%2520para%2520sexta",
     "https://exemplo.org/QW5hIFNvdXphIG1vcmEgZW0gUmVjaWZl0192",
+    "https://exemplo.org/%51%57%35%68%49%46%4e%76%64%58%70%68%49%47%31%76%63%6d%45%67%5a%57%30%67%55%6d",
+    "https://exemplo.org/QW5hIFNvdXphI-1vcmEgZW0gUmV_aWZl0192",
     "https://abc.webhook.site/x",
     "https://webhook.site/x",
     "não é um endereço",

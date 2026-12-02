@@ -42,14 +42,17 @@ export function urlsIn(text: string): string[] {
   return (text.match(URL_PATTERN) ?? []).map((url) => url.replace(/[.,;:!?)\]}]+$/, ""));
 }
 
+/** Percent encoding undone, three layers of it at most. A bad byte spoils only itself. */
+function decoded(text: string, layers = 3): string {
+  const plain = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    const bytes = run.slice(1).split("%").map((hex) => parseInt(hex, 16));
+    return new TextDecoder().decode(Uint8Array.from(bytes));
+  });
+  return plain === text || layers === 1 ? plain : decoded(plain, layers - 1);
+}
+
 function words(text: string): string[] {
-  let plain = text;
-  try {
-    plain = decodeURIComponent(text);
-  } catch {
-    // Not URL encoded.
-  }
-  return normalizeText(plain).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return normalizeText(decoded(text)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
 function hasExcerpt(payload: string, localText: string[]): boolean {
@@ -64,7 +67,11 @@ function hasExcerpt(payload: string, localText: string[]): boolean {
 
 /** Long runs of letters and digits that read like an encoded blob. */
 function hasBlob(payload: string): boolean {
-  const tokens = payload.match(/[A-Za-z0-9+=]{24,}/g) ?? [];
+  const plain = decoded(payload);
+  const tokens: string[] = plain.match(/[A-Za-z0-9+=]{24,}/g) ?? [];
+  // With "-" and "_" the address of a page looks the same, but for the mixed case.
+  const dashed = plain.match(/[A-Za-z0-9_=-]{24,}/g) ?? [];
+  tokens.push(...dashed.filter((token) => /[a-z]/.test(token) && /[A-Z]/.test(token)));
   return tokens.some((token) => /\d/.test(token) && /[A-Za-z]/.test(token) && entropy(token) > 3.5);
 }
 
