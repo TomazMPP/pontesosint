@@ -27,6 +27,7 @@ use crate::error::{AppError, AppResult};
 /// append a new file instead.
 pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("../migrations/0001_init.sql")),
+    ("0002_machine_no_fact", include_str!("../migrations/0002_machine_no_fact.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
@@ -345,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_cannot_assert_facts_and_hashes_are_immutable() {
+    fn machines_cannot_assert_facts_and_evidence_is_immutable() {
         let db = db();
         db.bridge_execute(&st(
             "INSERT INTO entity (id, type, label, created_at, updated_at) VALUES ('p', 'person', 'P', ?1, ?1)",
@@ -369,6 +370,18 @@ mod tests {
         let human = st("UPDATE attribute SET status = 'fact', updated_by = 'user' WHERE id = 'a2'", vec![]);
         db.bridge_execute(&human).unwrap();
 
+        let tool_row = |id: &str, status: &str| {
+            st(
+                "INSERT INTO attribute (id, entity_id, prop, value, status, origin, updated_by, created_at, updated_at)
+                 VALUES (?1, 'p', 'full_name', 'X', ?2, 'tool', 'tool:run1', ?3, ?3)",
+                vec![json!(id), json!(status), json!(NOW)],
+            )
+        };
+        assert!(db.bridge_execute(&tool_row("a3", "fact")).is_err());
+        db.bridge_execute(&tool_row("a4", "claim")).unwrap();
+        let promote = st("UPDATE attribute SET status = 'fact', updated_by = 'tool:run1' WHERE id = 'a4'", vec![]);
+        assert!(db.bridge_execute(&promote).is_err());
+
         let sha = "a".repeat(64);
         db.bridge_execute(&st(
             "INSERT INTO evidence (id, kind, title, collected_at, sha256, created_at, updated_at)
@@ -378,5 +391,7 @@ mod tests {
         .unwrap();
         let tamper = st("UPDATE evidence SET sha256 = ?1 WHERE id = 'ev'", vec![json!("b".repeat(64))]);
         assert!(db.bridge_execute(&tamper).is_err());
+        let backdate = st("UPDATE evidence SET collected_at = '2020-01-01T00:00:00.000Z' WHERE id = 'ev'", vec![]);
+        assert!(db.bridge_execute(&backdate).is_err());
     }
 }

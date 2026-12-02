@@ -8,19 +8,19 @@ import { nowIso } from "@/lib/utils";
 import { dedupeKey, defaultLabel } from "@/domain/normalize";
 import type { Entity, EntityData, EntityType } from "@/domain/model";
 import {
+  assertEditable,
+  assertHuman,
   auditStmt,
   changed,
   commit,
   defaultReviewState,
   insertStmt,
-  isMachine,
   mustGet,
   newId,
   one,
   originOf,
   originRef,
   parseJson,
-  PermissionError,
   updateStmt,
   type Ctx,
   type ReviewState,
@@ -120,12 +120,26 @@ export async function countEntitiesByType(db: SqlDriver, investigationId?: strin
   return Object.fromEntries(rows.map((r) => [r.type, r.n])) as Partial<Record<EntityType, number>>;
 }
 
-function membershipStmt(ctx: Ctx, investigationId: string, entityId: string, role: string): Statement {
-  return {
-    sql: `INSERT INTO investigation_entity (investigation_id, entity_id, role, added_at, added_by)
-          VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    params: [investigationId, entityId, role, nowIso(), ctx.actor],
-  };
+/** The membership row and its audit row. */
+export function membershipStmts(ctx: Ctx, investigationId: string, entityId: string, role: string): Statement[] {
+  return [
+    insertStmt("investigation_entity", {
+      investigation_id: investigationId,
+      entity_id: entityId,
+      role,
+      added_at: nowIso(),
+      added_by: ctx.actor,
+    }),
+    auditStmt(ctx, "link", "investigation_entity", `${investigationId}:${entityId}`, null, { role }),
+  ];
+}
+
+async function isMember(db: SqlDriver, investigationId: string, entityId: string): Promise<boolean> {
+  const row = await one(db, "SELECT 1 FROM investigation_entity WHERE investigation_id = ? AND entity_id = ?", [
+    investigationId,
+    entityId,
+  ]);
+  return row !== null;
 }
 
 /**
@@ -141,18 +155,10 @@ export async function createEntity(ctx: Ctx, input: NewEntity): Promise<CreateRe
   if (key) {
     const existing = await findByDedupeKey(ctx.db, key);
     if (existing) {
-      if (input.investigationId) {
-        await commit(
-          ctx,
-          [
-            membershipStmt(ctx, input.investigationId, existing.id, input.role ?? "related"),
-            auditStmt(ctx, "link", "investigation_entity", `${input.investigationId}:${existing.id}`, null, {
-              investigation_id: input.investigationId,
-              entity_id: existing.id,
-            }),
-          ],
-          ["investigation_entity"],
-        );
+      if (input.investigationId && !(await isMember(ctx.db, input.investigationId, existing.id))) {
+        await commit(ctx, membershipStmts(ctx, input.investigationId, existing.id, input.role ?? "related"), [
+          "investigation_entity",
+        ]);
       }
       return { entity: existing, created: false };
     }
@@ -178,7 +184,7 @@ export async function createEntity(ctx: Ctx, input: NewEntity): Promise<CreateRe
   const stmts: Statement[] = [insertStmt("entity", row), auditStmt(ctx, "create", "entity", row.id, null, row)];
   const tables = [...ENTITY_TABLES];
   if (input.investigationId) {
-    stmts.push(membershipStmt(ctx, input.investigationId, row.id, input.role ?? "related"));
+    stmts.push(...membershipStmts(ctx, input.investigationId, row.id, input.role ?? "related"));
     tables.push("investigation_entity");
   }
   await commit(ctx, stmts, tables);
@@ -193,6 +199,7 @@ export interface EntityPatch {
 
 export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Promise<Entity> {
   const current = await mustGet<EntityRow>(ctx.db, "entity", id);
+  assertEditable(ctx, current);
   const parsed = parseEntity(current);
   const data = patch.data ?? parsed.data;
   const label = patch.label !== undefined ? patch.label.trim() : parsed.label;
@@ -226,7 +233,7 @@ export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Pr
 
 /** Soft delete: hides the entity everywhere but keeps it recoverable. */
 export async function deleteEntity(ctx: Ctx, id: string): Promise<void> {
-  if (isMachine(ctx.actor)) throw new PermissionError("Exclusão exige aprovação humana");
+  assertHuman(ctx, "Exclusão exige aprovação humana");
   const current = await mustGet<EntityRow>(ctx.db, "entity", id);
   if (current.deleted_at) return;
   const now = nowIso();
@@ -241,6 +248,7 @@ export async function deleteEntity(ctx: Ctx, id: string): Promise<void> {
 }
 
 export async function restoreEntity(ctx: Ctx, id: string): Promise<void> {
+  assertHuman(ctx, "Restauração exige aprovação humana");
   const current = await mustGet<EntityRow>(ctx.db, "entity", id);
   if (!current.deleted_at) return;
   const now = nowIso();
@@ -256,7 +264,7 @@ export async function restoreEntity(ctx: Ctx, id: string): Promise<void> {
 
 /** Accepts or rejects an entity proposed by the agent or a tool. Human only. */
 export async function reviewEntity(ctx: Ctx, id: string, state: "accepted" | "rejected"): Promise<void> {
-  if (isMachine(ctx.actor)) throw new PermissionError("Revisão é uma decisão humana");
+  assertHuman(ctx, "Revisão é uma decisão humana");
   const current = await mustGet<EntityRow>(ctx.db, "entity", id);
   if (current.review_state === state) return;
   await commit(

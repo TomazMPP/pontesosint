@@ -8,18 +8,18 @@ import { nowIso } from "@/lib/utils";
 import { normalizeDomain } from "@/domain/normalize";
 import type { Citation, CitationTarget, Evidence, EvidenceKind, Source, Stance } from "@/domain/model";
 import {
+  assertEditable,
+  assertHuman,
   auditStmt,
   changed,
   commit,
   deleteStmt,
   insertStmt,
-  isMachine,
   mustGet,
   newId,
   one,
   originOf,
   originRef,
-  PermissionError,
   updateStmt,
   type Ctx,
 } from "./core";
@@ -56,10 +56,31 @@ async function sourceForUrl(ctx: Ctx, url: string | null | undefined, stmts: Sta
   if (existing) return existing.id;
   const id = newId();
   const now = nowIso();
-  stmts.push(
-    insertStmt("source", { id, name: domain, kind: "website", domain, reliability: "F", created_at: now, updated_at: now }),
-  );
+  const row = { id, name: domain, kind: "website", domain, reliability: "F", created_at: now, updated_at: now };
+  stmts.push(insertStmt("source", row), auditStmt(ctx, "create", "source", id, null, row));
   return id;
+}
+
+/** The link row and its audit row. */
+function evidenceEntityStmts(ctx: Ctx, evidenceId: string, entityId: string): Statement[] {
+  return [
+    insertStmt("evidence_entity", { evidence_id: evidenceId, entity_id: entityId, created_at: nowIso() }),
+    auditStmt(ctx, "link", "evidence_entity", `${evidenceId}:${entityId}`, null, { entity_id: entityId }),
+  ];
+}
+
+/** The membership row and its audit row. */
+export function evidenceMembershipStmts(ctx: Ctx, investigationId: string, evidenceId: string): Statement[] {
+  return [
+    insertStmt("investigation_evidence", {
+      investigation_id: investigationId,
+      evidence_id: evidenceId,
+      added_at: nowIso(),
+    }),
+    auditStmt(ctx, "link", "investigation_evidence", `${investigationId}:${evidenceId}`, null, {
+      evidence_id: evidenceId,
+    }),
+  ];
 }
 
 export async function createEvidence(ctx: Ctx, input: NewEvidence): Promise<Evidence> {
@@ -99,13 +120,9 @@ export async function createEvidence(ctx: Ctx, input: NewEvidence): Promise<Evid
   // Audit without the (possibly large) extracted text.
   stmts.push(auditStmt(ctx, "create", "evidence", row.id, null, { ...row, content_text: undefined }));
   for (const entityId of new Set(input.entityIds ?? [])) {
-    stmts.push(insertStmt("evidence_entity", { evidence_id: row.id, entity_id: entityId, created_at: now }));
+    stmts.push(...evidenceEntityStmts(ctx, row.id, entityId));
   }
-  if (input.investigationId) {
-    stmts.push(
-      insertStmt("investigation_evidence", { investigation_id: input.investigationId, evidence_id: row.id, added_at: now }),
-    );
-  }
+  if (input.investigationId) stmts.push(...evidenceMembershipStmts(ctx, input.investigationId, row.id));
   await commit(ctx, stmts, [...EVIDENCE_TABLES, "source", "evidence_entity", "investigation_evidence"]);
   return row;
 }
@@ -175,6 +192,7 @@ export interface EvidencePatch {
 
 export async function updateEvidence(ctx: Ctx, id: string, patch: EvidencePatch): Promise<void> {
   const current = await mustGet<Record<string, unknown>>(ctx.db, "evidence", id);
+  assertEditable(ctx, current);
   if (patch.title !== undefined && !patch.title.trim()) throw new Error("O título da evidência é obrigatório");
   const next = {
     title: patch.title?.trim(),
@@ -195,7 +213,9 @@ export async function updateEvidence(ctx: Ctx, id: string, patch: EvidencePatch)
 }
 
 export async function deleteEvidence(ctx: Ctx, id: string): Promise<void> {
-  if (isMachine(ctx.actor)) throw new PermissionError("Exclusão exige aprovação humana");
+  assertHuman(ctx, "Exclusão exige aprovação humana");
+  const current = await mustGet<Evidence>(ctx.db, "evidence", id);
+  if (current.deleted_at) return;
   const now = nowIso();
   await commit(
     ctx,
@@ -208,31 +228,35 @@ export async function deleteEvidence(ctx: Ctx, id: string): Promise<void> {
 }
 
 export async function restoreEvidence(ctx: Ctx, id: string): Promise<void> {
+  assertHuman(ctx, "Restauração exige aprovação humana");
+  const current = await mustGet<Evidence>(ctx.db, "evidence", id);
+  if (!current.deleted_at) return;
   await commit(
     ctx,
     [
       updateStmt("evidence", { id }, { deleted_at: null, updated_at: nowIso(), updated_by: ctx.actor }),
-      auditStmt(ctx, "restore", "evidence", id, null, { deleted_at: null }),
+      auditStmt(ctx, "restore", "evidence", id, { deleted_at: current.deleted_at }, { deleted_at: null }),
     ],
     EVIDENCE_TABLES,
   );
 }
 
+async function isLinked(db: SqlDriver, evidenceId: string, entityId: string): Promise<boolean> {
+  const row = await one(db, "SELECT 1 FROM evidence_entity WHERE evidence_id = ? AND entity_id = ?", [
+    evidenceId,
+    entityId,
+  ]);
+  return row !== null;
+}
+
 export async function linkEvidenceEntity(ctx: Ctx, evidenceId: string, entityId: string) {
-  await commit(
-    ctx,
-    [
-      {
-        sql: "INSERT INTO evidence_entity (evidence_id, entity_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-        params: [evidenceId, entityId, nowIso()],
-      },
-      auditStmt(ctx, "link", "evidence_entity", `${evidenceId}:${entityId}`, null, { entity_id: entityId }),
-    ],
-    ["evidence_entity"],
-  );
+  if (await isLinked(ctx.db, evidenceId, entityId)) return;
+  await commit(ctx, evidenceEntityStmts(ctx, evidenceId, entityId), ["evidence_entity"]);
 }
 
 export async function unlinkEvidenceEntity(ctx: Ctx, evidenceId: string, entityId: string) {
+  assertHuman(ctx, "Desvincular exige aprovação humana");
+  if (!(await isLinked(ctx.db, evidenceId, entityId))) return;
   await commit(
     ctx,
     [
@@ -286,6 +310,7 @@ export async function cite(ctx: Ctx, input: NewCitation): Promise<Citation> {
 }
 
 export async function uncite(ctx: Ctx, citationId: string): Promise<void> {
+  assertHuman(ctx, "Remover uma citação exige aprovação humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, "citation", citationId);
   await commit(
     ctx,
@@ -339,7 +364,9 @@ export async function listSources(db: SqlDriver) {
 }
 
 export async function setSourceReliability(ctx: Ctx, sourceId: string, reliability: Source["reliability"]) {
+  assertHuman(ctx, "Avaliar a confiabilidade de uma fonte é uma decisão humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, "source", sourceId);
+  if (current.reliability === reliability) return;
   await commit(
     ctx,
     [

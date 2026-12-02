@@ -4,14 +4,17 @@
  * status, confidence and citations. Rules enforced here and in the schema:
  *
  * - The agent and tools never assert or promote a `fact`.
+ * - The agent and tools edit only their own rows, and only while pending.
  * - Corrections are retractions with a reason, not silent edits.
- * - Hard deletes are human-only.
+ * - Retractions, restores, reviews and hard deletes are human-only.
  */
 import type { SqlDriver, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { normalizeText } from "@/domain/normalize";
 import type { Attribute, EntityType, Relation, Status } from "@/domain/model";
 import {
+  assertEditable,
+  assertHuman,
   auditStmt,
   changed,
   commit,
@@ -68,8 +71,8 @@ export interface StatementInput {
 
 function citationStmts(ctx: Ctx, targetType: "attribute" | "relation", targetId: string, evidenceIds: string[] = []) {
   const now = nowIso();
-  return [...new Set(evidenceIds)].map((evidenceId) =>
-    insertStmt("citation", {
+  return [...new Set(evidenceIds)].flatMap((evidenceId) => {
+    const row = {
       id: newId(),
       evidence_id: evidenceId,
       target_type: targetType,
@@ -77,8 +80,9 @@ function citationStmts(ctx: Ctx, targetType: "attribute" | "relation", targetId:
       stance: "supports",
       created_at: now,
       created_by: ctx.actor,
-    }),
-  );
+    };
+    return [insertStmt("citation", row), auditStmt(ctx, "create", "citation", row.id, null, row)];
+  });
 }
 
 // ------------------------------------------------------------------ attributes
@@ -169,6 +173,7 @@ export interface AttributePatch {
 export async function updateAttribute(ctx: Ctx, id: string, patch: AttributePatch): Promise<void> {
   const current = await mustGet<Record<string, unknown>>(ctx.db, "attribute", id);
   if (patch.status) assertStatusAllowed(ctx, patch.status);
+  assertEditable(ctx, current);
   const value = patch.value?.trim();
   if (patch.value !== undefined && !value) throw new Error("O valor é obrigatório");
   const next = {
@@ -197,6 +202,7 @@ export async function updateAttribute(ctx: Ctx, id: string, patch: AttributePatc
 }
 
 async function retract(ctx: Ctx, table: "attribute" | "relation", id: string, reason: string) {
+  assertHuman(ctx, "Retratação exige aprovação humana");
   const why = reason.trim();
   if (!why) throw new Error("Informe o motivo da retratação");
   const current = await mustGet<Record<string, unknown>>(ctx.db, table, id);
@@ -213,6 +219,7 @@ async function retract(ctx: Ctx, table: "attribute" | "relation", id: string, re
 }
 
 async function restore(ctx: Ctx, table: "attribute" | "relation", id: string) {
+  assertHuman(ctx, "Restauração exige aprovação humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, table, id);
   if (!current.retracted_at) return;
   await commit(
@@ -231,7 +238,7 @@ async function restore(ctx: Ctx, table: "attribute" | "relation", id: string) {
 }
 
 async function hardDelete(ctx: Ctx, table: "attribute" | "relation", id: string) {
-  if (isMachine(ctx.actor)) throw new PermissionError("Exclusão exige aprovação humana");
+  assertHuman(ctx, "Exclusão exige aprovação humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, table, id);
   await commit(
     ctx,
@@ -241,7 +248,7 @@ async function hardDelete(ctx: Ctx, table: "attribute" | "relation", id: string)
 }
 
 async function review(ctx: Ctx, table: "attribute" | "relation", id: string, state: "accepted" | "rejected") {
-  if (isMachine(ctx.actor)) throw new PermissionError("Revisão é uma decisão humana");
+  assertHuman(ctx, "Revisão é uma decisão humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, table, id);
   if (current.review_state === state) return;
   await commit(
@@ -363,6 +370,7 @@ export interface RelationPatch {
 export async function updateRelation(ctx: Ctx, id: string, patch: RelationPatch): Promise<void> {
   const current = await mustGet<Record<string, unknown>>(ctx.db, "relation", id);
   if (patch.status) assertStatusAllowed(ctx, patch.status);
+  assertEditable(ctx, current);
   const next = {
     type: patch.type?.trim() || undefined,
     label: patch.label === undefined ? undefined : patch.label?.trim() || null,

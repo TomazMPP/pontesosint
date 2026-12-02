@@ -5,17 +5,18 @@
 import type { SqlDriver } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import type { Investigation } from "@/domain/model";
+import { membershipStmts } from "./entities";
+import { evidenceMembershipStmts } from "./evidence";
 import {
+  assertHuman,
   auditStmt,
   changed,
   commit,
   deleteStmt,
   insertStmt,
-  isMachine,
   mustGet,
   newId,
   one,
-  PermissionError,
   updateStmt,
   type Ctx,
 } from "./core";
@@ -93,8 +94,9 @@ export async function createInvestigation(ctx: Ctx, input: NewInvestigation): Pr
     ctx,
     [
       insertStmt("investigation", row as unknown as Record<string, string | null>),
-      insertStmt("canvas", canvas),
       auditStmt(ctx, "create", "investigation", row.id, null, row),
+      insertStmt("canvas", canvas),
+      auditStmt(ctx, "create", "canvas", canvas.id, null, canvas),
     ],
     [...INVESTIGATION_TABLES, "canvas"],
   );
@@ -109,6 +111,7 @@ export interface InvestigationPatch {
 }
 
 export async function updateInvestigation(ctx: Ctx, id: string, patch: InvestigationPatch): Promise<void> {
+  assertHuman(ctx, "Editar a investigação exige aprovação humana");
   const current = await mustGet<Record<string, unknown>>(ctx.db, "investigation", id);
   if (patch.title !== undefined && !patch.title.trim()) throw new Error("O título é obrigatório");
   const next = {
@@ -130,7 +133,9 @@ export async function updateInvestigation(ctx: Ctx, id: string, patch: Investiga
 }
 
 export async function deleteInvestigation(ctx: Ctx, id: string): Promise<void> {
-  if (isMachine(ctx.actor)) throw new PermissionError("Exclusão exige aprovação humana");
+  assertHuman(ctx, "Exclusão exige aprovação humana");
+  const current = await mustGet<Investigation>(ctx.db, "investigation", id);
+  if (current.deleted_at) return;
   const now = nowIso();
   await commit(
     ctx,
@@ -143,11 +148,14 @@ export async function deleteInvestigation(ctx: Ctx, id: string): Promise<void> {
 }
 
 export async function restoreInvestigation(ctx: Ctx, id: string): Promise<void> {
+  assertHuman(ctx, "Restauração exige aprovação humana");
+  const current = await mustGet<Investigation>(ctx.db, "investigation", id);
+  if (!current.deleted_at) return;
   await commit(
     ctx,
     [
       updateStmt("investigation", { id }, { deleted_at: null, updated_at: nowIso() }),
-      auditStmt(ctx, "restore", "investigation", id, null, { deleted_at: null }),
+      auditStmt(ctx, "restore", "investigation", id, { deleted_at: current.deleted_at }, { deleted_at: null }),
     ],
     INVESTIGATION_TABLES,
   );
@@ -163,39 +171,49 @@ export async function addToInvestigation(
   entityIds: string[],
   role: MemberRole = "related",
 ): Promise<void> {
-  if (entityIds.length === 0) return;
-  const now = nowIso();
+  const members = await memberRoles(ctx.db, investigationId);
+  const fresh = [...new Set(entityIds)].filter((id) => !members.has(id));
+  if (fresh.length === 0) return;
   await commit(
     ctx,
-    entityIds.flatMap((entityId) => [
-      {
-        sql: `INSERT INTO investigation_entity (investigation_id, entity_id, role, added_at, added_by)
-              VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-        params: [investigationId, entityId, role, now, ctx.actor],
-      },
-      auditStmt(ctx, "link", "investigation_entity", `${investigationId}:${entityId}`, null, { role }),
-    ]),
+    fresh.flatMap((entityId) => membershipStmts(ctx, investigationId, entityId, role)),
     ["investigation_entity"],
   );
 }
 
+async function memberRole(db: SqlDriver, investigationId: string, entityId: string): Promise<MemberRole | null> {
+  const row = await one<{ role: MemberRole }>(
+    db,
+    "SELECT role FROM investigation_entity WHERE investigation_id = ? AND entity_id = ?",
+    [investigationId, entityId],
+  );
+  return row?.role ?? null;
+}
+
 export async function setMemberRole(ctx: Ctx, investigationId: string, entityId: string, role: MemberRole) {
+  assertHuman(ctx, "Mudar o papel na investigação exige aprovação humana");
+  const before = await memberRole(ctx.db, investigationId, entityId);
+  if (!before) throw new Error("A entidade não faz parte desta investigação");
+  if (before === role) return;
   await commit(
     ctx,
     [
       updateStmt("investigation_entity", { investigation_id: investigationId, entity_id: entityId }, { role }),
-      auditStmt(ctx, "update", "investigation_entity", `${investigationId}:${entityId}`, null, { role }),
+      auditStmt(ctx, "update", "investigation_entity", `${investigationId}:${entityId}`, { role: before }, { role }),
     ],
     ["investigation_entity"],
   );
 }
 
 export async function removeFromInvestigation(ctx: Ctx, investigationId: string, entityId: string) {
+  assertHuman(ctx, "Remover da investigação exige aprovação humana");
+  const role = await memberRole(ctx.db, investigationId, entityId);
+  if (!role) return;
   await commit(
     ctx,
     [
       deleteStmt("investigation_entity", { investigation_id: investigationId, entity_id: entityId }),
-      auditStmt(ctx, "unlink", "investigation_entity", `${investigationId}:${entityId}`, null, null),
+      auditStmt(ctx, "unlink", "investigation_entity", `${investigationId}:${entityId}`, { role }, null),
     ],
     ["investigation_entity"],
   );
@@ -210,23 +228,40 @@ export async function memberRoles(db: SqlDriver, investigationId: string) {
 }
 
 export async function addEvidenceToInvestigation(ctx: Ctx, investigationId: string, evidenceIds: string[]) {
-  if (evidenceIds.length === 0) return;
-  const now = nowIso();
+  const members = await memberEvidence(ctx.db, investigationId);
+  const fresh = [...new Set(evidenceIds)].filter((id) => !members.has(id));
+  if (fresh.length === 0) return;
   await commit(
     ctx,
-    evidenceIds.map((evidenceId) => ({
-      sql: `INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at)
-            VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-      params: [investigationId, evidenceId, now],
-    })),
+    fresh.flatMap((evidenceId) => evidenceMembershipStmts(ctx, investigationId, evidenceId)),
     ["investigation_evidence"],
   );
 }
 
 export async function removeEvidenceFromInvestigation(ctx: Ctx, investigationId: string, evidenceId: string) {
+  assertHuman(ctx, "Remover da investigação exige aprovação humana");
+  if (!(await memberEvidence(ctx.db, investigationId)).has(evidenceId)) return;
   await commit(
     ctx,
-    [deleteStmt("investigation_evidence", { investigation_id: investigationId, evidence_id: evidenceId })],
+    [
+      deleteStmt("investigation_evidence", { investigation_id: investigationId, evidence_id: evidenceId }),
+      auditStmt(
+        ctx,
+        "unlink",
+        "investigation_evidence",
+        `${investigationId}:${evidenceId}`,
+        { evidence_id: evidenceId },
+        null,
+      ),
+    ],
     ["investigation_evidence"],
   );
+}
+
+async function memberEvidence(db: SqlDriver, investigationId: string): Promise<Set<string>> {
+  const rows = await db.select<{ evidence_id: string }>(
+    "SELECT evidence_id FROM investigation_evidence WHERE investigation_id = ?",
+    [investigationId],
+  );
+  return new Set(rows.map((r) => r.evidence_id));
 }

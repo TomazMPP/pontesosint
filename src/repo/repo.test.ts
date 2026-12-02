@@ -116,7 +116,7 @@ describe("statements", () => {
     // Below the app layer, the trigger enforces the same rule.
     await expect(
       db.execute("UPDATE attribute SET status = 'fact', updated_by = 'agent:x' WHERE id = ?", [attr.id]),
-    ).rejects.toThrow(/agent cannot promote/);
+    ).rejects.toThrow(/machine cannot promote/);
     await updateAttribute(user, attr.id, { status: "fact" });
     const actions = await db.select<{ action: string }>("SELECT action FROM audit_log WHERE row_id = ? ORDER BY id", [attr.id]);
     expect(actions.map((a) => a.action)).toEqual(["create", "promote"]);

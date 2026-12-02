@@ -3,7 +3,7 @@
  */
 import type { SqlDriver } from "@/lib/db/driver";
 import type { AuditEntry } from "@/domain/model";
-import { commit, parseJson, type Ctx } from "./core";
+import { assertHuman, auditStmt, commit, one, parseJson, type Ctx } from "./core";
 
 /** Full history of an entity: the entity row plus its statements. */
 export async function entityHistory(db: SqlDriver, entityId: string, limit = 500): Promise<AuditEntry[]> {
@@ -12,7 +12,7 @@ export async function entityHistory(db: SqlDriver, entityId: string, limit = 500
      WHERE (tbl = 'entity' AND row_id = ?)
         OR (tbl = 'attribute' AND row_id IN (SELECT id FROM attribute WHERE entity_id = ?))
         OR (tbl = 'relation' AND row_id IN (SELECT id FROM relation WHERE source_id = ? OR target_id = ?))
-        OR (tbl IN ('investigation_entity', 'evidence_entity') AND row_id LIKE ?)
+        OR (tbl IN ('investigation_entity', 'evidence_entity', 'note_entity') AND row_id LIKE ?)
      ORDER BY id DESC LIMIT ?`,
     [entityId, entityId, entityId, entityId, `%:${entityId}`, limit],
   );
@@ -66,13 +66,18 @@ export async function getSetting<T>(db: SqlDriver, key: string, fallback: T): Pr
 }
 
 export async function setSetting(ctx: Ctx, key: string, value: unknown): Promise<void> {
+  assertHuman(ctx, "Preferências só mudam por decisão humana");
+  const current = await one<{ value: string }>(ctx.db, "SELECT value FROM setting WHERE key = ?", [key]);
+  const next = JSON.stringify(value);
+  if (current?.value === next) return;
   await commit(
     ctx,
     [
       {
         sql: "INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params: [key, JSON.stringify(value)],
+        params: [key, next],
       },
+      auditStmt(ctx, current ? "update" : "create", "setting", key, parseJson(current?.value, null), value),
     ],
     ["setting"],
   );

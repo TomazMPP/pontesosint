@@ -137,6 +137,22 @@ export class NotFoundError extends Error {
 
 export class PermissionError extends Error {}
 
+/** Refuses the agent and tools; they ask for these actions through approval. */
+export function assertHuman(ctx: Ctx, message: string) {
+  if (isMachine(ctx.actor)) throw new PermissionError(message);
+}
+
+/**
+ * A machine may only edit a row it created itself and that nobody reviewed
+ * yet. Evidence has no review state, so there only the authorship counts.
+ */
+export function assertEditable(ctx: Ctx, row: { origin?: unknown; origin_ref?: unknown; review_state?: unknown }) {
+  if (!isMachine(ctx.actor)) return;
+  const own = row.origin === originOf(ctx.actor) && row.origin_ref === originRef(ctx.actor);
+  const open = row.review_state === undefined || row.review_state === "pending";
+  if (!own || !open) throw new PermissionError("Editar um item que não é proposta própria exige aprovação humana");
+}
+
 /** Parses a JSON text column, tolerating NULL and invalid content. */
 export function parseJson<T>(text: unknown, fallback: T): T {
   if (typeof text !== "string" || text === "") return fallback;
