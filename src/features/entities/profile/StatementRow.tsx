@@ -78,7 +78,7 @@ function Scope({ id }: { id: string | null }) {
   if (!id) return <span className="truncate text-faint-foreground">Base global</span>;
   const title = investigations.find((i) => i.id === id)?.title ?? "Investigação";
   return (
-    <Link to={investigationHref(id)} title={title} className={cn(textLink, "truncate")}>
+    <Link to={investigationHref(id)} title={title} className={cn(textLink, "block truncate")}>
       {title}
     </Link>
   );
