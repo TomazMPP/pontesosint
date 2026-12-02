@@ -6,7 +6,7 @@ import { platformLabel } from "@/domain/model";
 import { accountDetails, type AccountDetails } from "@/repo/statements";
 import { AuditList } from "@/components/domain/audit-list";
 import { Button } from "@/components/ui/button";
-import { EmptyState, SectionHeader, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { NotesSection } from "@/features/notes/NotesSection";
 import { entityHistory } from "@/repo/audit";
 import { cn } from "@/lib/utils";
@@ -257,6 +257,6 @@ export function HypothesesTab({ statements, focusNoteId }: { statements: Stateme
 export function HistoryTab() {
   const { entity } = useProfile();
   const { data, error } = useDb(["profile-history", entity.id], (db) => entityHistory(db, entity.id), ["audit_log"]);
-  if (error && !data) return <EmptyState title="Não foi possível ler o histórico" description={error.message} />;
+  if (error && !data) return <ReadError title="Não foi possível ler o histórico" error={error} />;
   return data ? <AuditList entries={data} className="max-w-3xl" /> : <Spinner />;
 }

@@ -31,7 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/input";
-import { EmptyState, SectionHeader, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
 import { ImportDialog } from "./ImportDialog";
 
@@ -146,7 +146,7 @@ export function EvidenceSection({ entityId, investigationId, readOnly = false }:
 
   if (!data) {
     if (!error) return <Spinner className="m-4" />;
-    return <EmptyState title="Não foi possível ler as evidências" description={`Nada foi alterado. ${error.message}`} />;
+    return <ReadError title="Não foi possível ler as evidências" error={error} />;
   }
 
   const unlinkLabel = investigationId ? "Tirar da investigação" : "Desligar da entidade";

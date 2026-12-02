@@ -16,7 +16,9 @@ export function EntityPage() {
     <EmptyState
       icon={<UserSearch />}
       title={error ? "Não foi possível ler o registro" : "Registro não encontrado"}
-      description={error ? error.message : "O endereço não corresponde a nenhum registro deste banco."}
+      description={
+        error ? `Nada foi alterado. ${error.message}` : "O endereço não corresponde a nenhum registro deste banco."
+      }
       action={
         <Link to="/entities" className={buttonVariants()}>
           Ver entidades

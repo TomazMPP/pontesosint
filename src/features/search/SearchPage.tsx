@@ -7,7 +7,7 @@ import { useUi } from "@/app/store";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { STATUSES, STATUS_LABEL, type Status } from "@/domain/model";
@@ -186,10 +186,7 @@ export function SearchPage() {
             action={<Button onClick={focusField}>Escrever a busca</Button>}
           />
         ) : failure && !data ? (
-          <EmptyState
-            title="Não foi possível buscar"
-            description={`Nada foi alterado na base. Erro: ${failure.message}`}
-          />
+          <ReadError title="Não foi possível buscar" error={failure} />
         ) : !data ? (
           <Spinner className="mx-6 my-4" />
         ) : count > 0 ? (

@@ -43,6 +43,11 @@ export function Separator({ className, vertical }: { className?: string; vertica
   return <div role="separator" className={cn("shrink-0 bg-border", vertical ? "h-full w-px" : "h-px w-full", className)} />;
 }
 
+/** In place of something that could not be read. */
+export function ReadError({ title, error, className }: { title: string; error: Error; className?: string }) {
+  return <EmptyState title={title} description={`Nada foi alterado. ${error.message}`} className={className} />;
+}
+
 export function EmptyState({
   icon,
   title,

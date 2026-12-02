@@ -8,7 +8,7 @@ import { createNote, updateNote } from "@/repo/notes";
 import { userCtx } from "@/lib/db";
 import { confirmAction } from "@/lib/confirm";
 import { Button } from "@/components/ui/button";
-import { EmptyState, SectionHeader, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { draftOf, emptyDraft, noteValues, pickedEntities, sameDraft, type NoteDraft } from "./draft";
 import { NOTE_KIND_HINT, NOTE_KIND_PLURAL } from "./labels";
@@ -84,7 +84,7 @@ function Notes({ entityId, investigationId, kinds = NOTE_KINDS, focusNoteId, rea
 
   if (!data) {
     if (!error) return <Spinner className="m-4" />;
-    return <EmptyState title="Não foi possível ler as notas" description={error.message} />;
+    return <ReadError title="Não foi possível ler as notas" error={error} />;
   }
 
   const inKinds = data.notes.filter((n) => kinds.includes(n.kind));

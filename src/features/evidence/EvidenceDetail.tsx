@@ -47,7 +47,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/menu";
-import { EmptyState, SectionHeader, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
@@ -70,11 +70,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
   );
-}
-
-/** A part of the pane that could not be read. */
-function ReadError({ title, error, className }: { title: string; error: Error; className?: string }) {
-  return <EmptyState title={title} description={`Nada foi alterado. ${error.message}`} className={className} />;
 }
 
 /** The editable fields. Hash, collection date and URL are provenance and stay as collected. */

@@ -6,7 +6,7 @@ import { investigationHref } from "@/app/links";
 import { useDb } from "@/app/query";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { buttonVariants } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
 import { actorLabel } from "@/domain/model";
 import { WMN_DATASET } from "@/domain/wmn-dataset";
@@ -98,7 +98,7 @@ function RunResults({ run }: { run: ToolRun }) {
   const rows = useMemo(() => (scan ? (answers ?? []).map(liveRow) : (data ?? [])), [scan, answers, data]);
 
   if (rows.length > 0) return <ResultsTable rows={rows} live={scan != null} />;
-  if (error) return <EmptyState title="Não foi possível ler os resultados" description={error.message} />;
+  if (error) return <ReadError title="Não foi possível ler os resultados" error={error} />;
   if (scan || isPending || isFetching || run.status === "running") return <Spinner className="m-6" />;
   return (
     <EmptyState

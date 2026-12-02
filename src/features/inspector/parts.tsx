@@ -6,7 +6,7 @@ import type { Attribute } from "@/domain/model";
 import type { ReviewState } from "@/repo/core";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { attributeText } from "@/features/entities/profile/statement";
 
 export function PanelBody({ children }: { children: ReactNode }) {
@@ -16,7 +16,7 @@ export function PanelBody({ children }: { children: ReactNode }) {
 /** What shows while a record is read, or when reading it failed. */
 export function PanelPending({ error }: { error: Error | null }) {
   if (!error) return <Spinner className="m-4" />;
-  return <EmptyState title="Não foi possível ler este registro" description={error.message} className="h-full" />;
+  return <ReadError title="Não foi possível ler este registro" error={error} className="h-full" />;
 }
 
 export function PanelMissing({ title }: { title: string }) {

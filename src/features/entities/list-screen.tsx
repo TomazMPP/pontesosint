@@ -8,7 +8,7 @@ import { BatchBar } from "@/components/domain/data-table";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Kbd, Spinner } from "@/components/ui/misc";
+import { EmptyState, Kbd, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { ENTITY_TYPE_PLURAL, type EntityType, type Investigation } from "@/domain/model";
 import { scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
@@ -122,7 +122,7 @@ export function EntityList({
       </PageHeader>
       <PageBody>
         {error && !data ? (
-          <EmptyState icon={icon} title="Não foi possível ler a lista" description={error.message} />
+          <ReadError title="Não foi possível ler a lista" error={error} />
         ) : !data ? (
           <Spinner className="mx-6 my-4" />
         ) : (

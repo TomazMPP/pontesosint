@@ -21,7 +21,10 @@ function LinkToEntity({ ids }: { ids: string[] }) {
     async (entityId: string) => {
       for (const id of ids) await linkEvidenceEntity(userCtx(), id, entityId);
     },
-    { success: "Evidências ligadas à entidade", error: "Não foi possível ligar todas. As já ligadas continuam ligadas." },
+    {
+      success: "Evidências ligadas à entidade",
+      error: "Não foi possível ligar todas. As que já foram ligadas continuam ligadas.",
+    },
   );
   return (
     <Popover open={open} onOpenChange={setOpen}>

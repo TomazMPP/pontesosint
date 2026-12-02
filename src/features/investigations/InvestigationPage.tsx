@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/menu";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Tip } from "@/components/ui/tooltip";
@@ -75,7 +75,11 @@ function UnknownInvestigation({ error }: { error: Error | null }) {
       <EmptyState
         icon={<FolderSearch />}
         title={error ? "Não foi possível ler a investigação" : "Investigação não encontrada"}
-        description={error ? error.message : "O endereço não corresponde a nenhuma investigação deste banco."}
+        description={
+          error
+            ? `Nada foi alterado. ${error.message}`
+            : "O endereço não corresponde a nenhuma investigação deste banco."
+        }
         action={<BackLink />}
       />
     </Page>
@@ -141,7 +145,7 @@ function OpenInvestigation({ investigation }: { investigation: InvestigationSumm
         {history ? (
           <AuditList entries={history} className="max-w-3xl" />
         ) : historyError ? (
-          <EmptyState title="Não foi possível ler a atividade" description={historyError.message} />
+          <ReadError title="Não foi possível ler a atividade" error={historyError} />
         ) : (
           <Spinner />
         )}

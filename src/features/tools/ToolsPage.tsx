@@ -6,7 +6,7 @@ import { Plus, Radar } from "lucide-react";
 import { useDb } from "@/app/query";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { toast } from "@/components/ui/toast";
 import { ipc } from "@/lib/ipc";
 import { listRuns } from "@/repo/tools";
@@ -45,7 +45,7 @@ function HistoryView() {
             continua disponível.
           </p>
         )}
-        {error && <EmptyState title="Não foi possível ler o histórico" description={error.message} />}
+        {error && <ReadError title="Não foi possível ler o histórico" error={error} />}
         {!runs && !error && <Spinner className="m-6" />}
         {runs?.length === 0 && (
           <EmptyState

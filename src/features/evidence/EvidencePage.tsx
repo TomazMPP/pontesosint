@@ -13,7 +13,7 @@ import { BatchBar, DataTable, type Column } from "@/components/domain/data-table
 import { Page, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { GLOBAL, scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
@@ -292,10 +292,7 @@ export function EvidencePage() {
             </div>
             <div ref={listRef} className="min-h-0 flex-1 overflow-auto">
               {error && !data ? (
-                <EmptyState
-                  title="Não foi possível ler as evidências"
-                  description={`Nada foi alterado. ${error.message}`}
-                />
+                <ReadError title="Não foi possível ler as evidências" error={error} />
               ) : !data || width == null ? (
                 <Spinner className="mx-6 my-4" />
               ) : (

@@ -6,7 +6,7 @@ import { useDb } from "@/app/query";
 import { DataTable, type Column } from "@/components/domain/data-table";
 import { EntityIcon } from "@/components/domain/entity-icon";
 import { Button } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { PAIR_TABLES, isClosed, listCandidatePairs, listJudgements, orderPair } from "@/repo/matches";
@@ -98,7 +98,7 @@ export function DuplicatesTab({
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {error && !rows ? (
-              <EmptyState title="Não foi possível ler os pares" description={`Nada foi alterado. ${error.message}`} />
+              <ReadError title="Não foi possível ler os pares" error={error} />
             ) : !rows ? (
               <Spinner className="mx-6 my-4" />
             ) : (

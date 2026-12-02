@@ -8,7 +8,7 @@ import { useUi } from "@/app/store";
 import { BatchBar, DataTable, type Column } from "@/components/domain/data-table";
 import { OriginBadge } from "@/components/domain/status";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
 import type { NoteDraft } from "@/features/notes/draft";
 import { confirmAction } from "@/lib/confirm";
@@ -234,7 +234,7 @@ export function PendingTab() {
   ];
 
   if (error && !data) {
-    return <EmptyState title="Não foi possível ler a fila" description={`Nada foi alterado. ${error.message}`} />;
+    return <ReadError title="Não foi possível ler a fila" error={error} />;
   }
   if (!data) return <Spinner className="mx-6 my-4" />;
 

@@ -6,7 +6,7 @@ import type { Entity } from "@/domain/model";
 import { EVIDENCE_TABLES, listEvidence } from "@/repo/evidence";
 import { listNotes, NOTE_TABLES } from "@/repo/notes";
 import { ATTRIBUTE_TABLES, evidenceAbout, listAttributes, listRelations, RELATION_TABLES } from "@/repo/statements";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { ReadError, Spinner } from "@/components/ui/misc";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { EvidenceSection } from "@/features/evidence/EvidenceSection";
 import { NotesSection } from "@/features/notes/NotesSection";
@@ -158,7 +158,7 @@ export function Profile({ entity }: { entity: Entity }) {
             </TabsPanel>
           </>
         ) : error ? (
-          <EmptyState title="Não foi possível ler o perfil" description={error.message} />
+          <ReadError title="Não foi possível ler o perfil" error={error} />
         ) : (
           <Spinner className="m-6" />
         )}

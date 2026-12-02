@@ -4,7 +4,7 @@ import { useAction } from "@/app/query";
 import { BatchBar } from "@/components/domain/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { ENTITY_TYPE_PLURAL, ENTITY_TYPES, type EntityType, type MemberRole } from "@/domain/model";
 import { normalizeText } from "@/domain/normalize";
@@ -54,7 +54,7 @@ export function MembersTab({ investigationId }: { investigationId: string }) {
     { error: "Não foi possível remover da investigação" },
   );
 
-  if (error && !data) return <EmptyState title="Não foi possível ler os membros" description={error.message} />;
+  if (error && !data) return <ReadError title="Não foi possível ler os membros" error={error} />;
   if (!data) return <Spinner className="mx-6 my-4" />;
 
   const ids = [...selection];

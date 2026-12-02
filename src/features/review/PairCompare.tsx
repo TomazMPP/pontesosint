@@ -104,7 +104,9 @@ export function PairCompare({ aId, bId, onClose }: { aId: string; bId: string; o
       ) : error ? (
         <EmptyState
           title="Não foi possível comparar"
-          description={error instanceof NotFoundError ? "Um dos registros não existe mais." : error.message}
+          description={
+            error instanceof NotFoundError ? "Um dos registros não existe mais." : `Nada foi alterado. ${error.message}`
+          }
         />
       ) : (
         <Spinner className="mx-6 my-4" />

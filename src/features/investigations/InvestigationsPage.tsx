@@ -9,7 +9,7 @@ import { DataTable, type Column } from "@/components/domain/data-table";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Kbd, Spinner } from "@/components/ui/misc";
+import { EmptyState, Kbd, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { INVESTIGATION_STATUS_LABEL } from "@/domain/model";
 import { userCtx } from "@/lib/db";
@@ -162,11 +162,7 @@ export function InvestigationsPage() {
       <PageBody>
         <div ref={tableRef}>
           {error && !data ? (
-            <EmptyState
-              icon={<FolderSearch />}
-              title="Não foi possível ler as investigações"
-              description={error.message}
-            />
+            <ReadError title="Não foi possível ler as investigações" error={error} />
           ) : !data ? (
             <Spinner className="mx-6 my-4" />
           ) : data.length === 0 ? (
