@@ -2,9 +2,11 @@
 
 Especificação do M8. Estado em 2026-12-02: o núcleo existe (tabelas com
 triggers, repositório, modelo do documento, validador, resolvedor, documento
-inicial e exportação em Markdown, HTML e PDF). Não há tela: as páginas
-`/reports` e `/reports/:id` são placeholders, o Tiptap não está instalado e
-o agente ainda não tem a ferramenta `report_suggest`.
+inicial e exportação em Markdown, HTML e PDF) e as telas `/reports` e
+`/reports/:id` também (lista, editor Tiptap, verificação, versões, finalizar e
+exportar). As telas ainda não foram conferidas num navegador nem no app aberto.
+Faltam inserir a imagem direto do canvas e a ferramenta `report_suggest` do
+agente.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -40,15 +42,16 @@ parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe)
 | Modelo do documento, `ReportIR`, Markdown e HTML | `src/domain/report/` | implementado |
 | Validador, resolvedor e documento inicial | `src/repo/report-validate.ts`, `report-resolve.ts`, `report-initial.ts` | implementado |
 | PDF e diálogo de salvar | `src-tauri/src/reports.rs`, `src-tauri/resources/report/report.typ` | implementado |
-| Exportar com registro | `exportReport` em `src/features/reports/export.ts` | implementado; nenhuma tela chama ainda |
-| Rotas `/reports` e `/reports/:id` | `src/app/router.tsx`; `src/features/reports/ReportsPage.tsx` e `ReportPage.tsx` | placeholder |
+| Exportar com registro | `exportReport` em `src/features/reports/export.ts` | implementado; chamado pelo menu Exportar |
+| Rotas `/reports` e `/reports/:id` | `src/app/router.tsx`; `src/features/reports/ReportsPage.tsx` e `ReportPage.tsx` | implementado |
+| Leituras do editor: afirmações a citar, imagens, cartões | `src/repo/report-editor.ts` | implementado |
 | Evidência com `sha256`, `url`, `final_url`, `collected_at`, `published_at`, `collector`, `tool`, `derived_from` | tabela `evidence`; `src/repo/evidence.ts` | implementado |
 | Citações (`citation`: `evidence_id` com `ON DELETE RESTRICT`, `stance`, `locator`, `quote`) | `cite`, `citationsFor`, `citationsOfEvidence` em `src/repo/evidence.ts` | implementado |
 | Cofre endereçado por SHA-256, com checagem de integridade na leitura | `src-tauri/src/vault.rs`; comandos `vault_put_text`, `vault_read`, `vault_export` | implementado |
 | Rótulos de status e de Admiralty | `STATUS_LABEL`, `RELIABILITY_LABEL`, `CREDIBILITY_LABEL` em `src/domain/model.ts` | implementado |
 | Relações entre um conjunto de entidades | `relationsAmong` em `src/repo/statements.ts` | implementado; inclui rejeitadas e não filtra investigação (ver [canvas.md](canvas.md), seção 15) |
 | Typst | `typst`, `typst-layout` e `typst-pdf` 0.15.1; `typst-as-lib` 0.18.0 | implementado |
-| Tiptap | nenhum pacote instalado | planejado (M8) |
+| Tiptap | `@tiptap/core`, `pm`, `react`, `starter-kit` e `extension-unique-id` 3.35.1 | implementado |
 | Resultados do WhatsMyName | [ferramentas-osint.md](ferramentas-osint.md), seção 3 | implementado |
 
 ## 2. Estrutura do relatório
@@ -57,8 +60,9 @@ Status: parcial (M8). `buildInitialDoc` (`src/repo/report-initial.ts`) monta o
 documento de uma investigação com capa, escopo e as dez seções, preenchidas com
 o que a base tem; seção sem conteúdo recebe "Nada a relatar.". O sumário
 executivo nasce só com a frase de escopo, porque julgamento-chave é do autor. A
-seção 7 (grafo) nasce vazia, porque a imagem depende do canvas na tela. Falta a
-tela que edita.
+seção 7 (grafo) nasce vazia, porque a imagem depende do canvas na tela. O
+editor não deixa apagar, repetir nem mudar a ordem de uma seção. Parcial porque
+a imagem do grafo ainda não vem do canvas (seção 5).
 
 **Decisão.** Modelo fixo. As dez seções do escopo existem sempre, na ordem
 abaixo, e não podem ser apagadas. Uma seção sem conteúdo mostra "Nada a
@@ -107,9 +111,9 @@ Inferência ou Hipótese.
 ## 3. Linguagem e confiança
 
 Status: parcial (M8). Os termos, as faixas e a frase de confiança saem nos três
-formatos, e o documento inicial escreve cada status com a fórmula dele. A
-escolha numa lista e a sugestão de faixa a partir de `confidence` dependem do
-editor.
+formatos, e o documento inicial escreve cada status com a fórmula dele. No
+editor, probabilidade e confiança são escolhidas em listas. A sugestão de faixa
+a partir de `confidence` não foi feita: o autor sempre escolhe.
 
 **Decisão.** Julgamentos usam os sete termos de probabilidade do ICD 203
 (assinado em 2015-01-02, alterado em 2022-01-21, segundo a pesquisa). A
@@ -158,7 +162,9 @@ conferido só em fontes secundárias; STANAG 2511 e AJP-2.1 não foram lidos.
 
 ## 4. Editor
 
-Status: planejado (M8). Nada instalado.
+Status: implementado (`src/features/reports/editor/`), com os desvios abaixo.
+Os testes cobrem a ida e volta entre documento e editor, colar, mover blocos,
+sugestões e salvamento. Nenhuma conferência em navegador foi feita.
 
 **Decisão.** Tiptap v3 (a pesquisa registra 3.35.1, de 2026-11-27), só com
 pacotes MIT. Os nós do relatório são nossos.
@@ -166,9 +172,11 @@ pacotes MIT. Os nós do relatório são nossos.
 | Item | Licença ou estado, segundo a pesquisa | Uso |
 |---|---|---|
 | Núcleo, StarterKit, `@tiptap/react` | MIT | sim |
-| UniqueID, TableOfContents, DragHandle | MIT | sim: ids estáveis para âncoras e sugestões, sumário, reordenar blocos |
+| UniqueID | MIT | sim: ids estáveis para âncoras e sugestões |
+| TableOfContents, DragHandle | MIT | não, desvio: o sumário é nosso (as seções são fixas) e o DragHandle pede os pacotes de colaboração (Yjs) |
 | Details, Emoji, FileHandler, InvisibleCharacters, Mathematics | MIT | não no M8 |
-| `@tiptap/static-renderer` | MIT | candidato para renderizar os nós padrão no HTML (a verificar) |
+| `@tiptap/static-renderer` | MIT | não: o HTML sai do nosso serializador (seção 9.2) |
+| `@tiptap/suggestion` | MIT | não: sem menu de barra; inserir é pela barra e por atalho |
 | `@tiptap/markdown` | MIT, mas Beta | não: o Markdown sai do nosso serializador (seção 9.1) |
 | Pages | pago e Beta; sem impressão pelo navegador | não |
 | Conversion, Comments, Collaboration, AI Toolkit | pagos | não |
@@ -176,26 +184,45 @@ pacotes MIT. Os nós do relatório são nossos.
 Ressalvas:
 
 - Nada da nuvem da Tiptap. Nenhuma chave, nenhuma chamada de rede.
-- Antes de instalar, conferir a licença de cada pacote `@tiptap/*` no
-  `package.json` dele. Proposta: um script que falha o build se aparecer pacote
-  `@tiptap` sem MIT (planejado).
+- Os cinco pacotes pedidos foram conferidos no `package.json` instalado: todos
+  MIT. Proposta: um script que falha o build se aparecer pacote `@tiptap` sem
+  MIT (planejado).
 - Colar: só passa o que o schema conhece. Não existe nó de HTML cru. Links só
-  com `http` ou `https`, sempre com o domínio completo visível, abertos por
-  clique pelo `tauri-plugin-opener`. Imagens coladas com `src` remoto são
-  descartadas (a CSP, `img-src 'self' data: blob:`, já bloquearia).
+  com `http` ou `https`, sempre com o domínio completo visível, abertos com
+  Ctrl e clique pelo `tauri-plugin-opener`. Um link recusado fica como texto.
+  Imagens coladas são descartadas: o schema não tem nó de imagem por URL (a CSP,
+  `img-src 'self' data: blob:`, já bloquearia). Texto colado nunca traz seção
+  nem sugestão.
+- O corretor ortográfico fica desligado no texto, para o conteúdo não ir a
+  serviço externo do sistema ou do webview.
 - Texto vindo de evidência (`content_text`, `quote`) entra como texto simples.
-- Compatibilidade com React 19 e peso no bundle: a verificar.
-- Atalhos: hoje o shell toma Ctrl+B, Ctrl+I e Ctrl+K. O editor depende da
-  decisão pendente em [interface.md](interface.md) (seção de atalhos): o
-  handler global passa a ignorar esses atalhos dentro de `contentEditable`.
+- React 19 em StrictMode: montado em jsdom sem erros no console. Peso: a página
+  do relatório é um arquivo à parte, carregado só ao abrir, de 505 kB (162 kB
+  comprimido).
+- Atalhos: dentro do texto, Ctrl+B, Ctrl+I e Ctrl+K são negrito, itálico e link,
+  porque o shell os ignora em `contentEditable` ([interface.md](interface.md),
+  seção 2.5). Ctrl+Shift+E cita, Ctrl+Enter edita o nó selecionado e Alt com
+  seta move o bloco.
+- Inserir e editar um nó abre um formulário. A citação escolhe uma evidência da
+  investigação e, se houver, a afirmação da base que ela sustenta, com o status
+  e "aguardando revisão". No texto aparecem o número e a forma do status; o
+  título da evidência e o texto da afirmação ficam na dica do mouse. Confiança e
+  origem da afirmação não aparecem no texto.
+- Reordenar é por Alt com seta, pelos botões da barra ou, nos nós próprios,
+  arrastando pela faixa do topo.
+- O texto é salvo sozinho 600 ms depois da última tecla, ao sair da janela e ao
+  sair da página. O cabeçalho diz o estado (salvo, não salvo, salvando). Se o
+  relatório mudou em outro lugar, o app pergunta: recarregar ou manter o da tela.
 - A UI em volta (barra, seletor de evidência, painel de validação) usa os
   componentes de `src/components/ui`.
 
 ## 5. Modelo do documento
 
 Status: implementado em `src/domain/report/doc.ts` (tipos, schemas zod e
-`parseReportDoc`, com limite de 20 níveis). Falta o que depende do editor: o
-plugin que protege as seções e a captura da imagem do grafo.
+`parseReportDoc`, com limite de 20 níveis) e no schema do editor
+(`src/features/reports/editor/nodes.ts`). Falta a captura da imagem do grafo:
+hoje o nó usa um PNG que já está entre as evidências da investigação, e a
+investigação precisa ter um canvas para o nó apontar.
 
 **Decisão.** JSON do Tiptap (ProseMirror) dentro de um envelope versionado,
 guardado em `report.doc` e validado com zod na leitura e antes de gravar.
@@ -259,10 +286,12 @@ Regras:
   final, não (seção 8).
 - `graphImage` usa PNG gerado do canvas com `html-to-image` fixado em 1.11.11
   ([decisoes.md](decisoes.md), ADR-010), guardado no cofre. A imagem é
-  capturada quando o usuário insere ou atualiza o nó, não na exportação.
+  capturada quando o usuário insere ou atualiza o nó, não na exportação
+  (planejado).
 - `section` não pode ser removido: um plugin do ProseMirror recusa transações
-  que apagam uma seção (planejado). Hoje o schema recusa seção repetida ou fora
-  de ordem, e o validador bloqueia quando falta uma das dez.
+  que apagam, repetem ou trocam a ordem de uma seção. O schema também recusa
+  seção repetida ou fora de ordem, e o validador bloqueia quando falta uma das
+  dez.
 - Os blocos padrão aceitos são parágrafo, título, listas, citação em bloco,
   código e linha horizontal. Um atributo desconhecido é descartado; um nó
   desconhecido é recusado.
@@ -278,9 +307,10 @@ Regras:
 
 ## 6. Regra de citação
 
-Status: parcial (M8). O validador (`validateReport`) existe, devolve o lugar de
-cada problema e bloqueia finalizar e exportar. Falta mostrar os avisos no
-texto.
+Status: implementado. O validador (`validateReport`) devolve o lugar de cada
+problema e bloqueia finalizar e exportar. O editor contorna o trecho (linha
+cheia bloqueia, tracejada avisa) e lista tudo no painel Verificação; clicar
+leva ao lugar.
 
 **Decisão.** Toda afirmação cita evidência que existe na base. O validador
 roda ao salvar (mostra avisos no texto) e bloqueia finalizar e exportar.
@@ -337,8 +367,9 @@ evidência citada por uma versão final.
 Status: parcial (M8, depende do M7). O repositório já confere a escrita da
 máquina (`saveDraft` com ator de agente): só aceita acrescentar `suggestion` do
 próprio run, sem `graphImage`, com ids que existem e evidência da investigação.
-Faltam a ferramenta `report_suggest`, classe W1, descrita em
-[agente.md](agente.md), e a tela que aceita ou rejeita.
+O editor mostra a sugestão, aceita ou rejeita (o bloco inteiro) e recebe as que
+chegam com ele aberto. Falta a ferramenta `report_suggest`, classe W1, descrita
+em [agente.md](agente.md).
 
 - O agente nunca edita o texto do usuário. Ele insere blocos `suggestion` numa
   seção, com conteúdo montado de JSON validado por zod: parágrafos, listas,
@@ -364,10 +395,11 @@ Faltam a ferramenta `report_suggest`, classe W1, descrita em
 ## 8. Finalização e congelamento
 
 Status: implementado em `src/repo/reports.ts` (`finalizeReport`,
-`reopenReport`, `exportIr`), com testes. Falta a tela. Ler uma versão confere o
-SHA-256 dela. Salvar e finalizar recebem o `updated_at` lido; se o relatório
-mudou no meio, nada é gravado. Depois de finalizar, as linhas de
-`report_citation` do rascunho ficam.
+`reopenReport`, `exportIr`), com testes, e na tela (Finalizar, Nova revisão,
+Versões). Um relatório final mostra o instantâneo da última versão, sem editor.
+Ler uma versão confere o SHA-256 dela. Salvar e finalizar recebem o
+`updated_at` lido; se o relatório mudou no meio, nada é gravado. Depois de
+finalizar, as linhas de `report_citation` do rascunho ficam.
 
 **Finalizar** é decisão humana:
 
@@ -409,8 +441,10 @@ depende de como o authorizer do SQLite trata exclusões em cascata: a verificar.
 
 ## 9. Exportação
 
-Status: implementado (núcleo). Os serializadores e o PDF têm testes; o diálogo
-de salvar ainda não foi exercitado no app aberto, porque nenhuma tela o chama.
+Status: implementado. Os serializadores e o PDF têm testes, e o menu Exportar os
+chama; com bloqueio, o menu diz o motivo e leva ao primeiro problema. O diálogo
+de salvar ainda não foi exercitado no app aberto. Na prévia do navegador os
+comandos nativos não existem e a exportação falha com aviso.
 
 ```
 report.doc ─ validador ─ resolvedor (TS) ─ ReportIR
@@ -602,9 +636,14 @@ Testes que existem:
   que compilam PDFs).
 - WhatsMyName: a atribuição aparece se e só se algum item resolvido chega a um
   run com `tool = 'wmn'`.
+- Editor (`src/features/reports/editor/*.test.ts`): ida e volta entre documento
+  e editor, seções protegidas, regras de colar, mover blocos, aceitar e rejeitar
+  sugestão, salvamento com conflito e com sugestão que chega no meio.
+- Leituras do editor (`src/repo/report-editor.test.ts`).
 
-Testes que faltam: a ferramenta `report_suggest`, a tela e o caminho completo
-no app aberto (diálogo de salvar).
+Testes que faltam: a ferramenta `report_suggest`, os componentes da tela (não
+há teste de componente no projeto) e o caminho completo no app aberto (diálogo
+de salvar).
 
 ## 13. A verificar
 
@@ -614,9 +653,8 @@ no app aberto (diálogo de salvar).
 - O perfil de release usa `panic = "abort"`: um pânico interno do Typst
   fecharia o app, em vez de virar mensagem como em debug. Não observado.
 - Limites do PrintToPdf (`target-counter`, notas CSS, macOS) se ele voltar.
-- `@tiptap/static-renderer` para os nós padrão; compatibilidade com React 19;
-  peso no bundle.
-- Licença de cada pacote `@tiptap/*` na versão instalada.
+- As telas num navegador e no app: foco depois de menus e diálogos, arrastar
+  blocos, largura de 390 px, leitor de tela.
 - Tradução dos termos do ICD 203 (nossa) e rótulos do TLP 2.0.
 - Admiralty conferido só em fontes secundárias.
 - Interpretação de "adaptação" na CC BY-SA para código que só lê o dataset.

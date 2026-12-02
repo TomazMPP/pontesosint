@@ -34,7 +34,8 @@ Cada seção traz uma destas marcas:
 | Marcas de status, confiança, origem e revisão | implementado | `src/components/domain/status.tsx` |
 | Configurações (chaves no keychain, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
-| Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; falta a imagem vinda do canvas (seção 3.8) |
+| Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`) e canvas (`/canvas/:id`) | planejado (M1 a M7) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
 | Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
 
 ## 1. Princípios visuais
@@ -187,7 +188,7 @@ navegar. "Nova investigação" leva a `/investigations?new=1`.
 | `/evidence` | Evidências | `g v` | placeholder | M4 |
 | `/canvas` | Canvas | `g c` | placeholder | M3 |
 | `/tools` | Ferramentas | `g f` | placeholder | M6 |
-| `/reports` | Relatórios | `g r` | placeholder | M8 |
+| `/reports` | Relatórios | `g r` | implementado | M8 |
 | `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
 | `/search` | Busca (rodapé) | `g b` | placeholder | M5 |
 | `/settings` | Configurações (rodapé) | `g s` | implementado | M0 |
@@ -277,16 +278,16 @@ Regras do código:
   `SELECT` ou elemento `contentEditable`, com Ctrl, ⌘ ou Alt pressionado e com
   a paleta aberta.
 - Os quatro atalhos com Ctrl/⌘ só valem sem Shift e sem Alt, disparam mesmo
-  durante a digitação e chamam `preventDefault`.
+  durante a digitação e chamam `preventDefault`. Exceção: com o foco em elemento
+  `contentEditable`, Ctrl/⌘ com K, B e I ficam para o editor.
 
 Consequências para as telas novas:
 
 - Nenhuma tela pode usar `g` como atalho de tecla única.
-- O editor de notas (M4) e o de relatórios (M8) vão precisar de Ctrl+B
-  (negrito), Ctrl+I (itálico) e Ctrl+K (link). Hoje esses atalhos são tomados
-  pelo shell. Decisão pendente: o handler global passa a ignorar Ctrl+B, Ctrl+I
-  e Ctrl+K dentro de `contentEditable`, e a paleta continua acessível pelo
-  botão da sidebar. Status: planejado (M4).
+- Num editor de texto formatado, Ctrl+B é negrito, Ctrl+I é itálico e Ctrl+K é
+  link; a paleta continua acessível pelo botão da sidebar. O editor de
+  relatórios usa os três (seção 3.8). Num campo comum, como `TEXTAREA`, os
+  atalhos seguem com o shell.
 - Fora de campos de texto, `g` seguido da tecla de uma rota navega em
   qualquer tela. No canvas (M3), `g` e depois `e` ou `p` colidem com Expandir
   e Fixar; o conflito e as saídas estão em [`canvas.md`](canvas.md), seção 12,
@@ -309,8 +310,8 @@ Status: implementado (`src/app/links.ts`, `src/app/router.tsx`).
 
 `hitHref` leva um resultado de busca ao lugar certo: atributo e relação abrem
 a entidade dona; nota sem investigação e atributo ou relação sem dono caem em
-`/search?q=`. As rotas existem, mas os destinos ainda são placeholders, e
-nenhuma tela lê `?new=1`, `?id=` ou `?tab=` por enquanto.
+`/search?q=`. As rotas existem, mas os destinos, menos o relatório, ainda são
+placeholders, e nenhuma tela lê `?new=1`, `?id=` ou `?tab=` por enquanto.
 
 ## 3. Fluxos principais
 
@@ -543,24 +544,34 @@ O dataset do WhatsMyName foi arquivado em 2026-11-09 (dataset final, CC BY-SA
 
 ### 3.8 Gerar relatório
 
-Status: parcial (M8). Existe só o núcleo, sem tela: repositório
-(`src/repo/reports.ts`), documento inicial com as seções da investigação,
-validador, versões com `sha256` e exportação em Markdown, HTML e PDF
-(`src/features/reports/export.ts`). Não há editor, seletor de evidências,
-sugestões do agente nem botão: `/reports` e `/reports/:id` ainda são
-placeholders. Detalhes em [`relatorios.md`](relatorios.md).
+Status: parcial (M8). As telas existem (`src/features/reports/`), sem
+conferência em navegador nem no app aberto. Faltam inserir a imagem do grafo a
+partir do canvas, a ferramenta do agente que escreve sugestões e o botão na
+página da investigação. Detalhes em [`relatorios.md`](relatorios.md).
 
-Passos planejados para a tela:
-
-1. Relatórios, "Novo" a partir da investigação ativa.
-2. O editor abre com as seções do modelo. Inserir citação abre o seletor de
-   evidências da investigação.
-3. O agente pode propor um rascunho, que entra como sugestão destacada; o
-   usuário edita e aceita trecho a trecho.
-4. Cada afirmação no texto mostra o status pela mesma forma da interface.
-5. Exportar em Markdown, HTML ou PDF. Uma citação quebrada ou retratada
-   bloqueia a exportação e aponta o trecho. Finalizar grava uma
-   `report_version` com hash.
+1. Relatórios lista os da investigação ativa, todos ou os excluídos. "Novo
+   relatório" pede investigação e título e abre o rascunho já preenchido com o
+   que a investigação tem. Excluir mostra "Desfazer".
+2. O editor abre com as seções do modelo, que não podem ser apagadas. À esquerda
+   fica o sumário das seções; à direita, Verificação e Versões. Numa janela
+   estreita eles viram botões da barra.
+3. A barra formata e insere citação, cartão de entidade, linha do tempo, tabela
+   de evidências, julgamento-chave e imagem do grafo (um PNG que já está entre
+   as evidências). Ctrl+Shift+E insere citação, Ctrl+K link, Ctrl+Enter edita o
+   bloco selecionado e Alt com seta o move.
+4. A citação escolhe uma evidência da investigação e, se houver, a afirmação que
+   ela sustenta. No texto ela mostra o número e, quando reproduz uma afirmação,
+   o status pela mesma forma da interface.
+5. O rascunho é salvo sozinho e o cabeçalho diz o estado. Se o relatório mudou em
+   outro lugar, uma faixa oferece recarregar ou manter o da tela.
+6. Uma sugestão do agente aparece tracejada, com a execução de origem, a marca de
+   conteúdo externo e "pendente". O usuário edita o texto e aceita ou rejeita o
+   bloco inteiro.
+7. Exportar em Markdown, HTML ou PDF. Uma citação quebrada ou retratada bloqueia
+   a exportação; o menu explica e leva ao trecho.
+8. Finalizar confirma, aceita uma nota e grava uma `report_version` com hash. O
+   relatório final mostra essa versão, sem editor. "Nova revisão" volta ao
+   rascunho, e as versões ficam.
 
 ## 4. Padrões de tabela
 
