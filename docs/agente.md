@@ -2,10 +2,12 @@
 
 Especificação do M7. Estado em 2026-12-02: existem a parte do Rust (proxy do
 modelo, busca web, leitura de URL, registro de saída, orçamento de rede e
-taint) e o runtime em TypeScript (loop, provedores, ferramentas, política e fila
-de aprovação, em `src/agent/`). Tudo foi testado com provedor falso e servidores
-locais; nenhuma chamada a um provedor real foi feita. Falta a tela: o painel é um
-placeholder e nada no app chama o runtime ainda.
+taint), o runtime em TypeScript (loop, provedores, ferramentas, política e fila
+de aprovação, em `src/agent/`) e as telas em `src/features/agent/` (painel,
+cartão de aprovação, registro e padrões em Configurações). O Rust e o runtime
+foram testados com provedor falso e servidores locais; das telas, só a lógica tem
+teste. Nenhuma chamada a um provedor real foi feita e as telas ainda não foram
+vistas no navegador nem no WebView2. A aba Aprovações da Revisão não existe.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -68,14 +70,15 @@ Regras do spec que este documento atende:
 | Ferramentas de rede: `web_search`, `fetch_url` | `search.rs`, `fetch.rs`, `net.rs` e `html.rs` em `src-tauri/src/tools/`; `ipc.webSearch`, `ipc.fetchUrl` | implementado |
 | Saída para a rede: run em andamento, política, orçamento, registro, cancelamento e limite por host | `src-tauri/src/egress.rs` | implementado |
 | `@anthropic-ai/sdk` 1.16.0 | `src/agent/providers/anthropic.ts`, sobre `src/agent/transport.ts` | implementado, sem chamada real |
-| Loop, controle do run e fila de aprovação | `drive.ts`, `runner.ts` e `decide.ts` em `src/agent/` | implementado, sem tela |
+| Loop, controle do run e fila de aprovação | `drive.ts`, `runner.ts` e `decide.ts` em `src/agent/` | implementado |
 | Ferramentas e tarefas | `src/agent/tools/`, `registry.ts` e `tasks.ts` em `src/agent/` | implementado, menos canvas e relatório |
-| Painel do agente | `src/features/agent/AgentPanel.tsx` (só texto fixo) | planejado (M7) |
+| Painel: sessões, conversa, plano, orçamento, registro | `AgentPanel.tsx`, `Workspace.tsx`, `NewSession.tsx`, `SessionView.tsx` e `RunLog.tsx` em `src/features/agent/` | implementado |
+| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx`, usado no painel | implementado; a aba da Revisão ainda não o usa |
+| Padrões do agente | `src/features/agent/AgentSettings.tsx`, em Configurações | implementado |
 
 ## 2. Objetivos e limites
 
-Status: parcial. O runtime existe, menos o canvas e o relatório; a tela é planejada
-(M7).
+Status: parcial. O runtime e o painel existem, menos o canvas e o relatório.
 
 O agente ajuda o analista dentro de uma investigação:
 
@@ -96,8 +99,8 @@ Fora do MVP:
 
 ## 3. Modelo de confiança
 
-Status: parcial. Banco, repositórios, Rust, loop, ferramentas e a fila de
-aprovação existem; a tela é planejada (M7).
+Status: parcial. Banco, repositórios, Rust, loop, ferramentas, fila de aprovação e
+painel existem; falta a aba Aprovações da Revisão.
 
 **Decisão: o webview é código confiável.** A pesquisa
 ([pesquisa/agent-layer.md](pesquisa/agent-layer.md)) recomenda o oposto: Rust
@@ -127,9 +130,9 @@ Consequências:
 | Excluir, revisar | repositório (`PermissionError`), mais a fila de aprovação | nada |
 | Rede | só por comandos Rust, com allow-list de provedor e regra de endereço público | nada |
 | Chaves | keychain; o webview só sabe se existe; o Rust põe o header e a chave nunca volta ao webview | nada |
-| Orçamentos | pedidos ao modelo, chamadas de rede e domínios no Rust; passos, tempo, tokens e custo no TS | tela para escolher e estender |
-| Registro do que sai | o Rust grava o corpo exato antes de enviar | tela |
-| Aprovação | fila em `src/repo/approvals.ts`; `native_confirm` nas críticas | painel do agente e aba Aprovações da Revisão |
+| Orçamentos | pedidos ao modelo, chamadas de rede e domínios no Rust; passos, tempo, tokens e custo no TS; escolha em Configurações, extensão no painel | nada |
+| Registro do que sai | o Rust grava o corpo exato antes de enviar; o registro da sessão mostra | nada |
+| Aprovação | fila em `src/repo/approvals.ts`; `native_confirm` nas críticas; cartão no painel | aba Aprovações da Revisão |
 
 Limite honesto: `native_confirm` é chamado pelo webview e devolve um booleano
 ao webview. Ele protege contra o modelo (o texto do diálogo é nosso e a decisão
@@ -145,7 +148,8 @@ Status: fechadas nos repositórios, na migração `0002` e na `0003`, que exige
 
 ## 4. Arquitetura
 
-Status: implementado no Rust e em TypeScript; o painel é planejado (M7).
+Status: implementado no Rust e em TypeScript, com o painel. O painel carrega o
+runtime sob demanda (`src/features/agent/runtime.ts`), porque ele traz o SDK.
 Decisões registradas em [decisoes.md](decisoes.md) (ADR-009 para o loop e o SDK, ADR-014 para a rede
 só pelo Rust). Pastas descritas em [arquitetura.md](arquitetura.md):
 `src/agent/` (loop, provedores, ferramentas, política) e `src-tauri/src/llm/`
@@ -601,8 +605,9 @@ MCP com aprovação por padrão; fica para depois do MVP.
 
 ## 7. Fila de aprovação
 
-Status: implementado em `src/repo/approvals.ts`, `src/agent/decide.ts` e no loop,
-sem tela.
+Status: implementado em `src/repo/approvals.ts`, `src/agent/decide.ts`, no loop e no
+cartão do painel (`src/features/agent/ApprovalCard.tsx`). A aba Aprovações da
+Revisão ainda não existe; o cartão está pronto para ela.
 
 1. A ferramenta pede aprovação: grava `approval` (`pending`), põe
    `agent_tool_call.status = 'awaiting_approval'` com `approval_id` e
@@ -637,7 +642,8 @@ justificativa do modelo não entra.
 ## 8. Defesa contra prompt injection
 
 Status: implementado em `src/agent/spotlight.ts`, `network-policy.ts`,
-`run-state.ts` e `drive.ts`, e no Rust (extração de texto e taint). Falta a tela.
+`run-state.ts` e `drive.ts`, no Rust (extração de texto e taint) e no painel (aviso de
+taint, texto sem HTML, links só por clique e a opção de rede por execução).
 
 Premissa: nenhuma defesa por prompt é completa. Na pesquisa, ataques adaptativos
 passaram por mais de 90% das defesas publicadas que foram testadas (arXiv
@@ -667,24 +673,25 @@ disparar uma ferramenta privilegiada sem aprovação.
 
 ## 9. Minimização de dados
 
-Status: parcial. O contexto mínimo, o registro e a exigência de provedor local
-existem; a prévia na tela, a confirmação de cada envio e as Configurações são
-planejadas (M7).
+Status: parcial. O contexto mínimo, a prévia, o registro e a exigência de provedor
+local existem. A confirmação de cada envio não existe.
 
 O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 - **Contexto mínimo, sob demanda.** O prompt de sistema leva regras,
   ferramentas e o título e o id da investigação. O resto o agente busca por
   ferramenta, item a item. A investigação nunca é despejada inteira.
-- **Prévia e registro.** O painel mostra, a cada passo, o que entrou no
-  contexto (entidades, atributos, trechos de evidência). O Rust grava o corpo
-  exato de cada requisição antes de enviar (seção 11). Modo opcional por
-  investigação: confirmar cada envio ao provedor.
+- **Prévia e registro.** Antes do primeiro envio, o formulário da sessão mostra o
+  destino (provedor e host), o que vai em cada pedido, as instruções e as
+  ferramentas como o modelo as recebe. Depois, cada chamada mostra a entrada e o
+  resultado que foi ao modelo, e o registro da sessão mostra o corpo exato, gravado
+  pelo Rust antes de enviar (seção 11). O modo opcional por investigação, confirmar
+  cada envio ao provedor, não foi feito.
 - **Provedor local por investigação.** Uma investigação pode exigir Ollama; o
   `llm_request` recusa hosts de nuvem para os runs dela. A configuração é a chave
   `agent.local_only.<id da investigação>` em `setting` (`localOnlyKey` em
   `src/lib/ipc.ts`, gravada com `setSetting`); qualquer valor diferente de
-  `false` liga. Ainda não há tela para ela. Limite: se o Ollama local repassar um
+  `false` liga. A pessoa liga no formulário de uma sessão nova. Limite: se o Ollama local repassar um
   modelo à nuvem dele, o Rust não tem como saber.
 - **Consultas externas a partir de seletores.** `web_search` e
   `username_scan` recebem um seletor específico (username, domínio, nome),
@@ -699,8 +706,10 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 ## 10. Orçamentos
 
-Status: implementado no Rust e no loop; falta a tela que mostra e estende. Valores
-iniciais da pesquisa, a ajustar com uso real.
+Status: implementado no Rust, no loop e no painel, que mostra o uso em texto e
+estende. Os padrões ficam em `setting` (`agent.model`, `agent.budget`,
+`agent.search_provider`), com tela em Configurações. Valores iniciais da pesquisa, a
+ajustar com uso real.
 
 | Limite | Valor inicial | Onde |
 |---|---|---|
@@ -726,8 +735,11 @@ altera.
 ## 11. Registro
 
 Status: implementado. O Rust grava `agent_egress`; o resto é gravado por
-`src/repo/agent.ts` e `src/repo/approvals.ts`. Falta a tela. Uma recusa do modelo
-fica como run `failed` com o texto dela em `error`; o passo guarda
+`src/repo/agent.ts` e `src/repo/approvals.ts`. A tela é o registro da sessão
+(`src/features/agent/RunLog.tsx`): por execução, passos, tokens, custo quando o
+modelo tem preço, chamadas, pedidos e o corpo exato de cada saída como texto puro. A
+varredura de username não grava `agent_egress`; o registro dela é a execução em
+Ferramentas, e a tela diz isso. Uma recusa do modelo fica como run `failed` com o texto dela em `error`; o passo guarda
 `stop_reason = 'refusal'`.
 
 Já existe:
@@ -780,8 +792,9 @@ Aceite (roadmap): o log mostra exatamente o que foi enviado ao provedor.
 
 ## 12. Controle do run
 
-Status: implementado em `src/agent/runner.ts`, sem tela. `recover()` ainda não é
-chamado na abertura do app. Não há exclusão de sessão.
+Status: implementado em `src/agent/runner.ts` e no painel (parar, retomar, estender,
+editar o plano). `recover()` roda quando o painel ou um cartão de aprovação carrega o
+runtime, não na abertura do app. Não há exclusão de sessão.
 
 - **Cancelar.** `cancel` dispara o `AbortController`, que aborta o
   stream, chama `llm_cancel(run_id)` no Rust e sinaliza as ferramentas em

@@ -32,10 +32,10 @@ Cada seção traz uma destas marcas:
 | Paleta de comandos com busca | implementado | `src/app/palette.tsx`, `src/repo/search.ts` |
 | Tabela densa (ordenação, seleção simples, teclado) | implementado | `src/components/domain/data-table.tsx` |
 | Marcas de status, confiança, origem e revisão | implementado | `src/components/domain/status.tsx` |
-| Configurações (chaves no keychain, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx` |
+| Configurações (chaves no keychain, padrões do agente, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx`, `src/features/agent/AgentSettings.tsx` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
 | Investigações, Pessoas, Entidades, Evidências, Canvas, Ferramentas, Relatórios, Revisão, Busca, e as páginas de perfil (`/entity/:id`), investigação (`/investigations/:id`), canvas (`/canvas/:id`) e relatório (`/reports/:id`) | planejado (M1 a M8) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
-| Painel do agente | planejado (M7) | `src/features/agent/AgentPanel.tsx` é placeholder (texto fixo) |
+| Painel do agente e cartão de aprovação | parcial | `src/features/agent/`; falta a aba Aprovações da Revisão |
 
 ## 1. Princípios visuais
 
@@ -219,18 +219,39 @@ o inspector quando nenhum painel está aberto. Os tipos de seleção são
 | Atributo, investigação | "Sem detalhes para este item" | M1 e M2 |
 | Nada selecionado | "Nada selecionado" | igual |
 
-**Agente.** Placeholder. O texto na tela diz "chega na etapa 8 do MVP"; o
-comentário do componente fixa o marco M7 (M0 é a primeira etapa). O runtime
-existe em `src/agent/` (loop, ferramentas e fila de aprovação) e nenhuma tela o
-usa. Planejado (M7, especificação em [`agente.md`](agente.md)): conversa, plano, chamadas de
-ferramenta com sua classe de permissão (`read`, `write`, `destructive`,
-`network`, `sensitive`, como em `agent_tool_call.permission`), aprovações
-pendentes e o registro do que foi enviado ao provedor.
+**Agente.** Status: implementado em `src/features/agent/` (especificação em
+[`agente.md`](agente.md)); ainda não visto no navegador nem no WebView2. As
+sessões são da investigação ativa, ou sem investigação quando não há uma. O painel
+carrega o runtime sob demanda. O que está aberto, digitado ou sendo escrito continua
+quando ele fecha (`panel-store.ts`).
 
-O provedor de LLM é um terceiro. A cada passo, o painel mostra o que entrou
-no contexto (entidades, atributos, trechos de evidência), e o Rust grava o
-corpo exato de cada requisição antes de enviar (`agente.md`, seção 9). Regra
-do escopo:
+- **Lista.** Sessões com data, modelo e, se a última execução não foi concluída, a
+  situação dela. Vazia, explica o que guarda e oferece "Nova sessão".
+- **Nova sessão.** Tarefa com a lista fixa de ferramentas; provedor (os que têm
+  chave, mais o Ollama, que não usa chave) e modelo; "Só provedor local nesta
+  investigação"; a opção de rede depois do taint; os limites; e "O que sai da
+  máquina", com destino, conteúdo de cada pedido, instruções e ferramentas como o
+  modelo as recebe. Sem chave nenhuma, um estado vazio leva a Configurações ou ao
+  Ollama.
+- **Conversa.** Plano fixo no topo, editável (até 12 passos). Mensagens em texto
+  puro com parágrafos, listas e código; o resumo do raciocínio fica atrás de uma
+  linha que abre. Cada chamada de ferramenta é uma linha com a situação por forma, o
+  nome, o resumo e a marca de conteúdo de fora; abre a classe de permissão, a entrada
+  e o resultado que foi ao modelo. O pedido pendente aparece logo abaixo, no cartão de
+  aprovação.
+- **Rodapé.** Aviso de taint, pedidos à espera, orçamento em texto, "Parar",
+  "Retomar" ou "Estender e continuar". Compositor com Ctrl/⌘+Enter e o destino
+  escrito ao lado; bloqueado, diz por quê.
+- **Registro da sessão.** Diálogo com passos, tokens, custo estimado quando o modelo
+  tem preço, chamadas, pedidos e o corpo exato de cada saída.
+- **Links** do modelo mostram o domínio completo e só abrem por clique.
+
+No preview do navegador as telas abrem; o cofre e o envio respondem "Disponível apenas
+no app desktop.". Não feito: excluir sessão, detectar o Ollama, confirmar cada envio e
+mostrar a retenção de cada provedor.
+
+O provedor de LLM é um terceiro. O Rust grava o corpo exato de cada requisição antes
+de enviar (`agente.md`, seção 9). Regra do escopo:
 
 > "O acesso dos agentes aos dados deve ser limitado às ações necessárias.
 > Pesquisas externas não devem enviar automaticamente o conteúdo integral de
@@ -427,7 +448,10 @@ Passos planejados:
    fato é outra ação, só do usuário.
 6. Uma segunda aba, Aprovações, lista a tabela `approval` (pedidos do agente
    para `promote_fact`, `merge`, `delete`, `external_scan` e similares).
-   Aprovar executa a operação com o usuário como ator. Status: planejado (M7).
+   Aprovar executa a operação com o usuário como ator. Status: o cartão existe
+   (`src/features/agent/ApprovalCard.tsx`: título do app, ferramenta, entrada, antes e
+   depois, o que sai e para quem, motivo; aprovar, rejeitar com nota, editar os campos
+   seguros) e funciona no painel do agente; a aba é planejada (M7).
 
 Regra do escopo, citada como está:
 
