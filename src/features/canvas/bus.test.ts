@@ -143,7 +143,11 @@ describe("applyAgentCanvas", () => {
     const result = await apply([add(a, b)]);
     expect(result).toMatchObject({ ok: true, version: 1 });
     expect(bus.history.undo).toBe("Agente: Organizar o caso");
-    expect(events.find((e) => e.type === "agent")).toMatchObject({ batch: { rationale: "Organizar o caso" }, result });
+    expect(events.find((e) => e.type === "agent")).toMatchObject({
+      batch: { rationale: "Organizar o caso" },
+      result,
+      addedNodeIds: result.ok && result.nodeIds,
+    });
     const audit = await db.select<{ actor: string; reason: string }>(
       "SELECT actor, reason FROM audit_log WHERE tbl = 'canvas_node'",
     );

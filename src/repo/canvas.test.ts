@@ -11,12 +11,13 @@ import {
   loadCanvas,
   renameCanvas,
   restoreCanvas,
+  runTainted,
   saveFilters,
   saveNodes,
   saveViewport,
 } from "./canvas";
 import { CanvasDraft } from "./canvas-steps";
-import { newId, type Ctx } from "./core";
+import { commit, insertStmt, newId, type Ctx } from "./core";
 import { createEntity, deleteEntity } from "./entities";
 import { createEvidence } from "./evidence";
 import { addToInvestigation, createInvestigation } from "./investigations";
@@ -257,5 +258,23 @@ describe("canvasNeighbors", () => {
     await createNote(user, { body: "segredo", entityIds: [a], investigationId: other });
     await place(entities(a));
     expect(await canvasNeighbors(db, canvasId, a)).toEqual([]);
+  });
+});
+
+describe("runTainted", () => {
+  it("knows the runs that read content from outside", async () => {
+    const run = { session_id: "s1", started_at: T };
+    await commit(
+      user,
+      [
+        insertStmt("agent_session", { id: "s1", title: "S", provider: "anthropic", model: "m", created_at: T, updated_at: T }),
+        insertStmt("agent_run", { ...run, id: "outside", tainted: 1 }),
+        insertStmt("agent_run", { ...run, id: "inside" }),
+      ],
+      ["agent_run"],
+    );
+    expect(await runTainted(db, "outside")).toBe(true);
+    expect(await runTainted(db, "inside")).toBe(false);
+    expect(await runTainted(db, "unknown")).toBe(false);
   });
 });

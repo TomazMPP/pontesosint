@@ -29,7 +29,7 @@ export type CanvasEvent =
   | { type: "history"; state: HistoryState }
   | { type: "effect"; command: EphemeralCommand }
   /** What the agent just did, for the proposal layer. */
-  | { type: "agent"; batch: CommandBatch; result: CommandResult & { ok: true } };
+  | { type: "agent"; batch: CommandBatch; result: CommandResult & { ok: true }; addedNodeIds: string[] };
 
 export type HistoryResult = { ok: true; label: string } | { ok: false; label: string; message: string };
 
@@ -72,11 +72,7 @@ export class CanvasBus {
 
   /** A batch that already says who sent it and what it read: the agent's. */
   apply(batch: CommandBatch): Promise<CommandResult> {
-    return this.enqueue(async () => {
-      const result = await this.execute(batch);
-      if (result.ok && batch.actor !== "user") this.emit({ type: "agent", batch, result });
-      return result;
-    });
+    return this.enqueue(() => this.execute(batch));
   }
 
   undo(): Promise<HistoryResult | null> {
@@ -100,7 +96,7 @@ export class CanvasBus {
   }
 
   private async execute(batch: CommandBatch): Promise<CommandResult> {
-    const { result, inverse, effects } = await runBatch(this.db, batch, this.layout);
+    const { result, addedNodeIds, inverse, effects } = await runBatch(this.db, batch, this.layout);
     if (!result.ok) return result;
     this.version = result.version;
     if (inverse.length > 0) {
@@ -110,6 +106,7 @@ export class CanvasBus {
       this.announce();
     }
     for (const command of effects) this.emit({ type: "effect", command });
+    if (batch.actor !== "user") this.emit({ type: "agent", batch, result, addedNodeIds });
     return result;
   }
 

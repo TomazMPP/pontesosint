@@ -191,6 +191,12 @@ export async function listAnnotations(db: SqlDriver, canvasId: string): Promise<
   return rows.map(parseAnnotation);
 }
 
+/** The run read content from outside (docs/agente.md): what it wrote needs a closer look. */
+export async function runTainted(db: SqlDriver, runId: string): Promise<boolean> {
+  const row = await one<{ tainted: number }>(db, "SELECT tainted FROM agent_run WHERE id = ?", [runId]);
+  return row?.tainted === 1;
+}
+
 export async function hiddenRelationIds(db: SqlDriver, canvasId: string): Promise<string[]> {
   const rows = await db.select<{ relation_id: string }>(
     "SELECT relation_id FROM canvas_hidden_relation WHERE canvas_id = ? ORDER BY relation_id",

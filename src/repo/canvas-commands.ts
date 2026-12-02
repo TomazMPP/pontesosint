@@ -50,6 +50,8 @@ const STRUCTURAL: ReadonlySet<CanvasOp> = new Set<CanvasOp>([
 
 export interface BatchOutcome {
   result: CommandResult;
+  /** Nodes that were not there before. */
+  addedNodeIds: string[];
   /** Steps that undo the batch. Empty when nothing was written. */
   inverse: Step[];
   /** View commands, for who has the canvas open. */
@@ -87,9 +89,10 @@ export async function runBatch(db: SqlDriver, batch: CommandBatch, layout: Layou
     }
     const version = await draft.commit();
     const relationIds = draft.addedRelations.map((r) => r.id);
-    return { result: { ok: true, version, nodeIds, relationIds }, inverse: draft.inverse, effects };
+    const { addedNodeIds, inverse } = draft;
+    return { result: { ok: true, version, nodeIds, relationIds }, addedNodeIds, inverse, effects };
   } catch (e) {
-    return { result: failure(e), inverse: [], effects: [] };
+    return { result: failure(e), addedNodeIds: [], inverse: [], effects: [] };
   }
 }
 
