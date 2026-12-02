@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeLine } from "./geometry";
+import { edgeLine, openSpots } from "./geometry";
 
 const left = { x: 0, y: 0, w: 200, h: 56 };
 const right = { x: 400, y: 0, w: 200, h: 56 };
@@ -37,5 +37,18 @@ describe("edgeLine", () => {
     const line = edgeLine(left, left);
     expect(line.from).toEqual({ x: 100, y: 28 });
     expect(Number.isNaN(line.angle)).toBe(false);
+  });
+});
+
+describe("openSpots", () => {
+  it("starts at the point and goes around it without overlap", () => {
+    const spots = openSpots({ x: 10, y: 20 }, 9, []);
+    expect(spots[0]).toEqual({ x: 10, y: 20 });
+    expect(new Set(spots.map((s) => `${s.x},${s.y}`)).size).toBe(9);
+  });
+
+  it("skips what is taken", () => {
+    const [spot] = openSpots({ x: 0, y: 0 }, 1, [left]);
+    expect(spot).not.toEqual({ x: 0, y: 0 });
   });
 });

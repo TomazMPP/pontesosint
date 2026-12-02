@@ -4,7 +4,7 @@ import { DEFAULT_FILTERS, type CanvasFilters } from "@/domain/canvas";
 import { layoutCanvas } from "@/domain/canvas-layout";
 import type { EntityType, Relation, Status } from "@/domain/model";
 import type { Canvas, CanvasData, CanvasNodeView } from "@/repo/canvas";
-import { buildView, mergeEdges, mergeNodes, NO_MARKS, type FlowEdge, type RelationFlowEdge } from "./view";
+import { buildView, mergeEdges, mergeNodes, movesNodes, NO_MARKS, type FlowEdge, type RelationFlowEdge } from "./view";
 
 const AT = "2026-12-02T12:00:00Z";
 
@@ -218,6 +218,18 @@ describe("new data over the screen", () => {
     const shown = buildView(before).nodes.map((n) => ({ ...n, position: { x: 50, y: 50 } }));
     const merged = mergeNodes(shown, buildView(before).nodes, (id) => id === "n-ana");
     expect(merged.map((n) => n.position)).toEqual([{ x: 50, y: 50 }, { x: 0, y: 0 }]);
+  });
+});
+
+describe("movesNodes", () => {
+  const shown = buildView(data({ nodes: [person("ana")] })).nodes;
+  const at = (extra: Partial<CanvasNodeView>) => buildView(data({ nodes: [person("ana", extra)] })).nodes;
+
+  it("sees a layout, but not rounding, a drag nor a change of group", () => {
+    expect(movesNodes(shown, at({ x: 300 }), () => false)).toBe(true);
+    expect(movesNodes(shown, at({ x: 0.6 }), () => false)).toBe(false);
+    expect(movesNodes(shown, at({ x: 300 }), () => true)).toBe(false);
+    expect(movesNodes(shown, at({ x: 300, parent_id: "g" }), () => false)).toBe(false);
   });
 });
 

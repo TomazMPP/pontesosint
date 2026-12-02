@@ -324,8 +324,12 @@ export function mergeEdges(shown: FlowEdge[], next: FlowEdge[]): FlowEdge[] {
   return keepList(shown, merged);
 }
 
-/** Where a moving node is between two places; `t` goes from 0 to 1. */
-export function tween(from: XYPosition, to: XYPosition, t: number): XYPosition {
-  const eased = 1 - (1 - t) ** 3;
-  return { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased };
+/** Whether something that was already on the screen, and is not held, goes to another place. */
+export function movesNodes(shown: FlowNode[], next: FlowNode[], held: (id: string) => boolean): boolean {
+  const byId = new Map(shown.map((n) => [n.id, n]));
+  return next.some((n) => {
+    const old = byId.get(n.id);
+    if (!old || held(n.id) || old.parentId !== n.parentId) return false;
+    return Math.abs(old.position.x - n.position.x) + Math.abs(old.position.y - n.position.y) > 2;
+  });
 }

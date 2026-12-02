@@ -1,6 +1,6 @@
-/** Where floating edges start and end. Pure; used by the edge components. */
+/** Where floating edges start and end, and where new cards go. Pure. */
 import type { XYPosition } from "@xyflow/react";
-import type { Box } from "@/domain/canvas-layout";
+import { NODE_SIZE, type Box } from "@/domain/canvas-layout";
 
 /** Radius of the dot that stands for a node when the zoom is far out. */
 export const DOT_RADIUS = 20;
@@ -71,4 +71,25 @@ export function edgeLine(source: End, target: End, bend = 0): Line {
       ? `M${from.x},${from.y} Q${control.x},${control.y} ${to.x},${to.y}`
       : `M${from.x},${from.y} L${to.x},${to.y}`,
   };
+}
+
+/** Room a new card takes, with space around it. */
+const CELL = { w: NODE_SIZE.evidence.w + 24, h: NODE_SIZE.evidence.h + 32 };
+
+/** Free places for new cards, in a grid that spirals out of a point. */
+export function openSpots(center: XYPosition, count: number, taken: Box[]): XYPosition[] {
+  const isFree = (x: number, y: number) =>
+    taken.every((b) => x + CELL.w <= b.x || b.x + b.w <= x || y + CELL.h <= b.y || b.y + b.h <= y);
+  const spots: XYPosition[] = [];
+  for (let ring = 0; spots.length < count; ring++) {
+    for (let row = -ring; row <= ring; row++) {
+      for (let col = -ring; col <= ring; col++) {
+        if (Math.max(Math.abs(row), Math.abs(col)) !== ring) continue;
+        const x = Math.round(center.x + col * CELL.w);
+        const y = Math.round(center.y + row * CELL.h);
+        if (isFree(x, y) && spots.length < count) spots.push({ x, y });
+      }
+    }
+  }
+  return spots;
 }
