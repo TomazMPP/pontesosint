@@ -532,6 +532,30 @@ export async function finishToolCall(ctx: Ctx, id: string, result: ToolCallResul
   );
 }
 
+// ------------------------------------------------------------------ what left the machine
+
+/** One request, written by the Rust side before it is sent. The body is in the vault. */
+export interface AgentEgress {
+  id: string;
+  run_id: string | null;
+  tool_call_id: string | null;
+  kind: "llm" | "search" | "fetch" | "username";
+  host: string;
+  method: string;
+  path: string;
+  body_sha256: string;
+  bytes_out: number;
+  /** Null when no response came. */
+  http_status: number | null;
+  bytes_in: number | null;
+  sent_at: string;
+}
+
+/** Rust writes these rows without announcing them: read along with AGENT_TABLES. */
+export function listEgress(db: SqlDriver, runId: string): Promise<AgentEgress[]> {
+  return db.select<AgentEgress>("SELECT * FROM agent_egress WHERE run_id = ? ORDER BY sent_at, id", [runId]);
+}
+
 // ------------------------------------------------------------------ provenance
 
 export type ProvenanceTable = "entity" | "attribute" | "relation" | "evidence" | "note";

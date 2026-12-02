@@ -11,6 +11,7 @@ import {
   failInterruptedRuns,
   finishToolCall,
   getToolCall,
+  listEgress,
   listMessages,
   listSessions,
   mustGetRun,
@@ -20,7 +21,7 @@ import {
   taintRun,
   type AgentSession,
 } from "./agent";
-import { ConflictError, newId, PermissionError, type Ctx } from "./core";
+import { commit, ConflictError, insertStmt, newId, PermissionError, type Ctx } from "./core";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -153,5 +154,29 @@ describe("tool calls", () => {
     const id = await newCall(run.id);
     await cancelRun(user, run.id);
     expect(await getToolCall(db, id)).toMatchObject({ status: "denied" });
+  });
+});
+
+describe("what left the machine", () => {
+  it("is listed by run, in the order it was sent", async () => {
+    const sent = (id: string, run_id: string, sent_at: string) =>
+      insertStmt("agent_egress", {
+        id,
+        run_id,
+        kind: "llm",
+        host: "api.anthropic.com",
+        method: "POST",
+        path: "/v1/messages",
+        body_sha256: "a".repeat(64),
+        bytes_out: 10,
+        sent_at,
+      });
+    const rows = [
+      sent("b", "r1", "2026-12-02T10:00:02.000Z"),
+      sent("a", "r1", "2026-12-02T10:00:01.000Z"),
+      sent("c", "r2", "2026-12-02T10:00:00.000Z"),
+    ];
+    await commit(user, rows, ["agent_egress"]);
+    expect((await listEgress(db, "r1")).map((e) => e.id)).toEqual(["a", "b"]);
   });
 });
