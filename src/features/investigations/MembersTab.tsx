@@ -19,7 +19,7 @@ import { ROLE_OPTIONS, useMembers } from "./useMembers";
 const NONE: ReadonlySet<string> = new Set();
 
 export function MembersTab({ investigationId }: { investigationId: string }) {
-  const { data } = useMembers(investigationId);
+  const { data, error } = useMembers(investigationId);
   const [text, setText] = useState("");
   const [type, setType] = useState<EntityType | "all">("all");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(NONE);
@@ -54,6 +54,7 @@ export function MembersTab({ investigationId }: { investigationId: string }) {
     { error: "Não foi possível remover da investigação" },
   );
 
+  if (error && !data) return <EmptyState title="Não foi possível ler os membros" description={error.message} />;
   if (!data) return <Spinner className="mx-6 my-4" />;
 
   const ids = [...selection];

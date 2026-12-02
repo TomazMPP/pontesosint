@@ -9,7 +9,7 @@ import { DataTable, type Column } from "@/components/domain/data-table";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, Kbd, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { INVESTIGATION_STATUS_LABEL } from "@/domain/model";
 import { userCtx } from "@/lib/db";
@@ -38,6 +38,7 @@ const TITLE: Column<Row> = {
     <Link
       to={investigationHref(i.id)}
       tabIndex={-1}
+      title={i.title}
       className="rounded-sm font-medium outline-none hover:underline focus-visible:shadow-[inset_0_0_0_1px_var(--ring)]"
     >
       {i.title}
@@ -86,7 +87,7 @@ export function InvestigationsPage() {
   const [text, setText] = useState("");
   const [tableRef, narrow] = useNarrow(600);
 
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["investigations", "all"],
     (db) => listInvestigations(db, { includeDeleted: true }),
     INVESTIGATION_SUMMARY_TABLES,
@@ -160,13 +161,24 @@ export function InvestigationsPage() {
       )}
       <PageBody>
         <div ref={tableRef}>
-          {!data ? (
+          {error && !data ? (
+            <EmptyState
+              icon={<FolderSearch />}
+              title="Não foi possível ler as investigações"
+              description={error.message}
+            />
+          ) : !data ? (
             <Spinner className="mx-6 my-4" />
           ) : data.length === 0 ? (
             <EmptyState
               icon={<FolderSearch />}
               title="Nenhuma investigação ainda"
-              description="Uma investigação reúne membros da base global, notas, evidências e canvas sobre um mesmo propósito."
+              description={
+                <>
+                  Uma investigação reúne membros da base global, notas, evidências e canvas sobre um mesmo propósito.
+                  Também pela paleta, com <Kbd>Ctrl K</Kbd>.
+                </>
+              }
               action={newButton}
             />
           ) : (

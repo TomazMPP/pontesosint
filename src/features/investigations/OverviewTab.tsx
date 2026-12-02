@@ -22,13 +22,15 @@ export type InvestigationTab = "overview" | "members" | "notes" | "evidence" | "
 export function OverviewTab({
   investigation,
   history,
+  historyError,
   onTab,
 }: {
   investigation: Investigation;
   history: AuditEntry[] | undefined;
+  historyError: Error | null;
   onTab: (tab: InvestigationTab) => void;
 }) {
-  const { data: members } = useMembers(investigation.id);
+  const { data: members, error: membersError } = useMembers(investigation.id);
   return (
     <div className="@container">
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 px-6 py-5 @3xl:grid-cols-[minmax(0,1fr)_260px]">
@@ -43,7 +45,11 @@ export function OverviewTab({
               </Button>
             }
           >
-            {members && <MembersByRole members={members} onMore={() => onTab("members")} />}
+            {members ? (
+              <MembersByRole members={members} onMore={() => onTab("members")} />
+            ) : (
+              membersError && <Unread what="os membros" error={membersError} />
+            )}
           </Section>
           <Section
             title="Atividade recente"
@@ -53,7 +59,11 @@ export function OverviewTab({
               </Button>
             }
           >
-            {history && <AuditList entries={history.slice(0, RECENT)} />}
+            {history ? (
+              <AuditList entries={history.slice(0, RECENT)} />
+            ) : (
+              historyError && <Unread what="a atividade" error={historyError} />
+            )}
           </Section>
         </div>
         <div className="flex min-w-0 flex-col gap-6">
@@ -97,6 +107,12 @@ function Section({
 
 const Muted = ({ children }: { children: ReactNode }) => (
   <p className="text-sm text-muted-foreground">{children}</p>
+);
+
+const Unread = ({ what, error }: { what: string; error: Error }) => (
+  <Muted>
+    Não foi possível ler {what}. {error.message}
+  </Muted>
 );
 
 function Prose({ title, text, empty }: { title: string; text: string | null; empty: string }) {
@@ -159,13 +175,14 @@ function pendingText(p: PendingCounts): string {
 }
 
 function PendingSection({ investigationId }: { investigationId: string }) {
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["investigation-page", investigationId, "pending"],
     (db) => investigationPending(db, investigationId),
     [...REVIEW_TABLES, "investigation_entity"],
   );
   return (
     <Section title="Aguardando revisão" count={data?.total}>
+      {error && !data && <Unread what="as propostas" error={error} />}
       {data &&
         (data.total === 0 ? (
           <Muted>Nenhuma proposta pendente.</Muted>
@@ -182,13 +199,14 @@ function PendingSection({ investigationId }: { investigationId: string }) {
 }
 
 function CanvasSection({ investigationId }: { investigationId: string }) {
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["investigation-page", investigationId, "canvases"],
     (db) => investigationCanvases(db, investigationId),
     ["canvas", "canvas_node"],
   );
   return (
     <Section title="Canvas" count={data?.length}>
+      {error && !data && <Unread what="os canvas" error={error} />}
       {data?.length === 0 && <Muted>Nenhum canvas nesta investigação.</Muted>}
       <ul className="-mx-2 flex flex-col">
         {data?.map((c) => (

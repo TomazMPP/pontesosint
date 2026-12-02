@@ -51,13 +51,13 @@ const STATUS_OPTIONS = INVESTIGATION_STATUSES.map((value) => ({ value, label: IN
 
 export function InvestigationPage() {
   const { id = "" } = useParams();
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["investigation-page", id, "summary"],
     (db) => getInvestigationSummary(db, id),
     INVESTIGATION_SUMMARY_TABLES,
   );
-  if (data === undefined) return <Spinner className="mx-6 my-5" />;
-  if (data === null) return <UnknownInvestigation />;
+  if (data === undefined && !error) return <Spinner className="mx-6 my-5" />;
+  if (!data) return <UnknownInvestigation error={error} />;
   if (data.deleted_at) return <DeletedInvestigation investigation={data} />;
   return <OpenInvestigation key={id} investigation={data} />;
 }
@@ -68,14 +68,14 @@ const BackLink = () => (
   </Link>
 );
 
-function UnknownInvestigation() {
+function UnknownInvestigation({ error }: { error: Error | null }) {
   return (
     <Page>
       <PageHeader title="Investigação" />
       <EmptyState
         icon={<FolderSearch />}
-        title="Investigação não encontrada"
-        description="O endereço não corresponde a nenhuma investigação deste banco."
+        title={error ? "Não foi possível ler a investigação" : "Investigação não encontrada"}
+        description={error ? error.message : "O endereço não corresponde a nenhuma investigação deste banco."}
         action={<BackLink />}
       />
     </Page>
@@ -112,7 +112,7 @@ function OpenInvestigation({ investigation }: { investigation: InvestigationSumm
   const tab = TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview";
   const setTab = (next: InvestigationTab) => setParams(next === "overview" ? {} : { tab: next }, { replace: true });
 
-  const { data: history } = useDb(
+  const { data: history, error: historyError } = useDb(
     ["investigation-page", id, "history"],
     (db) => investigationHistory(db, id),
     ["audit_log"],
@@ -126,7 +126,7 @@ function OpenInvestigation({ investigation }: { investigation: InvestigationSumm
     >
       <Header investigation={investigation} />
       <TabsPanel value="overview" className="overflow-auto">
-        <OverviewTab investigation={investigation} history={history} onTab={setTab} />
+        <OverviewTab investigation={investigation} history={history} historyError={historyError} onTab={setTab} />
       </TabsPanel>
       <TabsPanel value="members">
         <MembersTab investigationId={id} />
@@ -138,7 +138,13 @@ function OpenInvestigation({ investigation }: { investigation: InvestigationSumm
         <EvidenceSection investigationId={id} />
       </TabsPanel>
       <TabsPanel value="activity" className="overflow-auto px-6 py-3">
-        {history ? <AuditList entries={history} className="max-w-3xl" /> : <Spinner />}
+        {history ? (
+          <AuditList entries={history} className="max-w-3xl" />
+        ) : historyError ? (
+          <EmptyState title="Não foi possível ler a atividade" description={historyError.message} />
+        ) : (
+          <Spinner />
+        )}
       </TabsPanel>
     </Tabs>
   );
