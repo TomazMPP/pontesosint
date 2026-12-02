@@ -3,7 +3,7 @@
  * sections 8 and 9). The checks are heuristics; failing one only means a
  * person looks before it leaves.
  */
-import { detectSelector, normalizeText } from "@/domain/normalize";
+import { normalizeText } from "@/domain/normalize";
 import type { SearchProvider } from "@/lib/ipc";
 import type { ApprovalSpec, NetworkCheck, RunState } from "./types";
 
@@ -85,11 +85,20 @@ function isDenied(url: string): boolean {
   return DENIED_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
-/** One selector and nothing else: an e-mail, a handle, or something the person typed. */
-function isSelector(query: string, prompts: string[]): boolean {
+/** A handle, an e-mail or a domain: one word, of the characters those have. */
+const WORD_SELECTOR = /^[\p{L}\p{N}._@+-]{1,64}$/u;
+const PHONE = /^\+?[\d\s().-]{7,24}$/;
+
+/** One selector and nothing else, or something the person typed. */
+function isSelector(query: string, { prompts, seenUrls }: RunState): boolean {
   const text = query.trim().replace(/^"(.*)"$/, "$1");
-  if (detectSelector(text) !== null || !/\s/.test(text)) return true;
-  return prompts.some((prompt) => normalizeText(prompt).includes(normalizeText(text)));
+  if (WORD_SELECTOR.test(text) || PHONE.test(text) || seenUrls.has(text)) return true;
+  // As typed but for the case: a looser comparison lets through characters nobody sees.
+  return prompts.some((prompt) => typed(prompt).includes(typed(text)));
+}
+
+function typed(text: string): string {
+  return text.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
 }
 
 // ------------------------------------------------------------------ decisions
@@ -97,7 +106,7 @@ function isSelector(query: string, prompts: string[]): boolean {
 export function searchApproval(query: string, run: RunState): ApprovalSpec | null {
   const checks: NetworkCheck[] = [
     { label: `A consulta tem até ${MAX_QUERY} caracteres`, ok: query.length <= MAX_QUERY },
-    { label: "A consulta é um seletor, ou algo que você escreveu", ok: isSelector(query, run.prompts) },
+    { label: "A consulta é um seletor, ou algo que você escreveu", ok: isSelector(query, run) },
     { label: "Não há trechos da sua base", ok: !hasExcerpt(query, run.localText) },
     { label: "Não há texto codificado", ok: !hasBlob(query) },
   ];

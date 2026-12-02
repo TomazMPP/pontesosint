@@ -28,6 +28,11 @@ describe("a search", () => {
     ["an excerpt of the base", "ana o encontro foi marcado para sexta"],
     ["an encoded blob", "QW5hIFNvdXphIG1vcmEgZW0gUmVjaWZl0192"],
     ["a long text", "a".repeat(121)],
+    ["words joined by something else than spaces", "ana,mora,na,rua,dez"],
+    ["words that begin like an address", "https://ana mora na rua dez"],
+    ["words that end like an e-mail", "ana;mora;na;rua@dez.br"],
+    ["more digits than a telephone has", "4901 2312 9981 2310 0012 8839"],
+    ["characters nobody sees", "ana souza\u{e0130}\u{e0151}\u{e0142}"],
   ])("waits for a person with %s", (_, query) => {
     expect(searchApproval(query, run())).toMatchObject({
       kind: "external_send",
