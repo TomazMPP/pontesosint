@@ -1,0 +1,53 @@
+{
+  "license": "CC-BY-SA-4.0",
+  "about": "Changes to the WhatsMyName dataset (wmn-data.json, kept byte for byte). Sites listed here are never queried.",
+  "disabled": [
+    {
+      "reason": "account_flow",
+      "why": "The entry asks a sign-up, login or name-availability endpoint whether the name is taken. Those endpoints publish nothing; the collection rules forbid using them.",
+      "sites": [
+        "Anime-Planet",
+        "BoardGameGeek",
+        "Buy Me a Coffee",
+        "COLOURlovers",
+        "Cropty",
+        "Discord (User)",
+        "Electrobel",
+        "EPORNER",
+        "Fiverr",
+        "Folkd",
+        "Holopin",
+        "kashipara",
+        "Learn CW Online",
+        "LevelBlue",
+        "Minds",
+        "Mod DB",
+        "Pikabu",
+        "PromoDJ",
+        "Quizlet",
+        "Roblox",
+        "Scratch",
+        "Steemit",
+        "Stripchat",
+        "Tindie",
+        "TryHackMe",
+        "Wikimapia",
+        "Wishlistr",
+        "WordPress.org (Forums)",
+        "WordPress.org (Profiles)",
+        "X",
+        "Znanija"
+      ]
+    },
+    {
+      "reason": "third_party_key",
+      "why": "The entry sends an API key or client id that belongs to someone else.",
+      "sites": ["Disqus", "Imgur"]
+    },
+    {
+      "reason": "breach_lookup",
+      "why": "The entry searches data taken from infected computers. It is not public information and does not show that an account exists.",
+      "sites": ["HudsonRock"]
+    }
+  ]
+}

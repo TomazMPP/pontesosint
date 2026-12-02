@@ -72,6 +72,11 @@ impl Db {
         f(&mut guard)
     }
 
+    /// Current time in the format every table uses.
+    pub fn now(&self) -> AppResult<String> {
+        self.with_conn(|c| Ok(c.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get(0))?))
+    }
+
     /// Applies pending migrations inside one transaction each.
     pub fn migrate(&self) -> AppResult<Vec<String>> {
         self.with_conn(|conn| {

@@ -17,7 +17,7 @@ Fontes: `docs/pesquisa/username-tools.md` e `docs/pesquisa/other-osint-tools.md`
 
 ## 0. Base existente e lacunas
 
-Status: parcial. A base abaixo existe; a camada de coleta não.
+Status: parcial. A base abaixo e o checador em Rust existem; repositório e tela (TypeScript), ainda não.
 
 | Peça | Onde | Status |
 |---|---|---|
@@ -30,7 +30,9 @@ Status: parcial. A base abaixo existe; a camada de coleta não.
 | Atores de máquina (`tool:<run>`, `agent:<run>`) entram como `review_state = 'pending'` e não podem afirmar `fact`, excluir nem revisar | `src/repo/core.ts`, `src/repo/statements.ts`, `src/repo/entities.ts` | implementado |
 | `createEvidence`, `createEntity`, `addAttribute`, `cite` | `src/repo/evidence.ts`, `src/repo/entities.ts`, `src/repo/statements.ts` | implementado |
 | Tabelas `approval` (o comentário de `kind` já lista `external_scan`), `agent_tool_call.permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `agent_run.tainted` | `0001_init.sql` | implementado (só schema) |
-| `reqwest` 0.13.5 (features `rustls`, `json`, `stream`, `http2`, `gzip`, `charset`), `tokio` com feature `process`, `futures-util`, `url` | `src-tauri/Cargo.toml` | dependências presentes, sem uso: `reqwest` só aparece no `From` de `src-tauri/src/error.rs` |
+| `reqwest` 0.13.5 (features `rustls`, `json`, `stream`, `http2`, `gzip`, `charset`), `tokio`, `futures-util`, `url`, `encoding_rs` | `src-tauri/Cargo.toml` | em uso pelo checador (`tokio` com `process` ainda sem uso) |
+| Checador WMN e comandos `wmn_info`, `wmn_scan`, `wmn_cancel` | `src-tauri/src/tools/wmn.rs`, `src-tauri/src/commands.rs` | implementado, com testes |
+| Dataset fixado e overrides | `src-tauri/resources/wmn/` | implementado |
 | CSP com `connect-src` restrito a `ipc: http://ipc.localhost`; capability do webview só com `core:default` e `opener:default` | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json` | implementado |
 | Página Ferramentas | `src/features/tools/ToolsPage.tsx` | placeholder |
 
@@ -39,13 +41,13 @@ Lacunas que o M6 precisa fechar:
 1. **`tool_result.outcome` não aceita `partial`.** O `CHECK` tem `found`, `not_found`, `conflicting`, `blocked`, `rate_limited`, `error`, `skipped`. O SQLite não altera `CHECK`, então uma migração nova recria a tabela.
 2. **Triggers de "sem fato" para ferramentas.** Fechada: a migração `0002_machine_no_fact.sql` cobre `origin = 'tool'` e `updated_by LIKE 'tool%'`.
 3. **Não há repositório TypeScript para `tool_run` e `tool_result`** (proposto: `src/repo/tools.ts`).
-4. **Não há crate de JSON Schema** em `Cargo.toml`. A pesquisa indica o crate `jsonschema`; versão a escolher e verificar antes de adicionar.
+4. **JSON Schema.** Fechada sem crate novo: o arquivo só carrega com o SHA-256 fixado, e o parse tipado (`deny_unknown_fields`) recusa campo desconhecido, ausente ou de outro tipo. Validar o mesmo arquivo contra um schema não acrescentaria nada.
 5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Ainda não tem atribuição.
 6. **`secrets::ALLOWED`** só tem `anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`. Chaves de ferramentas OSINT exigem estender essa lista e o tipo `SecretName` em `src/lib/ipc.ts`.
 
 ## 1. Regras de coleta
 
-Status: planejado (M6). São regras de projeto. Nenhuma é aplicada por código ainda, porque o código de coleta não existe.
+Status: aplicadas no checador WMN (`src-tauri/src/tools/wmn.rs`). Os adaptadores externos ainda não existem; para eles, são regras de projeto.
 
 Regras da especificação:
 
@@ -161,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: planejado (M6). Nada implementado. Os caminhos de arquivo novos citados aqui são propostas.
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). Faltam a migração, o repositório, a tela e a atribuição (3.7, 3.8, 3.10 e 3.11). "Verificar dataset" (3.9) ficou para depois.
 
 ### 3.1 Decisão e motivo
 
@@ -178,9 +180,9 @@ O preço do arquivamento: ninguém mais corrige os dados. Os resultados pioram c
 
 - **Origem fixa:** `https://raw.githubusercontent.com/WebBreacher/WhatsMyName/abcb19d6809f0e963e353819c571133b45b6a106/wmn-data.json`, mais `wmn-data-schema.json` do mesmo commit.
 - **SHA-256:** `a8b8385bee4b4c79f1fcdd458749ec89ba9d8dab94230353d09020b90b436324`, 250.787 bytes. Confere com a pesquisa; reconferido em 2026-12-02 baixando o arquivo do commit fixado.
-- **Empacotamento:** o arquivo vai junto do app (proposta: `src-tauri/resources/wmn/`), embutido com `include_bytes!` como as migrações já são embutidas com `include_str!` em `src-tauri/src/db.rs`, ou como resource do bundle. Nos dois casos, o SHA-256 é verificado ao carregar e por um teste. Hash diferente: o checador não roda.
+- **Empacotamento:** `src-tauri/resources/wmn/`, embutido com `include_bytes!`. O SHA-256 é verificado ao carregar e por um teste. Hash diferente: o checador não roda. `.gitattributes` desliga a conversão de fim de linha nesses arquivos.
 - **Sem atualização pela rede.** Não há upstream para atualizar.
-- **Validação em três passos:** hash, depois o JSON Schema do próprio projeto (draft-07, quatro chaves obrigatórias no topo: `license`, `authors`, `categories`, `sites`, com `additionalProperties: false`), depois parse tipado com serde.
+- **Validação em dois passos:** hash, depois parse tipado com serde (`deny_unknown_fields`).
 - **Overrides em arquivo separado** (`wmn-overrides.json`, CC BY-SA 4.0), nunca editando o original. Isso mantém o "o que mudamos" exigido pela licença (seção 3.11).
 
 Conteúdo do arquivo fixado (contado em 2026-12-02):
@@ -200,13 +202,25 @@ Conteúdo do arquivo fixado (contado em 2026-12-02):
 | 3xx em `m_code` / `e_code` | 64 / 3 (67 entradas) | Proibido seguir redirect |
 | `uri_check` com `http://` | 6 | O nome de usuário trafegaria sem TLS |
 
+**Entradas desligadas.** `wmn-overrides.json` e a política do motor deixam 46 das 691 entradas fora de qualquer execução. As outras 645 podem ser consultadas, 36 delas NSFW. Um teste confere que todo nome em overrides existe no dataset.
+
+| Motivo (`tool_result.detail`) | Entradas | O que é |
+|---|---|---|
+| `account_flow` | 31 | A entrada pergunta a um endpoint de cadastro, login ou nome disponível. A seção 1 proíbe |
+| `third_party_key` | 2 | Disqus e Imgur: a URL leva a chave de API de outra pessoa |
+| `breach_lookup` | 1 | HudsonRock: consulta dados de computadores infectados; não é fonte pública nem indica conta |
+| `no_tls` | 6 | `http://` |
+| `header_not_reviewed` | 4 | Cabeçalho fora da allow-list (seção 3.4) |
+| `captcha` | 1 | `protection: captcha` |
+| `invalid_entry` | 1 | `valid: false` |
+
 A pesquisa fala em "67 `m_code` values and 3 `e_code` values" com 3xx. A contagem correta é 64 em `m_code` e 3 em `e_code`, 67 entradas no total.
 
 ### 3.3 Algoritmo
 
 Segue o README do WMN:
 
-1. **Validar a entrada** antes de tudo (proposta): rejeitar caracteres de controle, espaço, `/`, `?`, `#`, `%`, `"` e `\`, e impor um tamanho máximo. A substituição do passo 3 é textual, então um nome com esses caracteres alteraria a URL ou quebraria o JSON do `post_body`.
+1. **Validar a entrada** antes de tudo: até 64 caracteres, só letras e dígitos (Unicode), ponto, hífen, sublinhado e `@`, com ao menos uma letra ou dígito. A substituição do passo 3 é textual, então outros caracteres alterariam a URL ou quebrariam o JSON do `post_body`. Quando o nome entra no host (21 entradas), só vale um rótulo de DNS em ASCII; senão a entrada vira `skipped` com `invalid_for_site`. Depois da troca, a URL precisa ser `https`, com host e sem usuário ou senha.
 2. Remover do nome cada caractere de `strip_bad_char`, um a um.
 3. Trocar `{account}` por substituição simples de string em `uri_check` e `post_body`. Não usar motor de template: muitos `post_body` são JSON.
 4. Com `post_body`, enviar POST com o corpo e os `headers` filtrados (seção 3.4). Sem `post_body`, enviar GET, ainda com os `headers` filtrados.
@@ -219,15 +233,15 @@ Segue o README do WMN:
 | Redirect | `reqwest::redirect::Policy::none()`; gravar o `Location` em `tool_result.detail` | 67 entradas usam 3xx como código de "existe" ou "não existe". O checker arquivado seguia redirects, o que não serve para essas entradas |
 | User-agent | Um só, fixo e honesto: `Mozilla/5.0 (compatible; PontesOSINT/<versão>)` | Sem rotação e sem imitar navegador. Aceitamos que os 4 sites marcados `protection: user-agent` voltem muitas vezes sem resposta útil |
 | `User-Agent` da entrada | Substituído pelo nosso | 12 entradas trazem UA próprio (11 strings de Firefox e 1 de curl). Mandar esses valores seria imitar um navegador |
-| Outros cabeçalhos da entrada (proposta) | Allow-list: `content-type`, `accept`, `accept-language`. Os demais (`host`, `origin`, `referer`, `te`, `cache-control`, `cookie`, `x-tool`, `x-vt-anti-abuse-header`) só depois de revisão registrada em `wmn-overrides.json`; sem revisão, a entrada vira `skipped` | A entrada do VirusTotal manda `x-vt-anti-abuse-header`, um token anti-abuso da interface web deles: imitá-lo é evasão. A do Showup.tv manda `cookie: accept_rules=true` (consentimento, site NSFW) |
-| `http://` (proposta) | As 6 entradas sem TLS ficam desligadas até serem corrigidas para `https://` em overrides, depois de testadas | O nome investigado trafegaria em claro |
+| Outros cabeçalhos da entrada | Allow-list: `content-type`, `accept`, `accept-language`. Os demais (`host`, `origin`, `referer`, `te`, `cache-control`, `cookie`, `x-tool`, `x-vt-anti-abuse-header`) fazem a entrada virar `skipped` (`header_not_reviewed`) | A entrada do VirusTotal manda `x-vt-anti-abuse-header`, um token anti-abuso da interface web deles: imitá-lo é evasão. A do Showup.tv manda `cookie: accept_rules=true` (consentimento, site NSFW) |
+| `http://` | As 6 entradas sem TLS ficam desligadas (`no_tls`) | O nome investigado trafegaria em claro |
 | TLS | rustls com verificação sempre ligada; sem imitar fingerprint | O Blackbird desliga a verificação; Maigret e Naminter imitam o Chrome |
-| Concorrência | 8 a 16 requisições simultâneas no total, 1 por host | Valores da pesquisa |
-| Timeout | 15 a 20 s por requisição | Valores da pesquisa |
-| Orçamento da execução (proposta) | Uma requisição por site selecionado, mais no máximo uma repetição após `Retry-After`, e um teto de tempo para a execução inteira, a definir. Imposto no Rust | A rede passa só pelo Rust, com allow-lists, orçamentos e log de proveniência. Uma varredura completa faz cerca de 690 requisições |
+| Concorrência | 12 requisições simultâneas no total, 1 por host, com 500 ms entre duas do mesmo host | Dentro da faixa da pesquisa |
+| Timeout | 20 s por requisição, 10 s para conectar | Dentro da faixa da pesquisa |
+| Orçamento da execução | Uma requisição por site selecionado, mais no máximo uma repetição após `Retry-After`. Teto de 15 minutos; o que sobrar vira `skipped` com `run_timeout`. Uma execução por vez. Imposto no Rust | A rede passa só pelo Rust, com allow-lists, orçamentos e log de proveniência. Uma varredura completa, sem NSFW, pergunta a até 609 sites |
 | Corpo | Teto de 2 MB, lido por stream (feature `stream`). O teto vale para o corpo descomprimido, porque `gzip` está habilitado no `reqwest`. Acima do teto: `error` | Evita bombas de compressão e respostas enormes |
-| 429, 503 ou marcador de desafio | `rate_limited` ou `blocked`. `Retry-After` é respeitado no máximo uma vez, com teto de espera a definir | Nunca trocar de IP |
-| Proxy | Opcional: um proxy fixo configurado pelo usuário, para segurança operacional, nunca rotacionado | Exceção única da regra de proxies |
+| 429, 503 ou marcador de desafio | `rate_limited` ou `blocked`. `Retry-After` é respeitado no máximo uma vez, e só até 10 s | Nunca trocar de IP |
+| Proxy | Nenhum por enquanto: o cliente ignora também o proxy do sistema. Depois, um proxy fixo configurado pelo usuário, para segurança operacional, nunca rotacionado | Exceção única da regra de proxies |
 | Fallback | Nenhum: sem navegador headless, sem captcha | O checker arquivado reabria sites bloqueados num Playwright headless: isso é evasão |
 
 Marcadores de bloqueio reaproveitados do checker arquivado (só a detecção, não a evasão):
@@ -244,12 +258,12 @@ Oito categorias, inspiradas nas do Naminter. Notação: "condição de existe" =
 |---|---|---|
 | `found` | Condição de existe vale; condição de não existe não vale | `tool_result`, evidência do corpo, conta pendente com `claim` (seção 3.8) |
 | `not_found` | Condição de não existe vale; condição de existe não vale. Com `m_string` vazio (31 entradas), o status decide sozinho | Só `tool_result` |
-| `conflicting` | As duas condições valem ao mesmo tempo (possível nas 169 entradas com `e_code == m_code`) | `tool_result` e evidência do corpo, para triagem manual |
-| `partial` | Só metade de uma condição: o status bate mas a string falta, ou o contrário. `detail` registra o lado (`partial_found` ou `partial_missing`) | `tool_result` e evidência do corpo, para triagem manual |
-| `blocked` | Marcador de desafio (seção 3.4), ou 403 com esses sinais | Só `tool_result`; nenhuma tentativa por outro caminho |
+| `conflicting` | As duas condições valem ao mesmo tempo (possível nas 169 entradas com `e_code == m_code`). Com códigos iguais e uma das strings vazia, a vazia só vale quando a outra falta | `tool_result` e evidência do corpo, para triagem manual |
+| `partial` | Só metade de uma condição: o status bate mas a string falta, ou o contrário. `detail` registra o lado (`partial_found`, `partial_missing` ou `partial_both`) | `tool_result` e evidência do corpo, para triagem manual |
+| `blocked` | `cf-mitigated` ou título de desafio, sempre. Marcador no corpo, com 401, 403, 429 ou 503, ou quando nenhuma condição vale. 401, 403 ou 451 sem marcador, quando a entrada não usa esse status | Só `tool_result`; nenhuma tentativa por outro caminho |
 | `rate_limited` | 429, ou 503 com `Retry-After`, depois de no máximo uma nova tentativa | Só `tool_result` |
 | `error` | Falha de rede, DNS, TLS, timeout, corpo acima do teto. Também a resposta que não bate com nada (o "Unknown" do WMN), com `detail = 'unexpected_response'` | Só `tool_result` |
-| `skipped` | `valid: false`, NSFW sem opt-in, categoria fora do filtro, entrada desligada por política (cabeçalho não revisado, `http://`, `protection: captcha`), cancelamento | `tool_result` com o motivo em `detail` |
+| `skipped` | `valid: false`, NSFW sem opt-in, categoria fora do filtro, entrada desligada (seção 3.2), nome que não serve para o site, cancelamento, teto de tempo | `tool_result` com o motivo em `detail` |
 
 `partial` exige a migração da lacuna 1 (seção 0). O conjunto de categorias é fixo; não há categoria `unknown`.
 
@@ -277,7 +291,7 @@ Os triggers `evidence_hash_immutable` e `evidence_collected_immutable` já imped
 Fluxo proposto, mantendo uma única camada de repositórios:
 
 1. TypeScript cria o `tool_run` (`status = 'running'`) e obtém o `run_id`.
-2. Um comando Rust executa o checador com esse `run_id`, grava os corpos no cofre e transmite as observações por `tauri::ipc::Channel`.
+2. Um comando Rust executa o checador com esse `run_id`, grava no cofre os corpos de `found`, `conflicting` e `partial` e transmite as observações por `tauri::ipc::Channel`. O manifesto sai mesmo quando a execução é cancelada.
 3. TypeScript grava evidências, `tool_result`, contas, afirmações e citações pelos repositórios, com auditoria, e fecha o `tool_run` com `stats`.
 
 ### 3.8 Contas: `claim` pendente, nunca `fact`, nunca vínculo automático
@@ -310,9 +324,9 @@ Status: planejado (M6).
 
 ### 3.10 Interface
 
-Status: planejado (M6 para comando e tela; M7 para o agente).
+Status: comandos prontos; tela no M6; agente no M7.
 
-- **Comando Tauri** (proposta: `wmn_scan`) recebe `run_id`, nome e opções, e transmite observações por `Channel`. A pesquisa de stack indica `Channel` para progresso de jobs. Um comando de cancelamento acompanha.
+- **Comandos Tauri** (implementados): `wmn_scan` recebe só o `run_id` e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
 - **Tela:** `src/features/tools/ToolsPage.tsx` ganha formulário, tabela de resultados por categoria e triagem.
 - **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; a varredura só existe no app desktop.
 - **Agente (M7):** ferramenta `username_scan` com `agent_tool_call.permission = 'network'`. Cria uma `approval` com `kind = 'external_scan'` e confirma por `native_confirm`. O agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos.
@@ -358,8 +372,8 @@ http://creativecommons.org/licenses/by-sa/4.0/ or send a letter to
 Creative Commons, PO Box 1866, Mountain View, CA 94042, USA.
 
 Autores: [array "authors" do dataset, sem alteração]
-Modificações: nenhuma no arquivo original. Correções e sites novos ficam em
-wmn-overrides.json, também sob CC BY-SA 4.0: [resumo das mudanças].
+Modificações: nenhuma no arquivo original. wmn-overrides.json, também sob
+CC BY-SA 4.0, lista os 34 sites que este app não consulta e por quê.
 Dados fornecidos sem garantias (Seção 5 da licença). Segundo o próprio
 projeto, os dados "will get less accurate over time".
 ```
@@ -633,4 +647,3 @@ Status: planejado (pós-MVP). Vale quando o primeiro processo externo for integr
 - Limiares de distância de Hamming para hash perceptual (heurística UNVERIFIED).
 - Qualidade do crate `pdqhash` (UNVERIFIED).
 - Texto exato do FAQ da FSF sobre agregação (a pesquisa não conseguiu carregar a página).
-- Versão do crate `jsonschema` a adotar (não escolhida).

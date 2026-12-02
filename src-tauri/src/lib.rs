@@ -2,6 +2,7 @@ mod commands;
 mod db;
 mod error;
 mod secrets;
+mod tools;
 mod vault;
 
 use tauri::Manager;
@@ -17,7 +18,7 @@ pub fn run() {
             let db = db::Db::open(&data_dir.join("pontesosint.db"))?;
             db.migrate()?;
             let vault = vault::Vault::new(data_dir.join("vault"))?;
-            app.manage(commands::AppState { db, vault, data_dir });
+            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -31,6 +32,9 @@ pub fn run() {
             commands::secret_set,
             commands::secret_delete,
             commands::secret_status,
+            commands::wmn_info,
+            commands::wmn_scan,
+            commands::wmn_cancel,
             commands::native_confirm,
             commands::app_info,
         ])

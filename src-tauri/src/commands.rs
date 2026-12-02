@@ -1,26 +1,31 @@
 //! Tauri commands exposed to the webview.
 //!
 //! The webview has no filesystem, shell or network permissions of its own.
-//! Everything that touches the disk, the OS keychain or (later) the network
-//! goes through these commands, which validate their inputs.
+//! Everything that touches the disk, the OS keychain or the network goes
+//! through these commands, which validate their inputs.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value as Json;
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tokio::sync::watch;
 
 use crate::db::{Db, ExecResult, Row, Statement};
 use crate::error::{AppError, AppResult};
 use crate::secrets;
+use crate::tools::wmn;
 use crate::vault::{StoredBlob, Vault, mime_from_name};
 
 pub struct AppState {
     pub db: Db,
     pub vault: Vault,
     pub data_dir: PathBuf,
+    /// Stops the username scan in progress, if any.
+    pub scan: Mutex<Option<watch::Sender<bool>>>,
 }
 
 // ------------------------------------------------------------------ database
@@ -133,6 +138,55 @@ pub async fn secret_status() -> AppResult<Vec<SecretStatus>> {
         .iter()
         .map(|&name| Ok(SecretStatus { name, configured: secrets::get(name)?.is_some() }))
         .collect()
+}
+
+// ------------------------------------------------------------------ tools
+
+/// Scope, rules and attribution of the username checker.
+#[tauri::command]
+pub async fn wmn_info() -> AppResult<wmn::Info> {
+    wmn::info()
+}
+
+/// Runs the scan described by a `tool_run` row that is `running`.
+#[tauri::command]
+pub async fn wmn_scan(
+    state: State<'_, AppState>,
+    run_id: String,
+    on_event: Channel<wmn::Event>,
+) -> AppResult<wmn::Summary> {
+    /// Frees the slot however the scan ends.
+    struct Slot<'a>(&'a Mutex<Option<watch::Sender<bool>>>);
+    impl Drop for Slot<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut scan) = self.0.lock() {
+                *scan = None;
+            }
+        }
+    }
+
+    let input = wmn::run_input(&state.db, &run_id)?;
+    let (stop, stopped) = watch::channel(false);
+    {
+        let mut scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+        if scan.is_some() {
+            return Err(AppError::msg("Já há uma busca por nome de usuário em andamento."));
+        }
+        *scan = Some(stop);
+    }
+    let _slot = Slot(&state.scan);
+    // A closed window does not undo requests already made: keep recording.
+    let emit = |e| {
+        let _ = on_event.send(e);
+    };
+    wmn::scan(&state.db, &state.vault, &run_id, &input, stopped, emit).await
+}
+
+/// Asks the scan in progress to stop. Sites not yet asked are reported as skipped.
+#[tauri::command]
+pub async fn wmn_cancel(state: State<'_, AppState>) -> AppResult<bool> {
+    let scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    Ok(scan.as_ref().is_some_and(|stop| stop.send(true).is_ok()))
 }
 
 // ------------------------------------------------------------------ misc

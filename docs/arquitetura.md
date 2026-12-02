@@ -355,11 +355,11 @@ Status: implementado.
 
 ### Rede
 
-Status: planejado (M6, M7). Hoje o app não faz nenhuma chamada de rede;
-`reqwest` só aparece no tipo de erro. O plano: toda rede sai do Rust, com allow-list de
-hosts por ferramenta e por provedor, orçamento por execução, sem seguir
-redirects no checador, um user-agent honesto e registro em `tool_run` e
-`tool_result`.
+Status: parcial. Toda rede sai do Rust. A única chamada que existe é a do
+checador de nomes de usuário (`src-tauri/src/tools/wmn.rs`): os hosts vêm do
+dataset fixado por hash, há orçamento por execução, redirects não são
+seguidos, o user-agent é honesto e nada sai sem um `tool_run` em
+`status = 'running'`. Provedores de IA entram no M7.
 
 ### Regras do escopo que a arquitetura precisa garantir
 

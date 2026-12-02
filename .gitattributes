@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+# Pinned by hash: no end-of-line conversion.
+src-tauri/resources/wmn/*.json -text
