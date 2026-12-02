@@ -289,29 +289,39 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** Keeps the old object when nothing in it changed, so memoized cards stay put. */
-function keep<T extends Record<string, unknown>>(old: T | undefined, next: T): T {
+function keep<T extends object>(old: T | undefined, next: T): T {
   if (!old) return next;
-  return Object.keys(next).every((key) => sameValue(old[key], next[key])) ? old : next;
+  return (Object.keys(next) as (keyof T)[]).every((key) => sameValue(old[key], next[key])) ? old : next;
 }
+
+/** The old list, when nothing in it changed. */
+function keepList<T>(old: T[], next: T[]): T[] {
+  return sameValue(old, next) ? old : next;
+}
+
+const samePlace = (a: XYPosition, b: XYPosition) => a.x === b.x && a.y === b.y;
 
 /** New data over what is on the screen: selection stays, and so does what is being moved. */
 export function mergeNodes(shown: FlowNode[], next: FlowNode[], held: (id: string) => boolean): FlowNode[] {
   const byId = new Map(shown.map((n) => [n.id, n]));
-  return next.map((n) => {
+  const merged = next.map((n) => {
     const old = byId.get(n.id);
     if (!old) return n;
-    return { ...old, ...n, data: keep(old.data, n.data), position: held(n.id) ? old.position : n.position };
+    const position = held(n.id) || samePlace(old.position, n.position) ? old.position : n.position;
+    return keep(old, { ...old, ...n, data: keep(old.data, n.data), position });
   });
+  return keepList(shown, merged);
 }
 
 export function mergeEdges(shown: FlowEdge[], next: FlowEdge[]): FlowEdge[] {
   const byId = new Map(shown.map((e) => [e.id, e]));
-  return next.map((e) => {
+  const merged = next.map((e) => {
     const old = byId.get(e.id);
     if (!old || old.type !== e.type) return e;
     const data = keep<Record<string, unknown>>(old.data, e.data!);
-    return { ...e, selected: old.selected, data } as FlowEdge;
+    return keep(old, { ...old, ...e, data } as FlowEdge);
   });
+  return keepList(shown, merged);
 }
 
 /** Where a moving node is between two places; `t` goes from 0 to 1. */

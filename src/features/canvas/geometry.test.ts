@@ -21,13 +21,13 @@ describe("edgeLine", () => {
   });
 
   it("reaches the dots instead of the cards when the zoom is far out", () => {
-    const line = edgeLine(left, right, { dots: true });
+    const line = edgeLine({ ...left, dot: true }, { ...right, dot: true });
     expect(line.from).toEqual({ x: 124, y: 28 });
     expect(line.to).toEqual({ x: 476, y: 28 });
   });
 
   it("bends to the side and arrives from there", () => {
-    const line = edgeLine(left, right, { bend: 40 });
+    const line = edgeLine(left, right, 40);
     expect(line.middle.y).toBeGreaterThan(28);
     expect(line.path).toContain("Q");
     expect(line.angle).toBeLessThan(0);

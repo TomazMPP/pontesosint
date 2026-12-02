@@ -207,6 +207,13 @@ describe("new data over the screen", () => {
     expect(mergedEdges[0].data).toBe(edges[0].data);
   });
 
+  it("gives back the same lists when nothing changed", () => {
+    const shown = buildView(before);
+    const next = buildView({ ...before });
+    expect(mergeNodes(shown.nodes, next.nodes, () => false)).toBe(shown.nodes);
+    expect(mergeEdges(shown.edges, next.edges)).toBe(shown.edges);
+  });
+
   it("does not pull back what is still being moved", () => {
     const shown = buildView(before).nodes.map((n) => ({ ...n, position: { x: 50, y: 50 } }));
     const merged = mergeNodes(shown, buildView(before).nodes, (id) => id === "n-ana");

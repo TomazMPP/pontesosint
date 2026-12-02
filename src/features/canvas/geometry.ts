@@ -5,6 +5,12 @@ import type { Box } from "@/domain/canvas-layout";
 /** Radius of the dot that stands for a node when the zoom is far out. */
 export const DOT_RADIUS = 20;
 
+/** A node as an edge sees it. */
+export interface End extends Box {
+  /** Drawn as a dot in the middle of its box. */
+  dot?: boolean;
+}
+
 /** Room between the line and the node it reaches. */
 const GAP = 4;
 
@@ -41,8 +47,7 @@ export interface Line {
  * The line between two nodes, from border to border. `bend` moves the middle
  * sideways, so that an annotation does not lie on top of a relation.
  */
-export function edgeLine(source: Box, target: Box, opts: { dots?: boolean; bend?: number } = {}): Line {
-  const { dots = false, bend = 0 } = opts;
+export function edgeLine(source: End, target: End, bend = 0): Line {
   const a = centerOf(source);
   const b = centerOf(target);
   const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -50,9 +55,9 @@ export function edgeLine(source: Box, target: Box, opts: { dots?: boolean; bend?
     x: (a.x + b.x) / 2 - ((b.y - a.y) / length) * bend,
     y: (a.y + b.y) / 2 + ((b.x - a.x) / length) * bend,
   };
-  const end = dots ? circlePoint : borderPoint;
-  const from = end(source, bend ? control : b);
-  const to = end(target, bend ? control : a);
+  const reach = (end: End, toward: XYPosition) => (end.dot ? circlePoint(end, toward) : borderPoint(end, toward));
+  const from = reach(source, bend ? control : b);
+  const to = reach(target, bend ? control : a);
   const before = bend ? control : from;
   const middle = bend
     ? { x: (from.x + 2 * control.x + to.x) / 4, y: (from.y + 2 * control.y + to.y) / 4 }
