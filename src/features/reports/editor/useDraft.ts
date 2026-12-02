@@ -93,7 +93,7 @@ export function useDraft(report: Report, editor: Editor): OpenDraft {
 export interface LiveReport {
   issues: ReportIssue[] | undefined;
   preview: ReportPreview | undefined;
-  error: unknown;
+  error: Error | null;
 }
 
 const READ_TABLES = [

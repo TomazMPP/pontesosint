@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDb } from "@/app/query";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/misc";
+import { ReadError, Spinner } from "@/components/ui/misc";
 import type { TimelineItem, TimelineNode } from "@/domain/report/doc";
 import { formatDate } from "@/lib/utils";
 import { timelineOptions, type TimelineOption } from "@/repo/report-editor";
@@ -15,9 +15,9 @@ const MAX_ITEMS = 1000;
 const keyOf = (item: TimelineItem) => `${item.table}:${item.id}`;
 
 /** What the node already holds and is no longer offered stays listed, so it can be removed. */
-function useOptions(attrs: Attrs | null, investigationId: string): TimelineOption[] | undefined {
+function useOptions(attrs: Attrs | null, investigationId: string) {
   const { preview } = useReportView();
-  const { data } = useDb(["report-timeline", investigationId], (db) => timelineOptions(db, investigationId), [
+  const { data, error } = useDb(["report-timeline", investigationId], (db) => timelineOptions(db, investigationId), [
     "attribute",
     "relation",
     "entity",
@@ -25,20 +25,21 @@ function useOptions(attrs: Attrs | null, investigationId: string): TimelineOptio
     "investigation_entity",
     "investigation_evidence",
   ]);
-  if (!data) return undefined;
+  if (!data) return { options: undefined, error };
   const offered = new Set(data.map((o) => keyOf(o.item)));
   const others = (attrs?.items ?? []).filter((item) => !offered.has(keyOf(item)));
-  return [
+  const options: TimelineOption[] = [
     ...data,
     ...others.map((item) => {
       const event = preview && timelineEvent(preview.data, item);
       return { item, date: event?.date ?? null, text: event?.text ?? "Item não encontrado" };
     }),
   ];
+  return { options, error: null };
 }
 
 export function TimelineForm({ attrs, investigationId, onSubmit }: NodeFormProps<Attrs>) {
-  const options = useOptions(attrs, investigationId);
+  const { options, error } = useOptions(attrs, investigationId);
   const [chosen, setChosen] = useState(() => new Set(attrs?.items.map(keyOf)));
   const items = (options ?? []).map((o) => o.item).filter((item) => chosen.has(keyOf(item)));
 
@@ -57,7 +58,8 @@ export function TimelineForm({ attrs, investigationId, onSubmit }: NodeFormProps
       valid={items.length > 0 && items.length <= MAX_ITEMS}
       onSubmit={() => onSubmit({ items })}
     >
-      {!options && <Spinner />}
+      {!options &&
+        (error ? <ReadError title="Não foi possível ler os itens" error={error} className="py-6" /> : <Spinner />)}
       {options?.length === 0 && (
         <p className="text-sm text-muted-foreground">A investigação ainda não tem nada com data.</p>
       )}

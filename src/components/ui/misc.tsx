@@ -44,8 +44,20 @@ export function Separator({ className, vertical }: { className?: string; vertica
 }
 
 /** In place of something that could not be read. */
-export function ReadError({ title, error, className }: { title: string; error: Error; className?: string }) {
-  return <EmptyState title={title} description={`Nada foi alterado. ${error.message}`} className={className} />;
+export function ReadError({
+  title,
+  error,
+  action,
+  className,
+}: {
+  title: string;
+  error: Error;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <EmptyState title={title} description={`Nada foi alterado. ${error.message}`} action={action} className={className} />
+  );
 }
 
 export function EmptyState({

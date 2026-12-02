@@ -1,7 +1,7 @@
 /** A frozen version, as the exporters print it. */
 import type { ReactNode } from "react";
 import { useDb } from "@/app/query";
-import { Spinner } from "@/components/ui/misc";
+import { ReadError, Spinner } from "@/components/ui/misc";
 import { coverFields, type ReportIR } from "@/domain/report/ir";
 import { exportIr } from "@/repo/reports";
 import { Inlines, IRBlocks } from "./IRView";
@@ -72,12 +72,6 @@ export function VersionView({ reportId, version }: { reportId: string; version: 
     (db) => exportIr(db, reportId, version),
     ["report_version", "evidence"],
   );
-  if (error) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        Não foi possível abrir a versão. {error.message}
-      </p>
-    );
-  }
+  if (error) return <ReadError title="Não foi possível abrir a versão" error={error} />;
   return ir ? <Version ir={ir} /> : <Spinner />;
 }

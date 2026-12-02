@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useDb } from "@/app/query";
 import { EntityPicker, type PickedEntity } from "@/components/domain/entity-picker";
 import { Field } from "@/components/ui/input";
+import { ReadError } from "@/components/ui/misc";
 import { propLabel } from "@/domain/model";
 import type { EntityCardNode } from "@/domain/report/doc";
 import { ATTRIBUTE_TABLES, listAttributes } from "@/repo/statements";
@@ -11,14 +12,14 @@ import { CheckRow, NodeForm, type NodeFormProps } from "./NodeForm";
 type Attrs = EntityCardNode["attrs"];
 
 /** Properties with an accepted value, which are the ones a card shows. */
-function useAcceptedProps(investigationId: string, entityId: string | undefined): string[] {
-  const { data = [] } = useDb(
+function useAcceptedProps(investigationId: string, entityId: string | undefined) {
+  const { data = [], error } = useDb(
     ["report-card-props", investigationId, entityId ?? ""],
     (db) => listAttributes(db, entityId ?? "", { investigationId }),
     ATTRIBUTE_TABLES,
     { enabled: entityId !== undefined },
   );
-  return [...new Set(data.filter((a) => a.review_state === "accepted").map((a) => a.prop))];
+  return { props: [...new Set(data.filter((a) => a.review_state === "accepted").map((a) => a.prop))], error };
 }
 
 export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormProps<Attrs>) {
@@ -28,7 +29,7 @@ export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormPro
     return known ? { id: known.id, label: known.label, type: known.type } : null;
   });
   const [chosen, setChosen] = useState<string[] | null>(attrs?.fields ?? null);
-  const props = useAcceptedProps(investigationId, entity?.id);
+  const { props, error } = useAcceptedProps(investigationId, entity?.id);
   const all = [...new Set([...(chosen ?? []), ...props])];
   // A new card starts with everything it can show.
   const fields = chosen ?? props;
@@ -51,7 +52,8 @@ export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormPro
           investigationId={investigationId}
         />
       </Field>
-      {entity && (
+      {entity && error && <ReadError title="Não foi possível ler os atributos" error={error} className="py-4" />}
+      {entity && !error && (
         <fieldset className="flex flex-col">
           <legend className="pb-1 text-xs font-medium text-muted-foreground">Atributos</legend>
           {all.length === 0 && (
