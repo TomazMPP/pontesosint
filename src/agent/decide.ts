@@ -77,4 +77,7 @@ function card(value: unknown): string {
 
 const oneLine = (text: string) => visible(text).replace(/\s+/g, " ");
 
-const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (continua no painel)`);
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")}… (continua no painel)`;
+}

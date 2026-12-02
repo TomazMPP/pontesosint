@@ -133,6 +133,14 @@ describe("approving", () => {
     expect(h.dialogs[0].message).toMatch(/x… \(continua no painel\)\nStatus/);
   });
 
+  it("never cuts a character of the dialog in half, which the native side refuses", async () => {
+    await updateAttribute(h.user, attributeId, { value: "x".repeat(299) + "\u{1f600}" });
+    const runId = await ask(calls([askFact()]));
+    h.answer = false;
+    await h.runner.decide((await onlyApproval(runId)).id, { status: "approved" });
+    expect(() => encodeURIComponent(h.dialogs[0].message)).not.toThrow();
+  });
+
   it("refuses when the target changed after the request", async () => {
     const runId = await ask(calls([askFact()]));
     const approval = await onlyApproval(runId);
