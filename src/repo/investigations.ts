@@ -4,7 +4,7 @@
  */
 import type { SqlDriver } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
-import type { Investigation, MemberRole } from "@/domain/model";
+import { MEMBER_ROLES, type Entity, type Investigation, type MemberRole } from "@/domain/model";
 import { membershipStmts } from "./entities";
 import { evidenceMembershipStmts } from "./evidence";
 import { PENDING_ATTRIBUTE, PENDING_RELATION, type PendingCounts } from "./review";
@@ -282,6 +282,31 @@ export async function memberRoles(db: SqlDriver, investigationId: string) {
     [investigationId],
   );
   return new Map(rows.map((r) => [r.entity_id, r.role]));
+}
+
+export interface RoleMembers {
+  role: MemberRole;
+  total: number;
+  /** The most recently changed ones, up to the limit asked for. */
+  members: Pick<Entity, "id" | "type" | "label">[];
+}
+
+/** How many members each role has, with the first ones. Roles nobody has and deleted entities are left out. */
+export async function membersByRole(db: SqlDriver, investigationId: string, perRole: number): Promise<RoleMembers[]> {
+  const rows = await db.select<RoleMembers["members"][number] & { role: MemberRole; total: number }>(
+    `SELECT id, type, label, role, total FROM (
+       SELECT e.id, e.type, e.label, ie.role,
+         count(*) OVER (PARTITION BY ie.role) AS total,
+         row_number() OVER (PARTITION BY ie.role ORDER BY e.updated_at DESC, e.id) AS n
+       FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
+       WHERE ie.investigation_id = ? AND e.deleted_at IS NULL)
+     WHERE n <= ? ORDER BY n`,
+    [investigationId, perRole],
+  );
+  return MEMBER_ROLES.flatMap((role) => {
+    const members = rows.filter((r) => r.role === role);
+    return members.length > 0 ? [{ role, total: members[0].total, members }] : [];
+  });
 }
 
 export async function addEvidenceToInvestigation(ctx: Ctx, investigationId: string, evidenceIds: string[]) {

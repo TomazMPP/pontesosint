@@ -11,6 +11,7 @@ import {
   investigationCanvases,
   investigationPending,
   memberRoles,
+  membersByRole,
   removeFromInvestigation,
   restoreInvestigation,
   setMemberRole,
@@ -100,6 +101,32 @@ describe("batch membership", () => {
     await addToInvestigation(user, a.id, [ana.id]);
     await expect(setMemberRole(agent, a.id, [ana.id], "subject")).rejects.toBeInstanceOf(PermissionError);
     await expect(removeFromInvestigation(agent, a.id, [ana.id])).rejects.toBeInstanceOf(PermissionError);
+  });
+});
+
+describe("membersByRole", () => {
+  it("counts every live member of a role beyond the ones it lists", async () => {
+    const a = await investigation("Caso A");
+    const related = [await entity("Ana"), await entity("Bia"), await entity("Caio"), await entity("Davi")];
+    const site = await entity("exemplo.com", "domain");
+    await addToInvestigation(user, a.id, related.map((e) => e.id));
+    await addToInvestigation(user, a.id, [site.id], "subject");
+    const other = await investigation("Caso B");
+    await addToInvestigation(user, other.id, [site.id], "reference");
+    await deleteEntity(user, related[0].id);
+
+    const groups = await membersByRole(db, a.id, 2);
+
+    expect(groups.map((g) => [g.role, g.total, g.members.length])).toEqual([
+      ["subject", 1, 1],
+      ["related", 3, 2],
+    ]);
+    expect(groups[0].members[0]).toMatchObject({ id: site.id, type: "domain", label: "exemplo.com" });
+    expect(groups[1].members.map((m) => m.id)).not.toContain(related[0].id);
+  });
+
+  it("is empty without members", async () => {
+    expect(await membersByRole(db, (await investigation("Caso A")).id, 8)).toEqual([]);
   });
 });
 

@@ -1,13 +1,13 @@
 import { useAction, useDb } from "@/app/query";
 import { investigationHref } from "@/app/links";
 import type { SqlDriver } from "@/lib/db/driver";
-import { INVESTIGATION_STATUS_LABEL, MEMBER_ROLE_LABEL, MEMBER_ROLES, type Entity } from "@/domain/model";
-import { listEntities } from "@/repo/entities";
+import { INVESTIGATION_STATUS_LABEL, MEMBER_ROLE_LABEL } from "@/domain/model";
 import {
   getInvestigationSummary,
   INVESTIGATION_SUMMARY_TABLES,
-  memberRoles,
+  membersByRole,
   restoreInvestigation,
+  type RoleMembers,
 } from "@/repo/investigations";
 import { userCtx } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
@@ -22,26 +22,21 @@ const PER_ROLE = 8;
 
 async function load(db: SqlDriver, id: string) {
   const summary = await getInvestigationSummary(db, id);
-  if (!summary) return null;
-  const [members, roles] = await Promise.all([listEntities(db, { investigationId: id }), memberRoles(db, id)]);
-  const groups = MEMBER_ROLES.map((role) => ({ role, members: members.filter((m) => roles.get(m.id) === role) }));
-  return { summary, groups: groups.filter((g) => g.members.length > 0) };
+  return summary && { summary, groups: await membersByRole(db, id, PER_ROLE) };
 }
 
-function RoleGroup({ title, members }: { title: string; members: Entity[] }) {
+function RoleGroup({ role, total, members }: RoleMembers) {
   return (
     <section>
-      <SectionHeader title={title} count={members.length} />
+      <SectionHeader title={MEMBER_ROLE_LABEL[role]} count={total} />
       <ul className="-ml-1 flex flex-col py-1">
-        {members.slice(0, PER_ROLE).map((m) => (
+        {members.map((m) => (
           <li key={m.id} className="flex min-w-0">
             <EntityChip id={m.id} type={m.type} label={m.label} />
           </li>
         ))}
       </ul>
-      {members.length > PER_ROLE && (
-        <p className="text-xs text-faint-foreground">e mais {members.length - PER_ROLE}</p>
-      )}
+      {total > members.length && <p className="text-xs text-faint-foreground">e mais {total - members.length}</p>}
     </section>
   );
 }
@@ -102,7 +97,7 @@ export function InvestigationDetails({ id }: { id: string }) {
       </dl>
       {!inv.deleted_at && <TagEditor itemType="investigation" itemId={inv.id} />}
       {groups.map((g) => (
-        <RoleGroup key={g.role} title={MEMBER_ROLE_LABEL[g.role]} members={g.members} />
+        <RoleGroup key={g.role} {...g} />
       ))}
     </PanelBody>
   );
