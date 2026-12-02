@@ -60,7 +60,9 @@ async function unlinkFrom({ entityId, investigationId }: Scope, id: string) {
 function LinkForm({ scope, linkedIds, onDone }: { scope: Scope; linkedIds: string[]; onDone: () => void }) {
   const [picked, setPicked] = useState<PickedEvidence[]>([]);
   const fresh = picked.filter((p) => !linkedIds.includes(p.id));
-  const link = useAction(() => linkTo(scope, fresh.map((p) => p.id)), { error: "Não foi possível ligar" });
+  const link = useAction(() => linkTo(scope, fresh.map((p) => p.id)), {
+    error: "Não foi possível ligar todas. As que já foram ligadas continuam ligadas.",
+  });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (fresh.length > 0) link.mutate(undefined, { onSuccess: onDone });
@@ -138,11 +140,13 @@ export function EvidenceSection({ entityId, investigationId, readOnly = false }:
     (db) => listEvidence(db, scope),
     TABLES,
   );
-  const unlink = useAction((id: string) => unlinkFrom(scope, id), { error: "Não foi possível desligar" });
+  const unlink = useAction((id: string) => unlinkFrom(scope, id), {
+    error: "Não foi possível desligar. A ligação continua.",
+  });
 
   if (!data) {
     if (!error) return <Spinner className="m-4" />;
-    return <EmptyState title="Não foi possível ler as evidências" description={error.message} />;
+    return <EmptyState title="Não foi possível ler as evidências" description={`Nada foi alterado. ${error.message}`} />;
   }
 
   const unlinkLabel = investigationId ? "Tirar da investigação" : "Desligar da entidade";
@@ -150,7 +154,7 @@ export function EvidenceSection({ entityId, investigationId, readOnly = false }:
     {
       id: "title",
       header: "Título",
-      cell: (e) => e.title,
+      cell: (e) => <span title={e.title}>{e.title}</span>,
       sort: (e) => e.title,
       className: "w-full max-w-0",
     },
@@ -159,7 +163,7 @@ export function EvidenceSection({ entityId, investigationId, readOnly = false }:
       header: "Tipo",
       cell: (e) => <span className="text-muted-foreground">{EVIDENCE_KIND_LABEL[e.kind]}</span>,
       sort: (e) => EVIDENCE_KIND_LABEL[e.kind],
-      width: "7rem",
+      width: "9.5rem",
     },
     {
       id: "collected",

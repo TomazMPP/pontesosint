@@ -21,7 +21,7 @@ function LinkToEntity({ ids }: { ids: string[] }) {
     async (entityId: string) => {
       for (const id of ids) await linkEvidenceEntity(userCtx(), id, entityId);
     },
-    { success: "Evidências ligadas à entidade", error: "Não foi possível ligar todas" },
+    { success: "Evidências ligadas à entidade", error: "Não foi possível ligar todas. As já ligadas continuam ligadas." },
   );
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -44,7 +44,7 @@ function AddToInvestigation({ ids }: { ids: string[] }) {
   const investigations = useInvestigations();
   const add = useAction((invId: string) => addEvidenceToInvestigation(userCtx(), invId, ids), {
     success: "Evidências adicionadas à investigação",
-    error: "Não foi possível adicionar à investigação",
+    error: "Não foi possível adicionar à investigação. Nada mudou.",
   });
   if (investigations.length === 0) return null;
   return (
@@ -68,7 +68,7 @@ function TagForm({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   const { data: tags = [] } = useDb(["evidence-batch-tags"], listTags, TAG_TABLES);
   const tag = useAction((value: string) => addTag(userCtx(), "evidence", ids, value), {
     success: "Etiqueta aplicada",
-    error: "Não foi possível etiquetar",
+    error: "Não foi possível etiquetar. O texto da etiqueta continua no campo.",
   });
   const apply = (value: string) => {
     if (value.trim() && !tag.isPending) tag.mutate(value, { onSuccess: onDone });
@@ -132,14 +132,14 @@ export function BatchActions({ ids, deleted, onDone }: { ids: string[]; deleted:
       for (const id of ids) await deleteEvidence(userCtx(), id);
       onDone();
     },
-    { error: "Não foi possível excluir todas" },
+    { error: "Não foi possível excluir todas. As outras continuam na lista." },
   );
   const restore = useAction(
     async () => {
       for (const id of ids) await restoreEvidence(userCtx(), id);
       onDone();
     },
-    { success: "Evidências restauradas", error: "Não foi possível restaurar todas" },
+    { success: "Evidências restauradas", error: "Não foi possível restaurar todas. As outras continuam excluídas." },
   );
   if (deleted) {
     return (

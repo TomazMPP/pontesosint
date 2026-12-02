@@ -45,7 +45,7 @@ function CitationRow({ citation: c, readOnly }: { citation: CitationView; readOn
       );
       if (ok) await uncite(userCtx(), c.id);
     },
-    { error: "Não foi possível remover a citação" },
+    { error: "Não foi possível remover. A citação continua." },
   );
   const meta = [
     EVIDENCE_KIND_LABEL[c.evidence_kind],
@@ -163,7 +163,9 @@ export function CitationList({ targetType, targetId, readOnly = false }: Citatio
   );
   return (
     <div className="flex min-w-0 flex-col gap-2 py-2">
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      {error && (
+        <p className="text-sm text-destructive">Não foi possível ler as citações. Nada foi alterado. {error.message}</p>
+      )}
       {data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma evidência citada.</p>}
       {STANCES.map((stance) => {
         const rows = data?.filter((c) => c.stance === stance) ?? [];
