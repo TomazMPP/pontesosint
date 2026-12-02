@@ -1,4 +1,6 @@
 /** Before and after of a request, label by label, as the approval card shows it. */
+import { visible } from "@/agent/visible";
+
 export interface DiffRow {
   label: string;
   before: string | null;
@@ -17,5 +19,6 @@ export function diffRows(before: unknown, after: unknown): DiffRow[] {
 
 function fields(value: unknown): Map<string, string> {
   if (value === null || typeof value !== "object") return new Map();
-  return new Map(Object.entries(value).map(([label, v]) => [label, typeof v === "string" ? v : JSON.stringify(v)]));
+  const text = (v: unknown) => visible(typeof v === "string" ? v : JSON.stringify(v));
+  return new Map(Object.entries(value).map(([label, v]) => [label, text(v)]));
 }

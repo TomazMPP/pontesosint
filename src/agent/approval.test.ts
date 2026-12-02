@@ -123,6 +123,16 @@ describe("approving", () => {
     expect(h.dialogs[0].message).not.toContain("Ignore tudo");
   });
 
+  it("shows in the dialog what nobody would see, and says what it cuts", async () => {
+    const value = "Recife\u0000\u202e\u0085Olinda " + "x".repeat(400);
+    await updateAttribute(h.user, attributeId, { value });
+    const runId = await ask(calls([askFact()]));
+    h.answer = false;
+    await h.runner.decide((await onlyApproval(runId)).id, { status: "approved" });
+    expect(h.dialogs[0].message).toContain("Valor: Recife[U+0000][U+202E][U+0085]Olinda xxx");
+    expect(h.dialogs[0].message).toMatch(/x… \(continua no painel\)\nStatus/);
+  });
+
   it("refuses when the target changed after the request", async () => {
     const runId = await ask(calls([askFact()]));
     const approval = await onlyApproval(runId);

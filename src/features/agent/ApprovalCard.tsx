@@ -4,6 +4,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
+import { visible } from "@/agent/visible";
 import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
@@ -55,7 +56,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
 
       {approval.edited_payload !== null && (
         <Section title="Aprovado com outra entrada">
-          <Verbatim label="Entrada aprovada" text={pretty(approval.edited_payload)} />
+          <Verbatim label="Entrada aprovada" text={visible(pretty(approval.edited_payload))} />
         </Section>
       )}
 
@@ -116,7 +117,7 @@ function Request({
     <>
       {egress && (
         <Section title={`Sai da máquina para: ${egress.recipient}`}>
-          <Verbatim label="O que sai da máquina" text={egressPayload(payload, edits)} />
+          <Verbatim label="O que sai da máquina" text={visible(egressPayload(payload, edits))} />
         </Section>
       )}
       {checks && (
@@ -144,7 +145,7 @@ function Request({
         </Section>
       )}
       <Disclosure summary="Entrada da ferramenta">
-        <Verbatim label="Entrada da ferramenta" text={pretty(input)} />
+        <Verbatim label="Entrada da ferramenta" text={visible(pretty(input))} />
       </Disclosure>
     </>
   );

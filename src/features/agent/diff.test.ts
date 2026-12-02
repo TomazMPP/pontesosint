@@ -16,6 +16,10 @@ describe("diffRows", () => {
     ]);
   });
 
+  it("writes out what nobody would see", () => {
+    expect(diffRows({}, { Valor: "a\u202eb\u{e0041}\nc" })[0].after).toBe("a[U+202E]b[U+E0041]\nc");
+  });
+
   it("takes anything that is not a list of fields as empty", () => {
     expect(diffRows(null, "x")).toEqual([]);
     expect(diffRows({}, { Lista: [1] })[0].after).toBe("[1]");

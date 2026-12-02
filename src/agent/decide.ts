@@ -9,6 +9,7 @@ import { NotFoundError } from "@/repo/core";
 import type { DriveDeps } from "./drive";
 import { DEFAULT_SEARCH_PROVIDER, runState, SEARCH_PROVIDER_KEY } from "./run-state";
 import type { ApprovalSpec, ToolDef } from "./types";
+import { visible } from "./visible";
 
 export interface DecideDeps extends DriveDeps {
   confirm(title: string, message: string, label: string): Promise<boolean>;
@@ -28,7 +29,7 @@ export async function decideRequest(deps: DecideDeps, approval: Approval, decisi
   const edited = decision.editedInput === undefined ? undefined : checkEdit(tool, payload.input, decision.editedInput);
   const shown = edited === undefined ? payload : await describe(deps, approval, tool, edited);
   if (shown.critical) {
-    const ok = await deps.confirm(approval.title.slice(0, 120), dialogText(shown).slice(0, 4000), "Aprovar");
+    const ok = await deps.confirm(approval.title.slice(0, 120), cut(dialogText(shown), 3900), "Aprovar");
     if (!ok) return false;
   }
   await decideApproval(deps.userCtx(), approval.id, { ...decision, editedInput: edited });
@@ -70,8 +71,10 @@ function dialogText({ diff, egress }: Shown): string {
 
 function card(value: unknown): string {
   return Object.entries(value as Record<string, unknown>)
-    .map(([label, text]) => `${label}: ${oneLine(String(text)).slice(0, 300)}`)
+    .map(([label, text]) => `${label}: ${cut(oneLine(String(text)), 300)}`)
     .join("\n");
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ");
+const oneLine = (text: string) => visible(text).replace(/\s+/g, " ");
+
+const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (continua no painel)`);
