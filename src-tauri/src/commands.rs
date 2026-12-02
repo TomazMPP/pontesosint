@@ -9,13 +9,15 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value as Json;
-use tauri::ipc::{Channel, Response};
-use tauri::{AppHandle, Manager, State};
+use tauri::ipc::{Channel, InvokeResponseBody, Response};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
 use crate::db::{Db, ExecResult, Row, Statement};
+use crate::egress::{Egress, Runs};
 use crate::error::{AppError, AppResult};
+use crate::llm::{self, LlmResponseMeta};
 use crate::secrets;
 use crate::tools::wmn;
 use crate::vault::{StoredBlob, Vault, mime_from_name};
@@ -26,6 +28,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Stops the username scan in progress, if any.
     pub scan: Mutex<Option<watch::Sender<bool>>>,
+    /// Agent runs with requests in this session of the app.
+    pub runs: Runs,
 }
 
 // ------------------------------------------------------------------ database
@@ -187,6 +191,48 @@ pub async fn wmn_scan(
 pub async fn wmn_cancel(state: State<'_, AppState>) -> AppResult<bool> {
     let scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
     Ok(scan.as_ref().is_some_and(|stop| stop.send(true).is_ok()))
+}
+
+// ------------------------------------------------------------------ agent
+
+/// The agent answers to the main window only: other windows may show content
+/// from outside.
+fn agent_state(window: &WebviewWindow) -> AppResult<State<'_, AppState>> {
+    if window.label() != "main" {
+        return Err(AppError::msg("Comando restrito à janela principal."));
+    }
+    Ok(window.state::<AppState>())
+}
+
+impl AppState {
+    fn egress(&self) -> Egress<'_> {
+        Egress { db: &self.db, vault: &self.vault, runs: &self.runs }
+    }
+}
+
+/// Sends one request to a model provider, streaming the bytes of a successful
+/// response. Rust chooses the host and the key.
+#[tauri::command]
+pub async fn llm_request(
+    window: WebviewWindow,
+    run_id: String,
+    provider: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    on_chunk: Channel<InvokeResponseBody>,
+) -> AppResult<LlmResponseMeta> {
+    let state = agent_state(&window)?;
+    let route = llm::route(&provider, &path)?;
+    let call = llm::Call { run_id: &run_id, headers: &headers, body: &body };
+    let forward = |bytes| on_chunk.send(InvokeResponseBody::Raw(bytes)).is_ok();
+    llm::request(&state.egress(), &route, &call, secrets::get, forward).await
+}
+
+/// Cancels a run for good: what is in flight stops, nothing else is sent.
+#[tauri::command]
+pub async fn llm_cancel(window: WebviewWindow, run_id: String) -> AppResult<bool> {
+    agent_state(&window)?.runs.cancel(&run_id)
 }
 
 // ------------------------------------------------------------------ misc

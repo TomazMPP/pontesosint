@@ -447,7 +447,7 @@ impl Fetched {
 }
 
 /// Failure class only: the error text may carry the URL.
-fn failure_class(e: &reqwest::Error) -> &'static str {
+pub(crate) fn failure_class(e: &reqwest::Error) -> &'static str {
     if e.is_timeout() {
         "timeout"
     } else if e.is_connect() {
@@ -459,7 +459,7 @@ fn failure_class(e: &reqwest::Error) -> &'static str {
     }
 }
 
-fn header_text(headers: &HeaderMap, name: HeaderName, max: usize) -> Option<String> {
+pub(crate) fn header_text(headers: &HeaderMap, name: HeaderName, max: usize) -> Option<String> {
     headers.get(name).map(|v| String::from_utf8_lossy(v.as_bytes()).chars().take(max).collect())
 }
 

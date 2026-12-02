@@ -1,7 +1,11 @@
 mod commands;
 mod db;
+mod egress;
 mod error;
+mod llm;
 mod secrets;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod vault;
 
@@ -18,7 +22,7 @@ pub fn run() {
             let db = db::Db::open(&data_dir.join("pontesosint.db"))?;
             db.migrate()?;
             let vault = vault::Vault::new(data_dir.join("vault"))?;
-            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default() });
+            app.manage(commands::AppState { db, vault, data_dir, scan: Default::default(), runs: Default::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -35,6 +39,8 @@ pub fn run() {
             commands::wmn_info,
             commands::wmn_scan,
             commands::wmn_cancel,
+            commands::llm_request,
+            commands::llm_cancel,
             commands::native_confirm,
             commands::app_info,
         ])
