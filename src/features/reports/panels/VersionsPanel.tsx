@@ -1,14 +1,11 @@
 /** Frozen versions of a report and the files that left the app. */
-import { useState } from "react";
 import { useDb } from "@/app/query";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/menu";
 import { SectionHeader, Spinner } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/utils";
 import { DRAFT, listExports, listVersions, REPORT_TABLES, type ReportVersion } from "@/repo/reports";
 import { ExportItems, FORMAT_LABEL, useExport } from "../ExportItems";
-import { VersionView } from "../VersionView";
 
 function VersionRow({ version, onOpen }: { version: ReportVersion; onOpen: () => void }) {
   const { mutate, isPending } = useExport(version.report_id);
@@ -50,9 +47,12 @@ function VersionRow({ version, onOpen }: { version: ReportVersion; onOpen: () =>
   );
 }
 
-export function VersionsPanel({ reportId }: { reportId: string }) {
-  const [opened, setOpened] = useState<number | null>(null);
-  const [open, setOpen] = useState(false);
+interface Props {
+  reportId: string;
+  onOpen: (version: number) => void;
+}
+
+export function VersionsPanel({ reportId, onOpen }: Props) {
   const { data: versions } = useDb(["report-versions", reportId], (db) => listVersions(db, reportId), REPORT_TABLES);
   const { data: exports = [] } = useDb(["report-exports", reportId], (db) => listExports(db, reportId), REPORT_TABLES);
   if (!versions) return <Spinner className="m-4" />;
@@ -67,14 +67,7 @@ export function VersionsPanel({ reportId }: { reportId: string }) {
         )}
         <ul>
           {versions.map((version) => (
-            <VersionRow
-              key={version.id}
-              version={version}
-              onOpen={() => {
-                setOpened(version.version);
-                setOpen(true);
-              }}
-            />
+            <VersionRow key={version.id} version={version} onOpen={() => onOpen(version.version)} />
           ))}
         </ul>
       </section>
@@ -95,17 +88,6 @@ export function VersionsPanel({ reportId }: { reportId: string }) {
           </ul>
         </section>
       )}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="xl">
-          <DialogHeader>
-            <DialogTitle>Versão {opened}</DialogTitle>
-            <DialogDescription>Como foi finalizada. Não muda com a base.</DialogDescription>
-          </DialogHeader>
-          <DialogBody className="pb-5">
-            {opened !== null && <VersionView reportId={reportId} version={opened} />}
-          </DialogBody>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
