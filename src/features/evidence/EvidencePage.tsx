@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import { GLOBAL, scopeOf, ScopeSelect, useInvestigations } from "@/features/investigations/scope";
 import { BatchActions } from "./BatchActions";
 import { EvidenceDetail } from "./EvidenceDetail";
@@ -145,7 +146,7 @@ export function EvidencePage() {
   const [text, setText] = useState("");
   const [deleted, setDeleted] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(NONE);
-  /** The import dialog: closed, or open with how many drops of files it got. */
+  /** The import dialog: closed, or open with how many files were dropped since. */
   const [importing, setImporting] = useState<number | null>(null);
   const detailRef = useRef<HTMLElement>(null);
   const focusDetail = useRef(false);
@@ -167,7 +168,14 @@ export function EvidencePage() {
   );
   const error = listError ?? investigationsError;
 
-  useEffect(() => onFilesDropped(() => setImporting((drops) => (drops ?? 0) + 1)), []);
+  useEffect(
+    () =>
+      onFilesDropped((count) => {
+        if (count > 0) setImporting((drops) => (drops ?? 0) + count);
+        else toast.show("Nada foi importado", "Solte arquivos, não pastas.");
+      }),
+    [],
+  );
 
   const rows = useMemo(
     // The previous list stays on screen while the next one loads.

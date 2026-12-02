@@ -18,6 +18,11 @@ export interface ImportedFile {
   mime: string;
 }
 
+export interface Imported {
+  files: ImportedFile[];
+  failed: { name: string; error: string }[];
+}
+
 export interface StoredBlob {
   sha256: string;
   size: number;
@@ -122,9 +127,9 @@ export interface WmnSummary {
 
 export const ipc = {
   /** Opens the native picker and copies the chosen files into the vault. */
-  importFiles: () => invoke<ImportedFile[]>("vault_import_files"),
-  /** Copies the files last dropped on the window into the vault. Each drop is imported once. */
-  importDropped: () => invoke<ImportedFile[]>("vault_import_dropped"),
+  importFiles: () => invoke<Imported>("vault_import_files"),
+  /** Copies the last `count` files dropped on the window into the vault. Each one is imported once. */
+  importDropped: (count: number) => invoke<Imported>("vault_import_dropped", { count }),
   putText: (text: string) => invoke<StoredBlob>("vault_put_text", { text }),
   readBlob: (sha256: string) => invoke<ArrayBuffer>("vault_read", { sha256 }),
   exportBlob: (sha256: string, filename: string) => invoke<boolean>("vault_export", { sha256, filename }),
@@ -147,7 +152,10 @@ export const ipc = {
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
 };
 
-/** Runs after files are dropped on the window; `importDropped` takes them. Returns how to stop listening. */
+/**
+ * Runs after a drop on the window, with how many files came in it: none when
+ * only folders did. `importDropped` takes them. Returns how to stop listening.
+ */
 export function onFilesDropped(callback: (count: number) => void): () => void {
   if (!isTauri()) return () => {};
   const listening = listen<number>("files-dropped", (e) => callback(e.payload));

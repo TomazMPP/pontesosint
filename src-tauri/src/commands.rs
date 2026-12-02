@@ -28,7 +28,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Stops the username scan in progress, if any.
     pub scan: Mutex<Option<watch::Sender<bool>>>,
-    /// Files dropped on the window, waiting for `vault_import_dropped`.
+    /// Files dropped on the window, waiting for `vault_import_dropped`. The last drop is at the end.
     pub dropped: Mutex<Vec<PathBuf>>,
 }
 
@@ -63,60 +63,75 @@ pub struct ImportedFile {
     pub mime: String,
 }
 
+#[derive(Serialize)]
+pub struct FailedFile {
+    pub name: String,
+    pub error: AppError,
+}
+
+#[derive(Default, Serialize)]
+pub struct Imported {
+    pub files: Vec<ImportedFile>,
+    pub failed: Vec<FailedFile>,
+}
+
 /// Opens the native file picker and copies the chosen files into the vault.
 /// The webview never sees or chooses filesystem paths itself.
 #[tauri::command]
-pub async fn vault_import_files(app: AppHandle) -> AppResult<Vec<ImportedFile>> {
+pub async fn vault_import_files(app: AppHandle) -> AppResult<Imported> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(picked) = app.dialog().file().set_title("Importar evidências").blocking_pick_files() else {
-            return Ok(Vec::new());
+            return Ok(Imported::default());
         };
         let paths = picked
             .into_iter()
             .map(|fp| fp.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}"))))
             .collect::<AppResult<Vec<_>>>()?;
-        import_paths(&app.state::<AppState>().vault, &paths)
+        Ok(import_paths(&app.state::<AppState>().vault, &paths))
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
 }
 
-/// Copies the files last dropped on the window into the vault. A drop is imported once.
+/// Copies the last `count` files dropped on the window into the vault and forgets
+/// the others, which were dropped where nothing was going to import them.
 #[tauri::command]
-pub async fn vault_import_dropped(app: AppHandle) -> AppResult<Vec<ImportedFile>> {
+pub async fn vault_import_dropped(app: AppHandle, count: usize) -> AppResult<Imported> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let paths = std::mem::take(&mut *state.dropped.lock().map_err(|_| AppError::msg("drop lock poisoned"))?);
-        import_paths(&state.vault, &paths)
+        let dropped = std::mem::take(&mut *state.dropped.lock().map_err(|_| AppError::msg("drop lock poisoned"))?);
+        Ok(import_paths(&state.vault, &dropped[dropped.len().saturating_sub(count)..]))
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
 }
 
-fn import_paths(vault: &Vault, paths: &[PathBuf]) -> AppResult<Vec<ImportedFile>> {
-    paths
-        .iter()
-        .map(|path| {
-            let blob = vault.import_file(path)?;
-            let filename = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let mime = mime_from_name(&filename).into();
-            Ok(ImportedFile { sha256: blob.sha256, size: blob.size, filename, mime })
-        })
-        .collect()
+/// One file that cannot be read does not keep the others out.
+fn import_paths(vault: &Vault, paths: &[PathBuf]) -> Imported {
+    let mut imported = Imported::default();
+    for path in paths {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match vault.import_file(path) {
+            Ok(blob) => {
+                let mime = mime_from_name(&name).into();
+                imported.files.push(ImportedFile { sha256: blob.sha256, size: blob.size, filename: name, mime });
+            }
+            Err(error) => imported.failed.push(FailedFile { name, error }),
+        }
+    }
+    imported
 }
 
-/// Keeps the files of a drop, in place of the last one, and tells the webview
-/// how many there are. Which paths get imported is not its choice.
+/// Keeps the files of a drop until they are imported and tells the webview how
+/// many there are. Which paths get imported is not its choice.
 pub fn keep_dropped(app: &AppHandle, paths: &[PathBuf]) {
     let files = without_dirs(paths);
     let count = files.len();
     match app.state::<AppState>().dropped.lock() {
-        Ok(mut dropped) => *dropped = files,
+        Ok(mut dropped) => dropped.extend(files),
         Err(_) => return,
     }
-    if count > 0 {
-        let _ = app.emit("files-dropped", count);
-    }
+    let _ = app.emit("files-dropped", count);
 }
 
 fn without_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -361,10 +376,23 @@ mod tests {
 
         let paths = without_dirs(&[folder.clone(), file.clone()]);
         assert_eq!(paths, [file]);
-        let imported = import_paths(&vault, &paths).unwrap();
-        assert_eq!(imported.len(), 1);
-        assert_eq!((imported[0].filename.as_str(), imported[0].mime.as_str()), ("nota.txt", "text/plain"));
-        assert_eq!(vault.read(&imported[0].sha256).unwrap(), b"evidence");
-        assert!(import_paths(&vault, &[folder]).is_err());
+        let imported = import_paths(&vault, &paths);
+        assert_eq!((imported.files.len(), imported.failed.len()), (1, 0));
+        let file = &imported.files[0];
+        assert_eq!((file.filename.as_str(), file.mime.as_str()), ("nota.txt", "text/plain"));
+        assert_eq!(vault.read(&file.sha256).unwrap(), b"evidence");
+    }
+
+    #[test]
+    fn imports_the_files_next_to_one_that_cannot_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::new(dir.path().join("vault")).unwrap();
+        let file = dir.path().join("nota.txt");
+        std::fs::write(&file, b"evidence").unwrap();
+
+        let imported = import_paths(&vault, &[dir.path().join("sumiu.pdf"), file]);
+        assert_eq!(imported.files[0].filename, "nota.txt");
+        assert_eq!(imported.failed.len(), 1);
+        assert_eq!(imported.failed[0].name, "sumiu.pdf");
     }
 }

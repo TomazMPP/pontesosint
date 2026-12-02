@@ -6,7 +6,7 @@ import { useDb } from "@/app/query";
 import { evidenceHref } from "@/app/links";
 import { createEvidence, evidenceByHash, EVIDENCE_TABLES, type EvidenceCopy } from "@/repo/evidence";
 import { db, userCtx } from "@/lib/db";
-import { ipc, readBlobText, type ImportedFile } from "@/lib/ipc";
+import { ipc, readBlobText, type Imported, type ImportedFile } from "@/lib/ipc";
 import { formatBytes } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -160,6 +160,8 @@ function ImportForm({
   const [finished, setFinished] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** How many of `drops` were already asked for. */
+  const taken = useRef(0);
 
   const hashes = files.map((f) => f.file.sha256);
   const { data: copies = [] } = useDb(
@@ -184,11 +186,12 @@ function ImportForm({
     }
   };
 
-  const addFiles = (read: () => Promise<ImportedFile[]>) =>
+  const addFiles = (read: () => Promise<Imported>) =>
     run(async () => {
       setMode("files");
       setFinished(false);
-      const chosen = await read();
+      const { files: chosen, failed } = await read();
+      setError(failed.map((f) => `${f.name}: ${vaultMessage(f.error)}`).join("\n") || null);
       setFiles((current) => {
         const known = new Set(current.map((f) => f.file.sha256));
         const fresh = chosen.filter((f) => !known.has(f.sha256) && known.add(f.sha256));
@@ -204,8 +207,13 @@ function ImportForm({
     });
 
   useEffect(() => {
-    if (drops > 0) void addFiles(ipc.importDropped);
-  }, [drops]);
+    // The dialog was closed and starts counting again.
+    if (drops < taken.current) taken.current = 0;
+    const count = drops - taken.current;
+    if (busy || count === 0) return;
+    taken.current = drops;
+    void addFiles(() => ipc.importDropped(count));
+  }, [drops, busy]);
 
   const patchFile = (sha256: string, patch: Partial<FileItem>) =>
     setFiles((all) => all.map((f) => (f.file.sha256 === sha256 ? { ...f, ...patch } : f)));
@@ -358,7 +366,10 @@ function ImportForm({
       </DialogBody>
       <DialogFooter>
         {error && (
-          <p role="alert" className="mr-auto min-w-0 text-sm text-destructive">
+          <p
+            role="alert"
+            className="mr-auto max-h-24 min-w-0 overflow-auto text-sm whitespace-pre-line text-destructive"
+          >
             {error}
           </p>
         )}
@@ -380,7 +391,7 @@ export function ImportDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Drops of files on the window since it opened. Each one imports what waits in the app. */
+  /** How many files were dropped on the window since it opened. */
   drops?: number;
 } & Partial<EvidencePrefill>) {
   const navigate = useNavigate();
