@@ -2,7 +2,7 @@
 import { DEFAULT_MODEL, DEFAULT_SEARCH_PROVIDER, SEARCH_PROVIDER_KEY } from "@/agent/run-state";
 import type { Budget, ProviderId } from "@/agent/types";
 import type { SqlDriver } from "@/lib/db/driver";
-import type { SearchProvider, SecretStatus } from "@/lib/ipc";
+import { localOnlyKey, type SearchProvider, type SecretStatus } from "@/lib/ipc";
 import { DEFAULT_BUDGET } from "@/repo/agent";
 import { getSetting } from "@/repo/audit";
 
@@ -62,6 +62,12 @@ export async function loadDefaults(db: SqlDriver): Promise<AgentDefaults> {
     budget: readBudget(budget),
     searchProvider: SEARCH_IDS.find((id) => id === search) ?? DEFAULT_SEARCH_PROVIDER,
   };
+}
+
+/** Any value but `false` counts: so it does in the Rust side, which is what enforces it. */
+export async function isLocalOnly(db: SqlDriver, investigationId: string | null): Promise<boolean> {
+  if (investigationId === null) return false;
+  return (await getSetting<unknown>(db, localOnlyKey(investigationId), false)) !== false;
 }
 
 function readModel(value: unknown): ModelChoice {

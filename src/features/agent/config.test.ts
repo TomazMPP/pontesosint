@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SEARCH_PROVIDER_KEY } from "@/agent/run-state";
 import { MemoryDriver } from "@/lib/db/testing";
-import type { SecretStatus } from "@/lib/ipc";
+import { localOnlyKey, type SecretStatus } from "@/lib/ipc";
 import { DEFAULT_BUDGET } from "@/repo/agent";
 import { setSetting } from "@/repo/audit";
 import {
@@ -9,6 +9,7 @@ import {
   draftOf,
   extendBudget,
   firstModel,
+  isLocalOnly,
   loadDefaults,
   MODEL_KEY,
   readDraft,
@@ -76,6 +77,24 @@ describe("loadDefaults", () => {
     expect(defaults.model.provider).toBe("anthropic");
     expect(defaults.budget).toEqual(DEFAULT_BUDGET);
     expect(defaults.searchProvider).toBe("brave");
+  });
+});
+
+describe("isLocalOnly", () => {
+  it("is off until the investigation asks for it", async () => {
+    const db = new MemoryDriver();
+    const ctx = { db, actor: "user" } as const;
+    expect(await isLocalOnly(db, "inv")).toBe(false);
+    expect(await isLocalOnly(db, null)).toBe(false);
+    await setSetting(ctx, localOnlyKey("inv"), true);
+    expect(await isLocalOnly(db, "inv")).toBe(true);
+    expect(await isLocalOnly(db, "outra")).toBe(false);
+  });
+
+  it("counts a value it does not know", async () => {
+    const db = new MemoryDriver();
+    await setSetting({ db, actor: "user" }, localOnlyKey("inv"), "sim");
+    expect(await isLocalOnly(db, "inv")).toBe(true);
   });
 });
 

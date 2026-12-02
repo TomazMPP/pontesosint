@@ -1,14 +1,13 @@
-import { Bot } from "lucide-react";
-import { EmptyState } from "@/components/ui/misc";
+import { lazy, Suspense } from "react";
+import { Spinner } from "@/components/ui/misc";
 
-/** Placeholder until the agent runtime (milestone M7) lands. */
+// The shell shows this panel on every page; what it needs loads with the first use.
+const Workspace = lazy(() => import("./Workspace").then((m) => ({ default: m.Workspace })));
+
 export function AgentPanel() {
   return (
-    <EmptyState
-      icon={<Bot />}
-      title="Agente"
-      description="O agente com ferramentas e aprovações chega na etapa 8 do MVP."
-      className="h-full"
-    />
+    <Suspense fallback={<Spinner className="m-4" />}>
+      <Workspace />
+    </Suspense>
   );
 }
