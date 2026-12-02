@@ -135,6 +135,7 @@ export function AttributeForm({
         }}
         errors={errors}
         withEvidence={!attribute}
+        pending={attribute != null && attribute.review_state !== "accepted"}
       />
     </FormBody>
   );

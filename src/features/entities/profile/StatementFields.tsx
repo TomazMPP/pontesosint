@@ -19,12 +19,15 @@ export function StatementFields({
   onChange,
   errors,
   withEvidence,
+  pending = false,
 }: {
   draft: StatementDraft;
   onChange: (patch: Partial<StatementDraft>) => void;
   errors: DraftErrors;
   /** Off when editing: citations are handled where the statement is listed. */
   withEvidence: boolean;
+  /** Nobody accepted the statement yet, so it cannot become a fact. */
+  pending?: boolean;
 }) {
   const { investigations } = useProfile();
   const scopes = [
@@ -37,7 +40,11 @@ export function StatementFields({
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Status" hint={STATUS_HINT[draft.status]}>
-          <Select value={draft.status} onValueChange={(status) => onChange({ status })} options={statusOptions} />
+          <Select
+            value={draft.status}
+            onValueChange={(status) => onChange({ status })}
+            options={pending ? statusOptions.filter((o) => o.value !== "fact" || o.value === draft.status) : statusOptions}
+          />
         </Field>
         <Field label="Confiança" hint="De 0 a 100. Vazio quando não avaliada." error={errors.confidence}>
           <Input

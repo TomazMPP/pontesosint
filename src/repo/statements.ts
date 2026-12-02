@@ -48,6 +48,13 @@ function assertStatusAllowed(ctx: Ctx, status: Status) {
   }
 }
 
+/** A proposal becomes a fact in two decisions: accepting it, then promoting it. */
+function assertPromotable(current: Record<string, unknown>, status: Status | undefined) {
+  if (status === "fact" && current.status !== "fact" && current.review_state !== "accepted") {
+    throw new Error("Aceite a proposta antes de registrá-la como fato");
+  }
+}
+
 function clampConfidence(v: number | null | undefined): number | null {
   if (v == null || Number.isNaN(v)) return null;
   return Math.max(0, Math.min(100, Math.round(v)));
@@ -176,6 +183,7 @@ export async function updateAttribute(ctx: Ctx, id: string, patch: AttributePatc
   const current = await mustGet<Record<string, unknown>>(ctx.db, "attribute", id);
   if (patch.status) assertStatusAllowed(ctx, patch.status);
   assertEditable(ctx, current);
+  assertPromotable(current, patch.status);
   const value = patch.value?.trim();
   if (patch.value !== undefined && !value) throw new Error("O valor é obrigatório");
   const next = {
@@ -408,6 +416,7 @@ export async function updateRelation(ctx: Ctx, id: string, patch: RelationPatch)
   const current = await mustGet<Record<string, unknown>>(ctx.db, "relation", id);
   if (patch.status) assertStatusAllowed(ctx, patch.status);
   assertEditable(ctx, current);
+  assertPromotable(current, patch.status);
   const next = {
     type: patch.type?.trim() || undefined,
     label: patch.label === undefined ? undefined : patch.label?.trim() || null,

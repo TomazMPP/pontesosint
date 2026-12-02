@@ -9,6 +9,7 @@ import {
   listAttributes,
   listRelations,
   retractAttribute,
+  reviewAttribute,
   updateAttribute,
   pendingReview,
 } from "./statements";
@@ -117,10 +118,13 @@ describe("statements", () => {
     await expect(
       db.execute("UPDATE attribute SET status = 'fact', updated_by = 'agent:x' WHERE id = ?", [attr.id]),
     ).rejects.toThrow(/machine cannot promote/);
+    // Nor does a person, before accepting what the agent proposed.
+    await expect(updateAttribute(user, attr.id, { status: "fact" })).rejects.toThrow("Aceite a proposta");
+    expect((await pendingReview(db)).attributes).toHaveLength(1);
+    await reviewAttribute(user, attr.id, "accepted");
     await updateAttribute(user, attr.id, { status: "fact" });
     const actions = await db.select<{ action: string }>("SELECT action FROM audit_log WHERE row_id = ? ORDER BY id", [attr.id]);
-    expect(actions.map((a) => a.action)).toEqual(["create", "promote"]);
-    expect((await pendingReview(db)).attributes).toHaveLength(1);
+    expect(actions.map((a) => a.action)).toEqual(["create", "review", "promote"]);
   });
 
   it("retracts with a reason and hides from lists and search", async () => {

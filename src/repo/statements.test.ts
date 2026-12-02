@@ -13,6 +13,7 @@ import {
   listAttributes,
   listRelations,
   retractAttribute,
+  reviewRelation,
   updateAttribute,
   updateRelation,
 } from "./statements";
@@ -59,6 +60,20 @@ describe("investigation of context", () => {
     expect((await listRelations(db, ana.id))[0].investigation_id).toBe(inv.id);
     await updateRelation(user, r.id, { investigationId: null });
     expect((await listRelations(db, bruno.id))[0].investigation_id).toBeNull();
+  });
+});
+
+describe("promotion to fact", () => {
+  it("waits for a proposed relation to be accepted", async () => {
+    const [ana, bruno] = [await person("Ana"), await person("Bruno")];
+    const r = await addRelation(agent, { sourceId: ana.id, targetId: bruno.id, type: "knows" });
+    await expect(updateRelation(user, r.id, { status: "fact" })).rejects.toThrow("Aceite a proposta");
+    await updateRelation(user, r.id, { status: "inference" });
+    await reviewRelation(user, r.id, "rejected");
+    await expect(updateRelation(user, r.id, { status: "fact" })).rejects.toThrow("Aceite a proposta");
+    await reviewRelation(user, r.id, "accepted");
+    await updateRelation(user, r.id, { status: "fact" });
+    expect((await listRelations(db, ana.id))[0].status).toBe("fact");
   });
 });
 

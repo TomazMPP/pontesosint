@@ -143,6 +143,7 @@ export function RelationForm({ relation, onDone }: { relation?: RelationView; on
           }}
           errors={errors}
           withEvidence={!relation}
+          pending={relation != null && relation.review_state !== "accepted"}
         />
       </FormBody>
       {/* Outside of the form: its keys and its submit must not reach this one. */}
