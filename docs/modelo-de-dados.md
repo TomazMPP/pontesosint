@@ -198,7 +198,7 @@ id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 | `tool_run`, `tool_result` | execuções de integrações OSINT | nenhum | planejado (M6), tabelas já criadas |
 | `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | agente e aprovações | nenhum | planejado (M7), tabelas já criadas |
 | `report`, `report_version` | relatórios e versões congeladas | nenhum | planejado (M8), tabelas já criadas |
-| `tag`, `tagging` | etiquetas | nenhum | planejado (M1, aba de tags do perfil no roadmap), tabelas já criadas |
+| `tag`, `tagging` | etiquetas | `src/repo/tags.ts` | implementado (repositório); a edição no perfil chega no M1 |
 | `setting` | preferências chave/valor JSON | `getSetting`, `setSetting` em `src/repo/audit.ts` | implementado |
 | `audit_log` | histórico append-only | `auditStmt` em `core.ts`, leitura em `audit.ts` | implementado |
 | `search_doc`, `search_fts`, `search_tri` | busca global | triggers + `src/repo/search.ts` | implementado |

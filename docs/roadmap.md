@@ -57,9 +57,7 @@ travas de máquina e a auditoria completas (`src/repo/guards.test.ts`). Falta:
   (forma, não só cor), e pode ser editado, promovido pelo usuário ou retratado
   com motivo.
 - Histórico da entidade a partir do `audit_log`.
-- Tags: repositório e edição no perfil.
-- `Field` liga rótulo, dica e erro ao campo (`aria-describedby`,
-  `aria-invalid`).
+- Tags: edição no perfil (o repositório, `src/repo/tags.ts`, existe).
 
 Aceite: criar uma pessoa, ligar duas contas com evidência, retratar um atributo
 com motivo e ver as três ações no histórico, tudo sem tocar no mouse depois de

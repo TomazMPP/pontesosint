@@ -561,8 +561,8 @@ Passos planejados:
 
 ## 4. Padrões de tabela
 
-Status: parcial. `DataTable` existe; seleção múltipla e ações em lote estão
-planejadas (M1 e M5).
+Status: parcial. `DataTable` tem seleção múltipla e `BatchBar`; as ações em
+lote chegam com cada tela (M1 e M5).
 
 Implementado em `src/components/domain/data-table.tsx`:
 
@@ -571,7 +571,13 @@ Implementado em `src/components/domain/data-table.tsx`:
 - Ordenação por coluna em ciclo crescente, decrescente, nenhuma, com
   `aria-sort` e comparação `localeCompare` em pt-BR com números naturais.
 - Seleção de uma linha por clique (`aria-selected`), foco itinerante (um
-  `tabIndex` por vez), ↑/↓ para mover, Enter ou duplo clique para abrir.
+  `tabIndex` por vez); ↑/↓, Home/End e PageUp/PageDown movem, Enter ou duplo
+  clique abre.
+- Seleção múltipla (`selection` e `onSelectionChange`): Ctrl+clique alterna,
+  Shift+clique seleciona o intervalo, Ctrl+seta move sem selecionar, Espaço
+  alterna, Ctrl+A seleciona tudo, Esc limpa.
+- `BatchBar` aparece com duas linhas ou mais e anuncia a contagem por
+  `aria-live`.
 - Sem virtualização: as listas vêm paginadas do repositório
   (`listEntities` limita a 500 por padrão).
 
@@ -579,9 +585,7 @@ Planejado:
 
 | Recurso | Comportamento |
 |---|---|
-| Seleção múltipla | Ctrl+clique alterna, Shift+clique seleciona intervalo, Espaço alterna a linha focada, Ctrl+A seleciona tudo, Esc limpa |
-| Barra de lote | Aparece com 2 ou mais linhas: Aceitar, Rejeitar (Revisão), Adicionar à investigação, Etiquetar, Retratar com um motivo para todas |
-| Navegação | Home/End, PageUp/PageDown, além de ↑/↓ |
+| Ações em lote | Aceitar, Rejeitar (Revisão), Adicionar à investigação, Etiquetar, Retratar com um motivo para todas |
 | Colunas | status com `StatusMark` mais rótulo; números tabulares alinhados à direita; IDs, hashes e handles em mono; texto longo truncado com o valor completo no tooltip |
 | Virtualização | quando uma lista passar de cerca de 500 linhas visíveis (número a medir) |
 
@@ -612,9 +616,9 @@ Regras para as telas novas:
 - Durante uma nova consulta, a tela mantém os dados anteriores visíveis; o
   spinner só aparece na primeira carga e depois de cerca de 300 ms (valor
   proposto).
-- Erros dizem o que falhou e o que continua intacto. Erros vindos dos triggers
+- Erros dizem o que falhou e o que continua intacto. Os erros dos triggers
   (por exemplo `machine cannot assert facts`, `evidence hash is immutable`)
-  ganham mensagem em português no repositório. Status: planejado (M1).
+  chegam em português (`humanizeDbError`, `src/repo/core.ts`).
 - Resultado de ferramenta `blocked` ou `rate_limited` não é erro do app.
 
 ## 6. Acessibilidade
@@ -634,6 +638,8 @@ Implementado:
   papéis ARIA.
 - `prefers-reduced-motion` desliga animações.
 - Atalhos têm caminho alternativo pela paleta e pelos botões.
+- `Field` liga rótulo, dica e erro ao controle (`aria-describedby`,
+  `aria-invalid`).
 
 Planejado:
 
@@ -646,9 +652,6 @@ Planejado:
   seção 13). Status: planejado (M3).
 - Anunciar por `aria-live` o resultado de ações em lote e de runs de
   ferramenta. Status: planejado (M5, M6).
-- Ligar o texto de erro ao controle. Hoje o `Field` não define
-  `aria-describedby` nem passa `aria-invalid` ao filho; os formulários de M1
-  precisam fazer isso.
 
 ## 7. Temas claro e escuro
 
