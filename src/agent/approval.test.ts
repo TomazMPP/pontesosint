@@ -220,6 +220,24 @@ describe("approving", () => {
     expect((await getApproval(h.db, approval.id))?.status).toBe("approved");
   });
 
+  it("joins only the same decision: one with another note is refused", async () => {
+    const runId = await ask(calls([askFact()]));
+    const approval = await onlyApproval(runId);
+    h.provider.add(says("Pronto."));
+    const decide = (note?: string) => h.runner.decide(approval.id, { status: "approved", note });
+    const first = decide("Conferi as duas fontes.");
+    expect(decide("Conferi as duas fontes.")).toBe(first);
+    await expect(decide("Outra nota.")).rejects.toThrow("Este pedido já está sendo decidido.");
+    await expect(decide()).rejects.toThrow("Este pedido já está sendo decidido.");
+    expect(await first).toBe(true);
+    await h.runner.wait(runId);
+    expect(h.dialogs).toHaveLength(1);
+    expect(await getApproval(h.db, approval.id)).toMatchObject({
+      status: "approved",
+      decision_note: "Conferi as duas fontes.",
+    });
+  });
+
   it("can be decided again after the person gave up in the dialog", async () => {
     const runId = await ask(calls([askFact()]));
     const approval = await onlyApproval(runId);
@@ -437,6 +455,29 @@ describe("editing what will run", () => {
     await expect(h.runner.decide(id, { status: "approved", editedInput })).rejects.toThrow(
       "O campo id não pode ser editado.",
     );
+  });
+
+  it("joins only the same edit while it is being decided, and refuses another", async () => {
+    const webSearch = vi.spyOn(ipc, "webSearch").mockResolvedValue({
+      outcome: "ok",
+      detail: null,
+      provider: "brave",
+      query: "ana_souza",
+      httpStatus: 200,
+      results: [],
+      collectedAt: "2026-12-02T10:00:00.000Z",
+      egressId: "e1",
+    });
+    const { runId, approval } = await askSearch();
+    h.provider.add(says("Fim."));
+    const decide = (query: string) => h.runner.decide(approval.id, { status: "approved", editedInput: { query } });
+    const first = decide("ana_souza");
+    expect(decide("ana_souza")).toBe(first);
+    await expect(decide("bia_souza")).rejects.toThrow("Este pedido já está sendo decidido.");
+    expect(await first).toBe(true);
+    await h.runner.wait(runId);
+    const [call] = await listToolCalls(h.db, runId);
+    expect(webSearch).toHaveBeenCalledExactlyOnceWith(runId, call.id, "brave", "ana_souza");
   });
 
   it("shows in the dialog what the edited input sends", async () => {

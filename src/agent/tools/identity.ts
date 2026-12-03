@@ -25,7 +25,6 @@ import {
   type ToolDef,
   type ToolOutput,
 } from "../types";
-import { entityNames } from "./names";
 import { entitiesInScope, evidenceInScope, sessionInvestigation } from "./scope";
 
 const id = z.string().min(1).max(64);
@@ -127,17 +126,15 @@ const mergeSignal = (s: Signal): MergeSignal => ({
 });
 
 /** The records of a merge, by their names on screen: an account says its platform. */
-async function pairNames(db: SqlDriver, p: MergePreview) {
-  const names = await entityNames(db, [p.root.id, ...p.alsoJoins.map((e) => e.id)]);
-  const name = (e: { id: string; label: string }) => names.get(e.id) ?? e.label;
+function pairNames(p: MergePreview) {
   return {
     a: entityName(p.a.entity),
     b: entityName(p.b.entity),
-    root: name(p.root),
-    alsoJoins: p.alsoJoins.map(name),
+    root: entityName(p.root),
+    alsoJoins: p.alsoJoins.map(entityName),
   };
 }
-type PairNames = Awaited<ReturnType<typeof pairNames>>;
+type PairNames = ReturnType<typeof pairNames>;
 
 /** The pair as the card shows it. What is here is compared again when the person approves. */
 function seen(p: MergePreview, names: PairNames) {
@@ -171,7 +168,7 @@ async function mergeRequest(input: MergeInput, db: SqlDriver, scope: RequestScop
         "e nenhum sinal forte contra. Peça Possível ou traga mais sinais.",
     );
   }
-  const names = await pairNames(db, p);
+  const names = pairNames(p);
   const before = seen(p, names);
   return {
     kind: "merge",

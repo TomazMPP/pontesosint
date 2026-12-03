@@ -15,7 +15,7 @@ import {
   type CommandResult,
   type NodeId,
 } from "@/domain/canvas";
-import { NOTE_KIND_LABEL, type Status } from "@/domain/model";
+import { entityName, NOTE_KIND_LABEL, type Status } from "@/domain/model";
 import { PermissionError, type Ctx } from "./core";
 import { getCanvas, loadCanvas, type CanvasNodeKind, type CanvasNodeView } from "./canvas";
 import { canvasBus } from "./canvas-bus";
@@ -100,8 +100,9 @@ export interface AgentCanvasView {
   relations: { id: string; from: NodeId; to: NodeId; type: string; status: Status; confidence: number | null }[];
 }
 
+/** An entity goes by its name on screen (`entityName`): an account says its platform. */
 function labelOf(n: CanvasNodeView): { type: string | null; label: string } {
-  if (n.entity) return { type: n.entity.type, label: n.entity.label };
+  if (n.entity) return { type: n.entity.type, label: entityName(n.entity) };
   if (n.evidence) return { type: n.evidence.kind, label: n.evidence.title };
   if (n.note) return { type: n.note.kind, label: n.note.title || NOTE_KIND_LABEL[n.note.kind] };
   return { type: null, label: n.label ?? "" };

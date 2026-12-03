@@ -6,6 +6,7 @@ import { TASKS } from "@/agent/tasks";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Spinner } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tooltip";
+import { closedCaseOfRun } from "@/repo/agent";
 import { ErrorLine, PanelHeader } from "./bits";
 import { Composer } from "./Composer";
 import { isLocalOnly, loadDefaults, PROVIDERS, type AgentDefaults } from "./config";
@@ -16,7 +17,15 @@ import { usePanel } from "./panel-store";
 import { PlanView } from "./PlanView";
 import { RunLog } from "./RunLog";
 import { loadRunner } from "./runtime";
-import { loadSession, runControls, SESSION_TABLES, type SessionData } from "./session";
+import {
+  approveBlock,
+  CASE_TABLES,
+  goOnBlock,
+  loadSession,
+  runControls,
+  SESSION_TABLES,
+  type SessionData,
+} from "./session";
 
 export function SessionView({ id, onBack }: { id: string; onBack: () => void }) {
   const session = useDb(["agent-session", id], (db) => loadSession(db, id), SESSION_TABLES);
@@ -45,9 +54,12 @@ function Loaded({ data, defaults, onBack }: { data: SessionData; defaults: Agent
     (db) => isLocalOnly(db, session.investigation_id),
     ["setting"],
   );
+  // The panel lists only the sessions of an open case, but a case can close
+  // while one is on screen, and the approvals queue opens sessions by id.
+  const closedCase = useDb(["agent-closed-case", last.id], (db) => closedCaseOfRun(db, last.id), CASE_TABLES);
   const setDraft = usePanel((s) => s.setDraft);
   const controls = runControls(last, approvals);
-  const refused = localOnly.data === true && session.provider !== "ollama";
+  const held = goOnBlock(closedCase.data, localOnly.data === true && session.provider !== "ollama");
 
   const send = useAction(
     async (text: string) => {
@@ -58,11 +70,7 @@ function Loaded({ data, defaults, onBack }: { data: SessionData; defaults: Agent
   );
 
   const taskLabel = TASKS.find((t) => t.id === last.task)?.label ?? "Sessão";
-  const blocked = refused
-    ? "Esta investigação só aceita provedor local. Comece outra sessão com o Ollama."
-    : controls.send
-      ? null
-      : "Espere a execução terminar, ou pare, para mandar outra mensagem.";
+  const blocked = held ?? (controls.send ? null : "Espere a execução terminar, ou pare, para mandar outra mensagem.");
   return (
     <div className="flex h-full min-w-0 flex-col">
       <PanelHeader title={session.title} onBack={onBack}>
@@ -78,8 +86,8 @@ function Loaded({ data, defaults, onBack }: { data: SessionData; defaults: Agent
       {last.plan && (
         <PlanView key={last.id} runId={last.id} plan={last.plan} editable={controls.stop || controls.resume || controls.extend} />
       )}
-      <Conversation data={data} />
-      <RunBar data={data} defaults={defaults} refused={refused} />
+      <Conversation data={data} noApprove={approveBlock(closedCase.data)} />
+      <RunBar data={data} defaults={defaults} held={held !== null} />
       <Composer
         draftKey={session.id}
         provider={session.provider}
@@ -92,8 +100,11 @@ function Loaded({ data, defaults, onBack }: { data: SessionData; defaults: Agent
   );
 }
 
-/** How the latest run stands and what can be done with it. */
-function RunBar({ data, defaults, refused }: { data: SessionData; defaults: AgentDefaults; refused: boolean }) {
+/**
+ * How the latest run stands and what can be done with it. When the session
+ * cannot go on (`held`), the composer below says why.
+ */
+function RunBar({ data, defaults, held }: { data: SessionData; defaults: AgentDefaults; held: boolean }) {
   const { last, approvals, spentMs } = data;
   const [extending, setExtending] = useState(false);
   const controls = runControls(last, approvals);
@@ -125,12 +136,12 @@ function RunBar({ data, defaults, refused }: { data: SessionData; defaults: Agen
           </Button>
         )}
         {controls.resume && (
-          <Button disabled={refused || resume.isPending} onClick={() => resume.mutate(undefined)}>
+          <Button disabled={held || resume.isPending} onClick={() => resume.mutate(undefined)}>
             <Play /> Retomar
           </Button>
         )}
         {controls.extend && (
-          <Button disabled={refused} onClick={() => setExtending(true)}>
+          <Button disabled={held} onClick={() => setExtending(true)}>
             <Play /> Estender e continuar
           </Button>
         )}

@@ -1,4 +1,5 @@
 /** A session as the panel shows it, put together from its rows. */
+import { CANNOT_APPROVE, CANNOT_GO_ON } from "@/agent/closed-case";
 import { textOf } from "@/agent/types";
 import type { SqlDriver } from "@/lib/db/driver";
 import {
@@ -13,6 +14,7 @@ import {
   type AgentSession,
   type AgentStep,
   type AgentToolCall,
+  type ClosedCase,
   type StoredMessage,
 } from "@/repo/agent";
 import { listRunApprovals, type Approval } from "@/repo/approvals";
@@ -112,4 +114,30 @@ export function runControls(run: AgentRun, approvals: Approval[]): RunControls {
     extend: run.status === "limit_reached",
     send: !open,
   };
+}
+
+/** What `closedCaseOfRun` reads. */
+export const CASE_TABLES = ["agent_run", "agent_session", "investigation"];
+
+export const LOCAL_ONLY_REFUSED = "Esta investigação só aceita provedor local. Comece outra sessão com o Ollama.";
+
+/**
+ * Why the session cannot go on (Retomar, Estender, a new message), or `null`
+ * when it can. A case that is not open comes first, in the words the runner
+ * refuses with (`CANNOT_GO_ON`). While the case is still being read
+ * (`undefined`) nothing is held back: the runner checks it again.
+ */
+export function goOnBlock(closed: ClosedCase | null | undefined, localOnlyRefused: boolean): string | null {
+  if (closed) return CANNOT_GO_ON[closed];
+  return localOnlyRefused ? LOCAL_ONLY_REFUSED : null;
+}
+
+/**
+ * Why the requests of the session cannot be approved, or `null` when they can:
+ * the words `decideRequest` refuses with, so Aprovar is held back as in the
+ * Revisão tab. Rejecting stays allowed. Not read yet (`undefined`) holds
+ * nothing back: the runner checks again.
+ */
+export function approveBlock(closed: ClosedCase | null | undefined): string | null {
+  return closed ? CANNOT_APPROVE[closed] : null;
 }

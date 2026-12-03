@@ -6,14 +6,13 @@ import { z } from "zod";
 import { entityName, NOTE_KINDS, type CitationTarget, type Relation } from "@/domain/model";
 import { anyNotByPerson, type ProvenanceTable } from "@/repo/agent";
 import { auditPayload, entityHistory } from "@/repo/audit";
-import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities";
+import { entityInvestigations, entityLabels, getEntity, mustGetEntity } from "@/repo/entities";
 import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence, type CitationUse } from "@/repo/evidence";
 import { listNotes } from "@/repo/notes";
 import { pendingCounts } from "@/repo/review";
 import { HL_END, HL_START, search, type SearchHit } from "@/repo/search";
 import { listAttributes, listRelations, pendingReview, relationsAmong, type RelationView } from "@/repo/statements";
 import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
-import { entityNames } from "./names";
 
 const MAX_ROWS = 50;
 const MAX_HITS = 20;
@@ -23,12 +22,15 @@ export const MAX_TEXT = 24_000;
 const id = z.string().min(1).max(64);
 
 /**
- * The entity whose label a citation carries (`citationsOfEvidence`): the one
- * cited, the source of a relation, the first end of a pair. Null for the rest.
+ * Citations whose label is the label of an entity (`citationsOfEvidence`): the
+ * one cited, the source of a relation, the first end of a pair. That entity is
+ * the owner, so the label goes by the owner's name on screen.
  */
 const ENTITY_LABELLED = new Set<CitationTarget>(["entity", "relation", "match"]);
-const namedEntity = (c: CitationUse) =>
-  ENTITY_LABELLED.has(c.target_type) && c.target_label !== null ? c.owner_id : null;
+const citedLabel = (c: CitationUse) =>
+  ENTITY_LABELLED.has(c.target_type) && c.target_label !== null && c.owner_type !== null
+    ? entityName({ type: c.owner_type, label: c.target_label, data: { platform: c.owner_platform } })
+    : c.target_label;
 
 function json(value: unknown): string {
   return JSON.stringify(value);
@@ -78,13 +80,21 @@ const kbSearch = agentTool({
   async run({ query, scope }, ctx) {
     const investigationId = scope === "investigation" ? (ctx.investigationId ?? undefined) : undefined;
     const hits = await search(ctx.db, query, { investigationId, limit: MAX_HITS });
-    const parents = await entityNames(ctx.db, hits.flatMap((h) => h.parentId ?? []));
+    // A hit carries the label and type of the entity it belongs to; only an account needs its platform too.
+    const parents = await entityLabels(
+      ctx.db,
+      hits.flatMap((h) => (h.parentId && h.parentType === "account" ? [h.parentId] : [])),
+    );
+    const parentName = (h: SearchHit) => {
+      const parent = h.parentId ? parents.get(h.parentId) : undefined;
+      return parent ? entityName(parent) : h.parentLabel;
+    };
     const rows = hits.map((h) => ({
       kind: h.kind,
       id: h.refId,
       type: h.entityType,
       title: hitTitle(h),
-      of: h.parentId ? (parents.get(h.parentId) ?? h.parentLabel) : h.parentLabel,
+      of: parentName(h),
       platform: h.platform,
       snippet: plain(h.snippet),
     }));
@@ -159,7 +169,6 @@ const listRelationsTool = agentTool({
     const rows: (Relation & Partial<RelationView>)[] =
       entityIds.length === 1 ? await listRelations(ctx.db, entityIds[0]) : await relationsAmong(ctx.db, entityIds);
     const ends = [...new Set(rows.flatMap((r) => [r.source_id, r.target_id]))].slice(0, 200);
-    const others = await entityNames(ctx.db, rows.flatMap((r) => r.other_id ?? []));
     const view = rows.map((r) => ({
       id: r.id,
       type: r.type,
@@ -170,7 +179,10 @@ const listRelationsTool = agentTool({
       confidence: r.confidence,
       review_state: r.review_state,
       origin: r.origin,
-      other: r.other_id ? (others.get(r.other_id) ?? r.other_label) : r.other_label,
+      other:
+        r.other_label === undefined || r.other_type === undefined
+          ? r.other_label
+          : entityName({ type: r.other_type, label: r.other_label, data: { platform: r.other_platform } }),
       other_type: r.other_type,
     }));
     return list(view, "relações", byMachine(rows) || (await anyNotByPerson(ctx.db, "entity", ends)));
@@ -194,11 +206,6 @@ const getEvidenceTool = agentTool({
     const text = withText ? evidence.content_text : null;
     const byPerson = evidence.origin === "user" && citations.every((c) => c.target_label === null);
     const entityIds = entities.map((e) => e.id);
-    const names = await entityNames(ctx.db, [...entityIds, ...citations.flatMap((c) => namedEntity(c) ?? [])]);
-    const citedLabel = (c: CitationUse) => {
-      const named = namedEntity(c);
-      return (named && names.get(named)) ?? c.target_label;
-    };
     return {
       summary: withText ? "Evidência, com texto" : "Evidência, só metadados",
       forModel: json({
@@ -212,7 +219,7 @@ const getEvidenceTool = agentTool({
         reliability: evidence.source_reliability,
         sha256: evidence.sha256,
         origin: evidence.origin,
-        entities: entities.map((e) => ({ id: e.id, type: e.type, name: names.get(e.id) ?? e.label })),
+        entities: entities.map((e) => ({ id: e.id, type: e.type, name: entityName(e) })),
         cited_by: citations.map((c) => ({ type: c.target_type, id: c.target_id, stance: c.stance, label: citedLabel(c) })),
         ...(withText && { text: text?.slice(0, MAX_TEXT) ?? null, text_cut: (text?.length ?? 0) > MAX_TEXT }),
       }),

@@ -12,7 +12,8 @@ import { RichText } from "./RichText";
 import { conversation, type Item, type SessionData } from "./session";
 import type { DbPermission } from "@/agent/types";
 
-export function Conversation({ data }: { data: SessionData }) {
+/** `noApprove` holds Aprovar back on every request, with why (`approveBlock`). */
+export function Conversation({ data, noApprove = null }: { data: SessionData; noApprove?: string | null }) {
   const { last, lastStep } = data;
   const running = last.status === "running";
   const items = useMemo(() => conversation(data), [data]);
@@ -23,7 +24,7 @@ export function Conversation({ data }: { data: SessionData }) {
       <div ref={content} className="flex min-w-0 flex-col gap-3 p-4">
         <div role="log" aria-label="Conversa" className="flex min-w-0 flex-col gap-3">
           {items.map((item) => (
-            <ItemView key={item.key} item={item} />
+            <ItemView key={item.key} item={item} noApprove={noApprove} />
           ))}
         </div>
         {answering && <LiveAnswer runId={last.id} step={lastStep.step} />}
@@ -55,7 +56,7 @@ function useFollow(writing: boolean, count: number) {
   return { box, content, onScroll };
 }
 
-function ItemView({ item }: { item: Item }) {
+function ItemView({ item, noApprove }: { item: Item; noApprove: string | null }) {
   switch (item.kind) {
     case "user":
       return (
@@ -82,7 +83,7 @@ function ItemView({ item }: { item: Item }) {
       return (
         <div className="flex min-w-0 flex-col gap-2">
           <CallRow name={item.name} call={item.call} />
-          {item.approval?.status === "pending" && <ApprovalCard approval={item.approval} />}
+          {item.approval?.status === "pending" && <ApprovalCard approval={item.approval} noApprove={noApprove} />}
         </div>
       );
     case "end":
