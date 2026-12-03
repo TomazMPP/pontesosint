@@ -123,11 +123,13 @@ Regras da fronteira:
 - O webview nunca escolhe caminhos de arquivo. Importação, exportação, backup
   e restauração abrem o diálogo nativo no Rust (`vault_import_files`,
   `vault_export`, `export_save`, `report_export_pdf`, `report_save_file`,
-  `backup_create`, `backup_restore`, `investigation_export`). O webview só
-  sugere um nome e uma das extensões conhecidas (`save.rs`). Arquivos soltos
-  na janela ficam guardados no Rust (`keep_dropped`); o webview recebe só
-  quantos chegaram (`files-dropped`) e chama `vault_import_dropped`. Status:
-  implementado, com a ressalva de "CSP e capabilities".
+  `backup_create`, `backup_restore`, `investigation_export`). Os arquivos
+  salvos passam todos por `save.rs`: o webview só sugere um nome e uma das
+  extensões conhecidas ou, no `vault_export`, o nome com que o arquivo entrou.
+  Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
+  `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
+  ele só quantos chegaram e chama `vault_import_dropped`. Status:
+  implementado.
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
@@ -135,8 +137,8 @@ Regras da fronteira:
   http://ipc.localhost`. Toda chamada externa (LLM, checador, busca, leitura de
   páginas) é um comando Rust com destino decidido no Rust, orçamento e
   registro (ver "Rede"). Status: implementado.
-- O webview só chama o que a capability `default` lista: os comandos do app,
-  escutar eventos e abrir links `http(s)`. Status: implementado.
+- O webview só chama o que a capability `default` lista: os comandos do app
+  e abrir links `http(s)`. Nenhuma permissão de evento. Status: implementado.
 
 ## 4. Estrutura de pastas
 
@@ -213,7 +215,8 @@ src-tauri/
     tools/search.rs        web_search: Brave, Tavily ou Exa, com a chave do usuário
     tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
-    save.rs                diálogo de salvar comum a export_save e relatórios
+    save.rs                diálogo de salvar comum a export_save, vault_export
+                           e relatórios
     export.rs              uma investigação como pasta aberta, com SHA256SUMS
     backup.rs              backup e restauração do banco e do cofre
     testing.rs             só nos testes: pasta de dados e servidores locais
@@ -385,25 +388,27 @@ Status: implementado (`src-tauri/tauri.conf.json`,
   `allow-<nome>`, e o Tauri recusa um comando que nenhuma capability libera.
 - A janela `main` recebe só:
   - `allow-*` de cada comando do app;
-  - `core:event:allow-listen` e `core:event:allow-unlisten`, para o aviso
-    `files-dropped`;
   - `opener:allow-open-url`, com escopo `http://*` e `https://*`.
-  Nada de `core:default` (janela, webview, menu, bandeja, caminhos) nem de
-  `opener:default` (`open_path`, `reveal_item_in_dir`). Nenhuma permissão do
-  plugin de diálogo vai para o webview; os diálogos são abertos pelos
-  comandos Rust.
+  Nada de `core:default` (janela, webview, menu, bandeja, caminhos, eventos)
+  nem de `opener:default` (`open_path`, `reveal_item_in_dir`). Nenhuma
+  permissão do plugin de diálogo vai para o webview; os diálogos são abertos
+  pelos comandos Rust.
 - Um comando novo entra em três lugares: `generate_handler!` em `lib.rs`,
   `COMMANDS` em `build.rs` e `capabilities/default.json`. O `tauri_build`
   recusa uma permissão que não existe, e os testes de `lib.rs` conferem que
   as três listas batem e que o webview não ganhou outra permissão do core ou
   de plugin.
-- Ressalva: o Tauri manda todo arquivo solto na janela ao webview como
-  `tauri://drag-drop`, com os caminhos, para quem escutar. Enquanto
-  `event:allow-listen` estiver liberado (o ACL não tem escopo por nome de
-  evento), o script do webview pode ler esses caminhos. Nenhum comando aceita
-  caminho vindo do webview, e a CSP só roda o script do app. Fechar isso
-  pede trocar o evento `files-dropped` por um `Channel` (comandos do cofre e
-  `src/lib/ipc.ts`) e tirar `core:event:allow-listen`.
+- Arquivos soltos na janela: o Tauri manda `tauri://drag-drop`, com os
+  caminhos, só a quem escuta o evento, e sem `core:event:allow-listen` o
+  webview não escuta nenhum (o ACL não tem escopo por nome de evento, por
+  isso nenhum fica liberado). O Rust guarda os caminhos quando a janela
+  recebe o drop e manda ao webview só a contagem, pelo `Channel` que o
+  webview entregou a `drop_watch`; vale o último entregue. `onFilesDropped`
+  em `src/lib/ipc.ts` guarda a assinatura de antes (recebe o callback e
+  devolve a função de cancelar), pede um só `Channel` para todos os ouvintes
+  e, fora do Tauri, não faz nada. O teste `the_webview_gets_nothing_else`
+  (`lib.rs`) confere que, fora os comandos do app, só
+  `opener:allow-open-url` sobra.
 
 ### Keychain e cofre
 
@@ -418,6 +423,21 @@ Status: implementado.
   conteúdo ao mesmo tempo dão certo. Aceita até 200 MB por blob
   (`MAX_BLOB_BYTES`). `valid_hash` exige 64 hex minúsculos, o que
   impede path traversal. `read()` recalcula o hash e falha se não bater.
+- Ao abrir, `Vault::new` apaga de `tmp/` os `.part` parados há mais de uma
+  hora, que um travamento ou uma queda de energia deixou. Um mais novo pode
+  ser de outra cópia do app no meio de uma gravação e fica. É melhor esforço:
+  o que não der para ler ou apagar fica para a próxima vez.
+- O backup (`backup.rs`) copia o cofre inteiro. O manifesto lista como
+  faltando todo arquivo que o banco promete e o cofre não tem intacto:
+  evidências, exportações de relatório, corpos enviados ao provedor e as
+  imagens do canvas que os relatórios mostram (`assetSha256` em `report.doc`
+  e `report_version.doc`, lidos com `json_tree`). A restauração não exige
+  que o manifesto liste as imagens: um backup de antes disso não listava uma
+  imagem perdida.
+- A exportação de uma investigação (`export.rs`) leva as evidências dela, as
+  exportações dos relatórios dela e as imagens que esses relatórios mostram,
+  das versões também, e só de relatórios não apagados. Uma imagem que falta
+  no cofre entra na lista `missing` de `investigacao.json`.
 - `content_text` de evidência é texto não confiável e nunca é renderizado
   como HTML.
 
@@ -500,7 +520,8 @@ ser desfeita (`canonical_id`, ações `merge` e `unmerge` em `AuditAction`).
 ### Riscos residuais
 
 Estes riscos existem hoje e são aceitos de propósito ou ficam para marcos
-futuros.
+futuros. Os fechados ficam na lista, com o número de antes, e dizem o que os
+fechou.
 
 1. **O ator é declarado pelo webview.** A ponte não sabe quem está escrevendo.
    `Ctx.actor` é uma string do TS, e os triggers só olham `origin` e
@@ -529,16 +550,22 @@ futuros.
 8. **Uma conexão atrás de um `Mutex`.** Leituras longas bloqueiam escritas.
    Suficiente para um usuário; reavaliar se o checador (M6) escrever muito em
    paralelo.
-9. **Caminhos de arquivos soltos chegam ao webview se ele escutar.** O Tauri
-   manda `tauri://drag-drop` com os caminhos, e a capability libera escutar
-   eventos (ver "CSP e capabilities"). Nenhum comando aceita esses caminhos
-   de volta.
-10. **Um pânico com o banco travado.** O perfil de release não usa
-    `panic = "abort"`: um pânico vira erro do comando em vez de fechar o app.
-    O Typst roda numa thread própria e `reports.rs` não compila com
-    `panic = "abort"`. Mas um pânico com o `Mutex` do banco travado o
-    envenena, e toda consulta falha com "database lock poisoned" até o app
-    reiniciar.
+9. **Caminhos de arquivos soltos no webview.** Status: fechado. O webview
+   não escuta eventos do Tauri e recebe só quantos arquivos chegaram, por um
+   `Channel` (ver "CSP e capabilities").
+10. **Um pânico com uma trava presa.** Status: fechado. O perfil de release
+    não usa `panic = "abort"`: um pânico vira erro do comando em vez de
+    fechar o app, e `reports.rs` não compila com `panic = "abort"`. O Typst
+    roda numa thread própria e sem trava nenhuma: `render` só lê o cofre,
+    que não tem `Mutex`, e não toca no banco. Um pânico com o `Mutex` do
+    banco preso não o deixa mais inútil até reiniciar: `Db::lock` retoma a
+    conexão no estado que um reinício acharia. A `Transaction` do rusqlite
+    e a API de backup desfazem o que estava pela metade, uma transação ainda
+    aberta leva `ROLLBACK` e os limites da ponte são desligados. Se o
+    `ROLLBACK` falhar, a trava continua envenenada e a próxima chamada tenta
+    de novo. As travas em memória (arquivos soltos, checador, execuções do
+    agente) só fazem uma atribuição ou um acréscimo por vez e são retomadas
+    direto.
 
 ## 7. Pré-visualização no navegador
 
@@ -565,9 +592,9 @@ Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 
 | Comando | O que cobre | Resultado em 2026-12-02 |
 |---|---|---|
-| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 859 testes em 80 arquivos passaram |
-| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 915 kB |
-| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 99 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
+| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 980 testes em 95 arquivos passaram |
+| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 918 kB |
+| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 112 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
 | `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos |
 | `cargo build` | build script: gera as permissões dos comandos e valida a capability | ok |
 

@@ -601,8 +601,9 @@ ponto mais exposto do app.
   - registro de proveniência: `tool_run` e `tool_result` no checador;
     `agent_egress` (com o corpo exato no cofre) e `agent_tool_call` no
     agente.
-- A capability da janela só libera os comandos do app, escutar eventos e
-  abrir links `http(s)` (ver arquitetura.md, "CSP e capabilities").
+- A capability da janela só libera os comandos do app e abrir links
+  `http(s)`, nenhum evento do Tauri (ver arquitetura.md, "CSP e
+  capabilities").
 
 **Alternativas consideradas.** Liberar `connect-src` para os provedores e
 chamar direto do webview. Seria mais simples, mas exporia as chaves ao webview
