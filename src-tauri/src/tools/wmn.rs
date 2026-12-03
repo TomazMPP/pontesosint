@@ -204,6 +204,10 @@ pub struct ScanInput {
     pub categories: Option<Vec<String>>,
     #[serde(default)]
     pub nsfw: bool,
+    /// SHA-256 of the overrides the app read when it opened the run. Older
+    /// runs have none; a different one is refused (`run_input`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides_sha: Option<String>,
 }
 
 /// The name is pasted into URLs and JSON bodies as text, so only characters
@@ -573,6 +577,14 @@ pub fn run_input(db: &Db, run_id: &str) -> AppResult<ScanInput> {
     let raw = found.ok_or_else(|| AppError::msg("Esta execução não existe ou já terminou."))?;
     let input: ScanInput = serde_json::from_str(&raw)?;
     validate_username(&input.username)?;
+    // The run would skip other sites than the ones its record promises.
+    if let Some(sha) = &input.overrides_sha
+        && *sha != catalog()?.overrides_sha
+    {
+        return Err(AppError::msg(
+            "A lista de sites que a busca nunca consulta mudou desde que esta busca foi aberta. Abra uma nova busca.",
+        ));
+    }
     Ok(input)
 }
 
@@ -737,7 +749,7 @@ mod tests {
     }
 
     fn input(username: &str) -> ScanInput {
-        ScanInput { username: username.into(), categories: None, nsfw: false }
+        ScanInput { username: username.into(), categories: None, nsfw: false, overrides_sha: None }
     }
 
     #[test]
@@ -944,6 +956,29 @@ mod tests {
         assert!(run_input(&db, "r2").is_err(), "finished runs do not start again");
         assert!(run_input(&db, "r3").is_err(), "a bad name never reaches the network");
         assert!(run_input(&db, "none").is_err());
+    }
+
+    #[test]
+    fn a_run_opened_with_other_overrides_is_refused() {
+        let db = Db::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let ours = &catalog().unwrap().overrides_sha;
+        let other = "0".repeat(64);
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO tool_run(id, tool, input, status, created_at) VALUES
+                   ('same', 'wmn', json_object('username', 'ana', 'overridesSha', ?1), 'running', '2026-12-02T00:00:00.000Z'),
+                   ('other', 'wmn', json_object('username', 'ana', 'overridesSha', ?2), 'running', '2026-12-02T00:00:00.000Z'),
+                   ('none', 'wmn', '{\"username\":\"ana\"}', 'running', '2026-12-02T00:00:00.000Z')",
+                [ours.as_str(), other.as_str()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(run_input(&db, "same").unwrap().overrides_sha.as_deref(), Some(ours.as_str()));
+        let refused = run_input(&db, "other").unwrap_err().to_string();
+        assert!(refused.contains("Abra uma nova busca"), "{refused}");
+        assert_eq!(run_input(&db, "none").unwrap().overrides_sha, None, "older runs carry no hash");
     }
 
     #[tokio::test]

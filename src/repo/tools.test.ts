@@ -17,6 +17,7 @@ import {
   startWmnRun,
   triageResults,
   wmnOverrides,
+  type NewWmnRun,
   type ToolResultView,
 } from "./tools";
 
@@ -38,7 +39,7 @@ beforeEach(() => {
   user = { db, actor: "user" };
 });
 
-const start = (over: { username?: string; investigationId?: string } = {}) =>
+const start = (over: Partial<Omit<NewWmnRun, "info">> & { info?: NewWmnRun["info"] } = {}) =>
   startWmnRun(user, { username: "ana", info: INFO, ...over });
 
 function seen(site: string, over: Partial<WmnObservation> = {}): WmnObservation {
@@ -90,7 +91,20 @@ describe("a run", () => {
     expect(JSON.parse(row.input)).toEqual({ username: "ana.s", categories: null, nsfw: false });
   });
 
-  it("records the overrides it used once Rust no longer reads the input", async () => {
+  it("records at the start the overrides wmnInfo gave, for Rust to check", async () => {
+    const sha = "0".repeat(64);
+    const run = await start({ info: { ...INFO, overridesSha: sha } });
+    expect(run.input.overridesSha).toBe(sha);
+    const [row] = await db.select<{ input: string }>("SELECT input FROM tool_run WHERE id = ?", [run.id]);
+    expect(JSON.parse(row.input)).toEqual({ username: "ana", categories: null, nsfw: false, overridesSha: sha });
+    // The close keeps the one Rust checked.
+    await recordWmnRun(db, run.id, [], SUMMARY, "1".repeat(64));
+    expect((await getRun(db, run.id))?.input.overridesSha).toBe(sha);
+    const odd = await start({ info: { ...INFO, overridesSha: "not a sha" } });
+    expect(odd.input).not.toHaveProperty("overridesSha");
+  });
+
+  it("records at the close the overrides of a run opened without them", async () => {
     const sha = "0".repeat(64);
     const done = await start();
     await recordWmnRun(db, done.id, [], SUMMARY, sha);
