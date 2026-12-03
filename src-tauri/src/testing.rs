@@ -32,6 +32,8 @@ pub struct EgressRow {
 
 impl Home {
     /// Run `run` in investigation `inv`, with a tool call `call` in progress.
+    /// Run `other`, also running, is in a session of its own: a session has at
+    /// most one open run.
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let vault = Vault::new(dir.path().to_path_buf()).unwrap();
@@ -41,8 +43,9 @@ impl Home {
         home.sql(
             "INSERT INTO investigation(id, title, created_at, updated_at) VALUES ('inv', 'Caso', '2026', '2026');
              INSERT INTO agent_session(id, investigation_id, title, provider, model, created_at, updated_at)
-               VALUES ('s', 'inv', 'Sessão', 'anthropic', 'model', '2026', '2026');
-             INSERT INTO agent_run(id, session_id, started_at) VALUES ('run', 's', '2026'), ('other', 's', '2026');
+               VALUES ('s', 'inv', 'Sessão', 'anthropic', 'model', '2026', '2026'),
+                      ('s2', 'inv', 'Outra', 'anthropic', 'model', '2026', '2026');
+             INSERT INTO agent_run(id, session_id, started_at) VALUES ('run', 's', '2026'), ('other', 's2', '2026');
              INSERT INTO agent_tool_call(id, run_id, step, tool, permission, input, status, started_at) VALUES
                ('call', 'run', 1, 'fetch_url', 'network', '{}', 'running', '2026'),
                ('denied', 'run', 1, 'fetch_url', 'network', '{}', 'denied', '2026'),

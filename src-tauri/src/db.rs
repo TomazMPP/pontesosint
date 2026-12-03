@@ -34,6 +34,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0006_reports", include_str!("../migrations/0006_reports.sql")),
     ("0007_agent_log", include_str!("../migrations/0007_agent_log.sql")),
     ("0008_citation_search", include_str!("../migrations/0008_citation_search.sql")),
+    ("0009_agent_run_guards", include_str!("../migrations/0009_agent_run_guards.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
@@ -438,5 +439,102 @@ mod tests {
         assert!(db.bridge_execute(&tamper).is_err());
         let backdate = st("UPDATE evidence SET collected_at = '2020-01-01T00:00:00.000Z' WHERE id = 'ev'", vec![]);
         assert!(db.bridge_execute(&backdate).is_err());
+    }
+
+    fn exec(db: &Db, sql: &str) -> AppResult<()> {
+        db.with_conn(|c| Ok(c.execute_batch(sql)?))
+    }
+
+    fn pairs(db: &Db, sql: &str) -> Vec<(String, String)> {
+        db.with_conn(|c| {
+            let mut stmt = c.prepare(sql)?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap()
+    }
+
+    fn owned(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+        rows.iter().map(|(a, b)| ((*a).to_string(), (*b).to_string())).collect()
+    }
+
+    const SESSIONS: &str = "INSERT INTO agent_session (id, title, provider, model, created_at, updated_at)
+        VALUES ('s', 'S', 'anthropic', 'm', '2026', '2026'), ('t', 'T', 'anthropic', 'm', '2026', '2026');";
+
+    #[test]
+    fn migration_0009_keeps_only_the_newest_open_run_of_a_session() {
+        let db = Db::at(&MIGRATIONS[..8]).unwrap();
+        exec(&db, SESSIONS).unwrap();
+        exec(
+            &db,
+            "INSERT INTO agent_run (id, session_id, status, error, started_at) VALUES
+               ('r0', 's', 'completed', NULL, '2026'), ('r1', 's', 'running', NULL, '2026'),
+               ('r2', 's', 'waiting_approval', 'antes', '2026'), ('r3', 's', 'running', NULL, '2026'),
+               ('t1', 't', 'running', NULL, '2026');
+             INSERT INTO agent_tool_call (id, run_id, step, tool, permission, input, status, started_at) VALUES
+               ('c1', 'r1', 1, 'fetch_url', 'network', '{}', 'running', '2026'),
+               ('c1ok', 'r1', 1, 'fetch_url', 'network', '{}', 'ok', '2026'),
+               ('c2', 'r2', 1, 'merge', 'destructive', '{}', 'awaiting_approval', '2026'),
+               ('c3', 'r3', 1, 'fetch_url', 'network', '{}', 'running', '2026');
+             INSERT INTO approval (id, run_id, tool_call_id, kind, title, payload, created_at) VALUES
+               ('a2', 'r2', 'c2', 'merge', 'Unir', '{}', '2026'), ('a3', 'r3', NULL, 'merge', 'Unir', '{}', '2026');",
+        )
+        .unwrap();
+        assert_eq!(db.migrate().unwrap(), ["0009_agent_run_guards"]);
+
+        let runs = pairs(&db, "SELECT id, status || ' ' || coalesce(error, '-') FROM agent_run ORDER BY id");
+        let expected = [
+            ("r0", "completed -"),
+            ("r1", "failed interrompido"),
+            ("r2", "failed antes"),
+            ("r3", "running -"),
+            ("t1", "running -"),
+        ];
+        assert_eq!(runs, owned(&expected));
+        let unfinished = pairs(&db, "SELECT id, id FROM agent_run WHERE status = 'failed' AND finished_at IS NULL");
+        assert!(unfinished.is_empty());
+        let calls = pairs(&db, "SELECT id, status FROM agent_tool_call ORDER BY id");
+        assert_eq!(calls, owned(&[("c1", "error"), ("c1ok", "ok"), ("c2", "denied"), ("c3", "running")]));
+        let output = pairs(
+            &db,
+            "SELECT json_extract(output, '$.summary'), json_extract(output, '$.text')
+             FROM agent_tool_call WHERE id = 'c1'",
+        );
+        assert_eq!(output, owned(&[("Chamada interrompida.", "Chamada interrompida.")]));
+        let approvals = pairs(&db, "SELECT id, status FROM approval ORDER BY id");
+        assert_eq!(approvals, owned(&[("a2", "expired"), ("a3", "pending")]));
+        let audited = pairs(
+            &db,
+            "SELECT tbl || ' ' || row_id, json_extract(before, '$.status')
+             FROM audit_log WHERE actor = 'system' ORDER BY tbl, row_id",
+        );
+        let expected = [("agent_run r1", "running"), ("agent_run r2", "waiting_approval"), ("approval a2", "pending")];
+        assert_eq!(audited, owned(&expected));
+
+        // From now on the schema holds the rule.
+        let open = "INSERT INTO agent_run (id, session_id, status, started_at)
+                    VALUES ('r4', 's', 'waiting_approval', '2026')";
+        assert!(exec(&db, open).unwrap_err().to_string().contains("UNIQUE constraint failed: agent_run.session_id"));
+        assert!(exec(&db, "UPDATE agent_run SET status = 'running' WHERE id = 'r1'").is_err());
+        let closed = "INSERT INTO agent_run (id, session_id, status, started_at)
+                      VALUES ('r5', 's', 'completed', '2026')";
+        exec(&db, closed).unwrap();
+        exec(&db, "UPDATE agent_run SET status = 'completed' WHERE id = 'r3'").unwrap();
+        exec(&db, open).unwrap();
+    }
+
+    #[test]
+    fn a_run_stays_tainted() {
+        let db = db();
+        exec(&db, SESSIONS).unwrap();
+        exec(&db, "INSERT INTO agent_run (id, session_id, started_at) VALUES ('r', 's', '2026')").unwrap();
+        exec(&db, "UPDATE agent_run SET tainted = 0 WHERE id = 'r'").unwrap();
+        exec(&db, "UPDATE agent_run SET tainted = 1 WHERE id = 'r'").unwrap();
+        for clear in ["0", "'0'", "0.0"] {
+            let err = exec(&db, &format!("UPDATE agent_run SET tainted = {clear} WHERE id = 'r'")).unwrap_err();
+            assert!(err.to_string().contains("run taint is permanent"), "{clear}: {err}");
+        }
+        exec(&db, "UPDATE agent_run SET tainted = 1, status = 'completed' WHERE id = 'r'").unwrap();
+        assert_eq!(pairs(&db, "SELECT id, CAST(tainted AS TEXT) FROM agent_run"), owned(&[("r", "1")]));
     }
 }
