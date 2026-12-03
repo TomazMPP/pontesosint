@@ -367,8 +367,8 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
         let message = format!(
             "Backup de {} (versão {})\n\nInvestigações: {}\nEntidades: {}\nEvidências: {}\nArquivos: {}{}\n\n\
              Tudo o que está na base agora será substituído. Uma cópia do banco atual fica guardada na pasta de dados.",
-            found.created_at,
-            found.app_version,
+            visible(&found.created_at),
+            visible(&found.app_version),
             found.investigations,
             found.entities,
             found.evidence,
@@ -481,13 +481,31 @@ pub async fn fetch_url(
 
 // ------------------------------------------------------------------ misc
 
+/// Text for a native dialog, with what is drawn as nothing or changes how the
+/// rest reads written out: controls, direction overrides, zero-width and tag
+/// characters show as `[U+202E]`. Line breaks and tabs stay. The text may
+/// quote untrusted content (a page title, a statement the agent proposed),
+/// and a right-to-left override in it would reorder the prompt the person
+/// approves. Same rule as `visible` in src/agent/visible.ts.
+fn visible(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\n' | '\r' | '\t') || !(c.is_control() || save::invisible(c)) {
+            shown.push(c);
+        } else {
+            shown.push_str(&format!("[U+{:04X}]", c as u32));
+        }
+    }
+    shown
+}
+
 /// Native confirmation dialog. Used for approvals of destructive or sensitive
 /// actions so that content rendered in the webview cannot imitate the prompt.
 #[tauri::command]
 pub async fn native_confirm(app: AppHandle, title: String, message: String, confirm_label: String) -> AppResult<bool> {
-    let title: String = title.chars().take(120).collect();
-    let message: String = message.chars().take(4000).collect();
-    let confirm_label: String = confirm_label.chars().take(40).collect();
+    let title: String = visible(&title).chars().take(120).collect();
+    let message: String = visible(&message).chars().take(4000).collect();
+    let confirm_label: String = visible(&confirm_label).chars().take(40).collect();
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .message(message)
@@ -520,6 +538,17 @@ pub async fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppResult<A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_native_dialog_shows_what_would_be_hidden() {
+        // Read as "Excluir exe.pdf?" when the override is kept.
+        assert_eq!(visible("Excluir \u{202E}fdp.exe?"), "Excluir [U+202E]fdp.exe?");
+        assert_eq!(visible("a\u{200B}b\u{2066}c\u{FEFF}"), "a[U+200B]b[U+2066]c[U+FEFF]");
+        assert_eq!(visible("tag\u{E0041}\u{E007F}"), "tag[U+E0041][U+E007F]");
+        assert_eq!(visible("\u{0}\u{1B}[31m\u{7F}"), "[U+0000][U+001B][31m[U+007F]");
+        assert_eq!(visible("Linha 1\nLinha 2\r\n\tFim"), "Linha 1\nLinha 2\r\n\tFim");
+        assert_eq!(visible("Ação: \"São Paulo\" 한국어 ❤"), "Ação: \"São Paulo\" 한국어 ❤");
+    }
 
     #[test]
     fn stores_a_raw_body_within_the_cap() {

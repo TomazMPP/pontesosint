@@ -209,7 +209,7 @@ fn clean(name: &str) -> String {
 /// default ignorable code points (bidi controls, zero-width characters, the
 /// byte order mark, the soft hyphen, fillers, variation selectors and tags)
 /// and the interlinear annotation marks.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
