@@ -21,6 +21,7 @@ use crate::egress::{self, Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
 use crate::llm::{self, LlmResponseMeta};
+use crate::save;
 use crate::secrets;
 use crate::tools::{fetch, net, search, wmn};
 use crate::vault::{StoredBlob, Vault, mime_from_name};
@@ -219,20 +220,15 @@ pub async fn vault_read(state: State<'_, AppState>, sha256: String) -> AppResult
     Ok(Response::new(state.vault.read(&sha256)?))
 }
 
-/// Saves a copy of a blob wherever the user chooses in the native dialog.
+/// Saves a copy of a blob wherever the user chooses in the native dialog,
+/// under the name it came with. The hash is checked before the dialog opens.
+/// `false` when the user closes the dialog.
 #[tauri::command]
 pub async fn vault_export(app: AppHandle, sha256: String, filename: String) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let bytes = state.vault.read(&sha256)?;
-        let safe_name: String =
-            filename.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-        let Some(dest) = app.dialog().file().set_file_name(safe_name).blocking_save_file() else {
-            return Ok(false);
-        };
-        let path = dest.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
-        std::fs::write(path, bytes)?;
-        Ok(true)
+        let bytes = app.state::<AppState>().vault.read(&sha256)?;
+        let export = save::Export::file(&filename, "evidencia");
+        Ok(save::save(&app, &export, &bytes, || Ok(()))?.is_some())
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
