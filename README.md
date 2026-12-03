@@ -14,12 +14,13 @@ SaaS, contas nem pagamento.
 Os marcos M0 a M9 do MVP têm código, telas e testes: pessoas e identidades,
 investigações, canvas, notas e evidências, busca, revisão e duplicatas, o
 checador de nome de usuário, o agente de IA, relatórios, backup e
-instaladores. São mais de 1000 testes no Vitest e mais de 100 no Rust. O
-build de release abre no WebView2 com o banco real.
+instaladores. Os testes rodam no Vitest e no Rust. O build de release abre no
+WebView2 com o banco real.
 
-Limites principais: o banco e o cofre não são criptografados (use BitLocker
-ou a criptografia de disco do sistema), e nenhum provedor de LLM, API de
-busca ou site de verdade foi chamado ainda; os testes usam falsos. O estado
+Limites principais: o banco, o cofre, os backups e as exportações não são
+criptografados (o SQLCipher foi adiado; use BitLocker ou a criptografia de
+disco do sistema), e nenhum provedor de LLM, API de busca ou site de verdade
+foi chamado ainda; os testes usam falsos. O estado
 de cada marco, o que falta e os riscos estão em
 [`docs/roadmap.md`](docs/roadmap.md).
 
