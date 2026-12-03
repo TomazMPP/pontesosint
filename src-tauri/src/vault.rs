@@ -3,13 +3,14 @@
 //! Every captured artifact (page snapshot, screenshot, document, tool output)
 //! is stored once under its SHA-256: `vault/ab/cd/<sha256>`. Files are written
 //! to a temp file of their own first and renamed, so a crash never leaves a
-//! partial blob under a valid hash. Blobs are immutable; metadata lives in
-//! SQLite.
+//! partial blob under a valid hash; the temp files a crash leaves go when the
+//! vault opens again. Blobs are immutable; metadata lives in SQLite.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -18,6 +19,11 @@ use crate::error::{AppError, AppResult};
 
 /// Hard cap for a single artifact (200 MB).
 pub const MAX_BLOB_BYTES: u64 = 200 * 1024 * 1024;
+
+/// A temp file untouched for this long belongs to a write that will never end.
+/// A put takes seconds, and another copy of the app may be in the middle of
+/// one, so a recent temp file is left alone.
+const STALE: Duration = Duration::from_secs(60 * 60);
 
 pub struct Vault {
     root: PathBuf,
@@ -71,7 +77,9 @@ fn valid_hash(h: &str) -> bool {
 
 impl Vault {
     pub fn new(root: PathBuf) -> AppResult<Self> {
-        fs::create_dir_all(root.join("tmp"))?;
+        let tmp = root.join("tmp");
+        fs::create_dir_all(&tmp)?;
+        remove_stale(&tmp, SystemTime::now());
         Ok(Self { root })
     }
 
@@ -188,7 +196,21 @@ impl Vault {
         }
         Ok(bytes)
     }
+}
 
+/// Removes the temp files of `tmp/` that a crash or a power cut left behind,
+/// those last written more than `STALE` before `now`. Best effort: what cannot
+/// be read or removed stays for the next time.
+fn remove_stale(tmp: &Path, now: SystemTime) {
+    let Ok(entries) = fs::read_dir(tmp) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        let old = meta.modified().is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > STALE));
+        if meta.is_file() && path.extension().is_some_and(|ext| ext == "part") && old {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -236,6 +258,47 @@ mod tests {
             assert_eq!(v.read(&hashes[0]).unwrap(), bytes);
         }
         assert_eq!(fs::read_dir(dir.path().join("tmp")).unwrap().count(), 0, "temp files left behind");
+    }
+
+    /// A file written `age` ago.
+    fn written(path: &Path, age: Duration) {
+        fs::write(path, b"pedaco").unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::now() - age).unwrap();
+    }
+
+    #[test]
+    fn opening_the_vault_removes_the_temp_files_a_crash_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        let left = tmp.join(format!("{}.41.0.part", "a".repeat(64)));
+        let writing = tmp.join(format!("{}.42.0.part", "b".repeat(64)));
+        written(&left, STALE * 2);
+        written(&writing, Duration::ZERO);
+
+        let v = Vault::new(dir.path().to_path_buf()).unwrap();
+        assert!(!left.exists());
+        assert!(writing.exists(), "another copy of the app may still be writing it");
+        assert_eq!(v.read(&v.put(b"evidence").unwrap().sha256).unwrap(), b"evidence");
+    }
+
+    #[test]
+    fn only_temp_files_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path().to_path_buf()).unwrap();
+        let blob = v.put(b"evidence").unwrap().sha256;
+        let tmp = dir.path().join("tmp");
+        let kept = [tmp.join("notas.txt"), tmp.join("part"), dir.path().join("fora.part")];
+        for path in &kept {
+            written(path, STALE * 2);
+        }
+        fs::create_dir(tmp.join("pasta.part")).unwrap();
+
+        remove_stale(&tmp, SystemTime::now() + STALE * 2);
+        assert!(kept.iter().all(|path| path.exists()));
+        assert!(tmp.join("pasta.part").is_dir());
+        assert_eq!(v.read(&blob).unwrap(), b"evidence");
     }
 
     #[test]
