@@ -449,10 +449,11 @@ Status: implementado.
 - A restauração trata o backup como entrada de fora. O manifesto tem de ser
   um arquivo comum e é lido até 64 MB; um blob que ele lista acima de
   `MAX_BLOB_BYTES` é recusado antes de ser lido, `hash_file` só lê arquivo
-  comum e `Vault::adopt` confere o tamanho antes de ler. Uma cópia do banco
-  que falha no meio (a do backup ou a `antes-da-restauracao-<data>.db`) é
-  apagada com o `-journal`, o `-wal` e o `-shm`, para não passar por uma
-  cópia inteira.
+  comum e `Vault::adopt`, que lê o blob de novo para guardá-lo, só aceita
+  arquivo comum, confere o tamanho no mesmo arquivo aberto que lê e para de
+  ler passado o limite. Uma cópia do banco que falha no meio (a do backup
+  ou a `antes-da-restauracao-<data>.db`) é apagada com o `-journal`, o
+  `-wal` e o `-shm`, para não passar por uma cópia inteira.
 - A exportação de uma investigação (`export.rs`) leva as evidências dela, as
   exportações dos relatórios dela e as imagens que esses relatórios mostram,
   das versões também, e só de relatórios não apagados. Uma imagem que falta

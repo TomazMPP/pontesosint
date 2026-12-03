@@ -7,7 +7,7 @@
 //! vault opens again. Blobs are immutable; metadata lives in SQLite.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -118,14 +118,26 @@ impl Vault {
     }
 
     /// Takes in a file that should have this hash, replacing a damaged copy.
+    /// The checks and the read use one open file, so it cannot be swapped for
+    /// another between them, and the read stops past the limit.
     pub fn adopt(&self, path: &Path, sha: &str) -> AppResult<()> {
         if self.read(sha).is_ok() {
             return Ok(());
         }
-        if fs::metadata(path)?.len() > MAX_BLOB_BYTES {
-            return Err(AppError::msg("artifact exceeds the 200 MB limit"));
+        let too_big = || AppError::msg("artifact exceeds the 200 MB limit");
+        let file = fs::File::open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(AppError::msg("not a regular file"));
         }
-        let bytes = fs::read(path)?;
+        if meta.len() > MAX_BLOB_BYTES {
+            return Err(too_big());
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_BLOB_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_BLOB_BYTES {
+            return Err(too_big());
+        }
         if sha256_hex(&bytes) != sha {
             return Err(AppError::msg("artifact failed integrity check"));
         }
@@ -320,5 +332,31 @@ mod tests {
         fs::File::create(&big).unwrap().set_len(MAX_BLOB_BYTES + 1).unwrap();
         let refused = v.adopt(&big, &"a".repeat(64)).unwrap_err().to_string();
         assert!(refused.contains("200 MB"), "{refused}");
+    }
+
+    #[test]
+    fn adopt_takes_in_a_file_with_the_right_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path().join("vault")).unwrap();
+        let file = dir.path().join("evidencia");
+        fs::write(&file, b"evidence").unwrap();
+        let sha = sha256_hex(b"evidence");
+        let refused = v.adopt(&file, &sha256_hex(b"other")).unwrap_err().to_string();
+        assert!(refused.contains("integrity"), "{refused}");
+        v.adopt(&file, &sha).unwrap();
+        assert_eq!(v.read(&sha).unwrap(), b"evidence");
+    }
+
+    /// A link to a device passes a size check (it has none) and would be
+    /// read forever.
+    #[cfg(unix)]
+    #[test]
+    fn adopt_takes_only_a_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path().join("vault")).unwrap();
+        let link = dir.path().join("dispositivo");
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+        let refused = v.adopt(&link, &"a".repeat(64)).unwrap_err().to_string();
+        assert!(refused.contains("not a regular file"), "{refused}");
     }
 }
