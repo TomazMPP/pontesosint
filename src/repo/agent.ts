@@ -260,7 +260,7 @@ export async function createRun(
     [insert, auditIfStmt(ctx, "create", "agent_run", { id: row.id }, null, row)],
     ["agent_run"],
   );
-  if (changes === 0) throw new ConflictError("Já existe uma execução em andamento nesta sessão");
+  if (changes === 0) throw new ConflictError("Já existe uma execução em andamento nesta sessão.");
   return mustGetRun(ctx.db, row.id);
 }
 

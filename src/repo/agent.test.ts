@@ -24,7 +24,16 @@ import {
   type AgentSession,
 } from "./agent";
 import { createCanvas } from "./canvas";
-import { commit, ConflictError, insertStmt, newId, PermissionError, type Ctx } from "./core";
+import {
+  commit,
+  ConflictError,
+  humanizeDbError,
+  insertStmt,
+  newId,
+  PermissionError,
+  updateStmt,
+  type Ctx,
+} from "./core";
 import { createInvestigation } from "./investigations";
 import { createReport, deleteReport } from "./reports";
 
@@ -155,6 +164,29 @@ describe("runs", () => {
     await taintRun(machine(), run.id);
     await closeRun(machine(), run.id, "completed");
     expect((await newRun()).tainted).toBe(true);
+  });
+
+  it("are refused by the schema in words a person reads", async () => {
+    const first = await newRun();
+    await taintRun(machine(), first.id);
+    const clear = commit(user, [updateStmt("agent_run", { id: first.id }, { tainted: 0 })], ["agent_run"]);
+    await expect(clear).rejects.toBeInstanceOf(PermissionError);
+    await expect(clear).rejects.toThrow("Uma execução que leu conteúdo de fora continua marcada.");
+
+    await closeRun(machine(), first.id, "completed");
+    await newRun();
+    // A write that skips the check of createRun and reopenRun meets the index.
+    const second = commit(user, [updateStmt("agent_run", { id: first.id }, { status: "running" })], ["agent_run"]);
+    await expect(second).rejects.toBeInstanceOf(ConflictError);
+    await expect(second).rejects.toThrow("Já existe uma execução em andamento nesta sessão.");
+
+    // As the Rust bridge and the preview's WASM build word them.
+    const rust = humanizeDbError("database: UNIQUE constraint failed: agent_run.session_id");
+    expect(rust).toEqual(new ConflictError("Já existe uma execução em andamento nesta sessão."));
+    expect(rust).toBeInstanceOf(ConflictError);
+    const wasm = humanizeDbError(new Error("SQLITE_CONSTRAINT_TRIGGER: sqlite3 result code 1811: run taint is permanent"));
+    expect(wasm).toBeInstanceOf(PermissionError);
+    expect(humanizeDbError("database: canvas version conflict")).toBeInstanceOf(ConflictError);
   });
 
   it("left running by a closed app become interrupted, with their open calls", async () => {
