@@ -88,15 +88,33 @@ fn parse(header: &str) -> AppResult<Export> {
     Export::new(&field("name"), &field("extension"), "exportacao")
 }
 
-/// A file name without path, control or reserved characters.
+/// A file name without path, control, reserved or invisible characters.
 fn safe_name(name: &str, fallback: &str) -> String {
     let kept: String = name
         .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .filter(|c| !c.is_control() && !invisible(*c) && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
         .take(MAX_NAME)
         .collect();
     let trimmed = kept.trim_matches(|c: char| c == '.' || c.is_whitespace());
     if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
+}
+
+/// Format characters, which change how a name reads without showing: a
+/// right-to-left override makes `fotogpj.exe` read as `fotoexe.jpg`, and
+/// zero-width characters make two names that look the same differ. Covers the
+/// bidi controls, the zero-width characters, the byte order mark, the soft
+/// hyphen and the other invisible formatting marks.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+    )
 }
 
 /// The chosen path, ending in the extension of what is written.
@@ -190,6 +208,23 @@ mod tests {
         assert_eq!(safe_name(" .. ", "x"), "x");
         assert_eq!(safe_name(&"á".repeat(500), "x").chars().count(), MAX_NAME);
         assert_eq!(parse("name=..&extension=png").unwrap().name, "exportacao");
+    }
+
+    #[test]
+    fn a_name_cannot_hide_what_it_is() {
+        // Shown as "fotoexe.jpg" when the override is kept.
+        assert_eq!(safe_name("foto\u{202E}gpj.exe", "x"), "fotogpj.exe");
+        assert_eq!(Export::file("foto\u{202E}gpj.exe", "evidencia").file_name(), "fotogpj.exe");
+        assert_eq!(export("relatorio\u{202E}fdp", "html").file_name(), "relatoriofdp.html");
+        let hidden = [
+            '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+            '\u{200E}', '\u{200F}', '\u{061C}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}', '\u{2060}', '\u{00AD}',
+        ];
+        for c in hidden {
+            assert_eq!(safe_name(&format!("{c}a{c}b{c}"), "x"), "ab", "U+{:04X}", c as u32);
+        }
+        assert_eq!(safe_name("\u{FEFF}\u{200B} \u{202E}", "x"), "x");
+        assert_eq!(safe_name("Ação - São Paulo", "x"), "Ação - São Paulo", "visible text stays");
     }
 
     #[test]
