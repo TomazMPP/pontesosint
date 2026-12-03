@@ -128,6 +128,18 @@ describe("membersByRole", () => {
   it("is empty without members", async () => {
     expect(await membersByRole(db, (await investigation("Caso A")).id, 8)).toEqual([]);
   });
+
+  it("gives an account the platform its name needs", async () => {
+    const a = await investigation("Caso A");
+    const gh = (await createEntity(user, { type: "account", data: { platform: "github", handle: "ana_exemplo" } })).entity;
+    const ana = await entity("Ana");
+    await addToInvestigation(user, a.id, [gh.id, ana.id]);
+    const [related] = await membersByRole(db, a.id, 8);
+    expect(related.members.map((m) => [m.label, m.data]).sort()).toEqual([
+      ["@ana_exemplo", { platform: "github" }],
+      ["Ana", {}],
+    ]);
+  });
 });
 
 describe("getInvestigationSummary", () => {

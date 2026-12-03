@@ -7,7 +7,14 @@ import { AuditList } from "@/components/domain/audit-list";
 import { EntityChip } from "@/components/domain/entity-chip";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/misc";
-import { MEMBER_ROLE_LABEL, MEMBER_ROLES, type AuditEntry, type Investigation, type MemberRole } from "@/domain/model";
+import {
+  entityName,
+  MEMBER_ROLE_LABEL,
+  MEMBER_ROLES,
+  type AuditEntry,
+  type Investigation,
+  type MemberRole,
+} from "@/domain/model";
 import { TagEditor } from "@/features/entities/TagEditor";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import { investigationCanvases, investigationPending } from "@/repo/investigations";
@@ -143,7 +150,7 @@ function MembersByRole({ members, onMore }: { members: Members; onMore: () => vo
             <ul className="-ml-1 flex min-w-0 flex-wrap gap-x-1 gap-y-0.5">
               {list.slice(0, CHIPS_PER_ROLE).map((e) => (
                 <li key={e.id} className="max-w-full min-w-0">
-                  <EntityChip id={e.id} type={e.type} label={e.label} />
+                  <EntityChip id={e.id} type={e.type} label={entityName(e)} />
                 </li>
               ))}
               {list.length > CHIPS_PER_ROLE && (
