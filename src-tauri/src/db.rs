@@ -1,6 +1,7 @@
 //! SQLite access for the app.
 //!
-//! One connection behind a mutex. Domain logic lives in TypeScript and talks
+//! One connection behind a mutex, taken back after a panic the way a restart
+//! would find it (see `Db::lock`). Domain logic lives in TypeScript and talks
 //! to SQLite through three thin commands (`db_select`, `db_execute`,
 //! `db_batch`). Statements arriving through that bridge are compiled under a
 //! SQLite authorizer that only permits plain reads and row writes: no DDL,
@@ -13,7 +14,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value, ValueRef};
@@ -82,8 +83,29 @@ impl Db {
     }
 
     pub fn with_conn<T>(&self, f: impl FnOnce(&mut Connection) -> AppResult<T>) -> AppResult<T> {
-        let mut guard = self.conn.lock().map_err(|_| AppError::msg("database lock poisoned"))?;
+        let mut guard = self.lock()?;
         f(&mut guard)
+    }
+
+    /// The connection, also after a panic in an earlier holder poisoned the
+    /// lock. Nothing is kept in memory around the connection but the bridge
+    /// flag, so the only thing a panic can leave half done is a transaction.
+    /// A rusqlite `Transaction` rolls back as the panic unwinds, and the
+    /// backup API rolls back an unfinished copy; a transaction still open
+    /// here is rolled back too. That is what a restart would find: the last
+    /// commit, and the bridge limits off. If the rollback fails the lock
+    /// stays poisoned and the next caller tries again.
+    fn lock(&self) -> AppResult<MutexGuard<'_, Connection>> {
+        let conn = match self.conn.lock() {
+            Ok(conn) => return Ok(conn),
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        self.bridge.store(false, Ordering::SeqCst);
+        if !conn.is_autocommit() {
+            conn.execute_batch("ROLLBACK").map_err(|_| AppError::msg("database lock poisoned"))?;
+        }
+        self.conn.clear_poison();
+        Ok(conn)
     }
 
     /// Current time in the format every table uses.
@@ -439,6 +461,51 @@ mod tests {
         assert!(db.bridge_execute(&tamper).is_err());
         let backdate = st("UPDATE evidence SET collected_at = '2020-01-01T00:00:00.000Z' WHERE id = 'ev'", vec![]);
         assert!(db.bridge_execute(&backdate).is_err());
+    }
+
+    /// Runs `f` under the lock, where it panics as a bug would.
+    fn panics_under_the_lock(db: &Db, f: impl FnOnce(&mut Connection)) {
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            db.with_conn(|conn| {
+                f(conn);
+                Ok(())
+            })
+        }));
+        assert!(unwound.is_err());
+        assert!(db.conn.is_poisoned());
+    }
+
+    #[test]
+    fn a_panic_under_the_lock_leaves_what_a_restart_would() {
+        let db = db();
+        let tags = || db.with_conn(|c| Ok(c.query_row("SELECT count(*) FROM tag", [], |r| r.get::<_, i64>(0))?));
+        let insert = "INSERT INTO tag (id, name) VALUES ('a', 'x')";
+
+        // A rusqlite transaction rolls back as the panic unwinds.
+        panics_under_the_lock(&db, |conn| {
+            let tx = conn.transaction().unwrap();
+            tx.execute(insert, []).unwrap();
+            panic!("a bug inside a transaction");
+        });
+        assert_eq!(tags().unwrap(), 0);
+        assert!(!db.conn.is_poisoned());
+
+        // One begun by hand is still open when the lock is taken back.
+        panics_under_the_lock(&db, |conn| {
+            conn.execute_batch(&format!("BEGIN; {insert};")).unwrap();
+            panic!("a bug inside a transaction begun by hand");
+        });
+        assert_eq!(tags().unwrap(), 0);
+        assert!(db.with_conn(|c| Ok(c.is_autocommit())).unwrap());
+
+        // The bridge limits do not outlive a panic in a bridge statement.
+        panics_under_the_lock(&db, |_| {
+            let _ = db.as_bridge(|| -> AppResult<()> { panic!("a bug in the bridge") });
+        });
+        exec(&db, "PRAGMA user_version = 1").unwrap();
+
+        db.bridge_execute(&st(insert, vec![])).unwrap();
+        assert_eq!(tags().unwrap(), 1);
     }
 
     fn exec(db: &Db, sql: &str) -> AppResult<()> {

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -234,8 +234,11 @@ pub enum Turn {
 }
 
 impl Runs {
+    /// Each change under the lock is a field set or an entry added, so what a
+    /// panic leaves behind is a state the runs could be in: the lock is taken
+    /// back instead of failing every request until a restart.
     fn with<T>(&self, run_id: &str, f: impl FnOnce(&mut Run) -> T) -> AppResult<T> {
-        let mut runs = self.0.lock().map_err(|_| AppError::msg("run lock poisoned"))?;
+        let mut runs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(f(runs.entry(run_id.to_string()).or_default()))
     }
 
@@ -259,7 +262,7 @@ impl Runs {
     /// Whether a request of any run is in flight: each one follows the
     /// cancellation of its run, from before it is logged until its answer is.
     pub fn in_flight(&self) -> AppResult<bool> {
-        let runs = self.0.lock().map_err(|_| AppError::msg("run lock poisoned"))?;
+        let runs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(runs.values().any(|r| r.cancel.receiver_count() > 0))
     }
 

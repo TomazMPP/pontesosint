@@ -5,7 +5,7 @@
 //! through these commands, which validate their inputs.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -26,6 +26,9 @@ use crate::secrets;
 use crate::tools::{fetch, net, search, wmn};
 use crate::vault::{StoredBlob, Vault, mime_from_name};
 
+/// The locks around the state kept in memory (`scan`, `drops`, `runs`) are
+/// taken back after a panic poisoned them: every change under them is one
+/// assignment or one push, so a panic cannot leave a change half made.
 pub struct AppState {
     pub db: Db,
     pub vault: Vault,
@@ -105,7 +108,7 @@ pub async fn vault_import_files(app: AppHandle) -> AppResult<Imported> {
 pub async fn vault_import_dropped(app: AppHandle, count: usize) -> AppResult<Imported> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        Ok(import_paths(&state.vault, &state.drops.take(count)?))
+        Ok(import_paths(&state.vault, &state.drops.take(count)))
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
@@ -144,34 +147,31 @@ impl Drops {
     pub fn keep(&self, paths: &[PathBuf]) {
         let files = without_dirs(paths);
         let count = files.len();
-        match self.files.lock() {
-            Ok(mut kept) => kept.extend(files),
-            Err(_) => return,
-        }
-        let notice = self.notice.lock().ok().and_then(|notice| notice.clone());
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).extend(files);
+        let notice = self.notice.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some(channel) = notice {
             let _ = channel.send(count);
         }
     }
 
     /// Sends the next counts to `channel` instead of the one before it.
-    fn watch(&self, channel: Channel<usize>) -> AppResult<()> {
-        *self.notice.lock().map_err(|_| AppError::msg("drop lock poisoned"))? = Some(channel);
-        Ok(())
+    fn watch(&self, channel: Channel<usize>) {
+        *self.notice.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
     }
 
     /// The last `count` files dropped. The others go: they were dropped where
     /// nothing was going to import them.
-    fn take(&self, count: usize) -> AppResult<Vec<PathBuf>> {
-        let mut files = std::mem::take(&mut *self.files.lock().map_err(|_| AppError::msg("drop lock poisoned"))?);
-        Ok(files.split_off(files.len().saturating_sub(count)))
+    fn take(&self, count: usize) -> Vec<PathBuf> {
+        let mut files = std::mem::take(&mut *self.files.lock().unwrap_or_else(PoisonError::into_inner));
+        files.split_off(files.len().saturating_sub(count))
     }
 }
 
 /// Where the webview hears how many files a drop on the window brought.
 #[tauri::command]
 pub async fn drop_watch(state: State<'_, AppState>, on_drop: Channel<usize>) -> AppResult<()> {
-    state.drops.watch(on_drop)
+    state.drops.watch(on_drop);
+    Ok(())
 }
 
 fn without_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -275,14 +275,12 @@ struct ScanSlot<'a>(&'a Mutex<Option<watch::Sender<bool>>>);
 
 impl Drop for ScanSlot<'_> {
     fn drop(&mut self) {
-        if let Ok(mut scan) = self.0.lock() {
-            *scan = None;
-        }
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
 fn take_scan_slot(state: &AppState) -> AppResult<(ScanSlot<'_>, watch::Receiver<bool>)> {
-    let mut scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    let mut scan = state.scan.lock().unwrap_or_else(PoisonError::into_inner);
     if scan.is_some() {
         return Err(AppError::msg("Já há uma busca por nome de usuário em andamento."));
     }
@@ -310,7 +308,7 @@ pub async fn wmn_scan(
 /// Asks the scan in progress to stop. Sites not yet asked are reported as skipped.
 #[tauri::command]
 pub async fn wmn_cancel(state: State<'_, AppState>) -> AppResult<bool> {
-    let scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    let scan = state.scan.lock().unwrap_or_else(PoisonError::into_inner);
     Ok(scan.as_ref().is_some_and(|stop| stop.send(true).is_ok()))
 }
 
@@ -575,7 +573,7 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let drops = Drops::default();
         let (channel, sent) = heard();
-        drops.watch(channel).unwrap();
+        drops.watch(channel);
 
         drops.keep(&[first.clone(), folder.clone()]);
         drops.keep(&[folder]);
@@ -583,8 +581,8 @@ mod tests {
         assert_eq!(*sent.lock().unwrap(), ["1", "0", "1"]);
         // The paths stay here for the import, which takes the last drop and
         // forgets the one before it.
-        assert_eq!(drops.take(1).unwrap(), [second]);
-        assert!(drops.take(1).unwrap().is_empty());
+        assert_eq!(drops.take(1), [second]);
+        assert!(drops.take(1).is_empty());
     }
 
     #[test]
@@ -593,7 +591,29 @@ mod tests {
         let dropped = files(dir.path(), &["a.txt", "b.txt"]);
         let drops = Drops::default();
         drops.keep(&dropped);
-        assert_eq!(drops.take(5).unwrap(), dropped);
+        assert_eq!(drops.take(5), dropped);
+    }
+
+    #[test]
+    fn a_panic_holding_the_drops_loses_no_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let drops = Drops::default();
+        let (channel, sent) = heard();
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _files = drops.files.lock().unwrap();
+                let _notice = drops.notice.lock().unwrap();
+                panic!("a bug while holding the drops");
+            })
+            .join()
+        });
+        assert!(drops.files.is_poisoned() && drops.notice.is_poisoned());
+
+        drops.watch(channel);
+        let dropped = files(dir.path(), &["a.txt"]);
+        drops.keep(&dropped);
+        assert_eq!(*sent.lock().unwrap(), ["1"]);
+        assert_eq!(drops.take(1), dropped);
     }
 
     #[test]
@@ -602,8 +622,8 @@ mod tests {
         let drops = Drops::default();
         let (first, first_sent) = heard();
         let (second, second_sent) = heard();
-        drops.watch(first).unwrap();
-        drops.watch(second).unwrap();
+        drops.watch(first);
+        drops.watch(second);
 
         drops.keep(&files(dir.path(), &["a.txt", "b.txt"]));
         assert!(first_sent.lock().unwrap().is_empty());
