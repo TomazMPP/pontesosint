@@ -7,9 +7,12 @@ de aprovação, em `src/agent/`) e as telas em `src/features/agent/` (painel,
 cartão de aprovação, registro e padrões em Configurações). O agente também
 trabalha num canvas, num rascunho de relatório e em pares de identidade (seção
 6). O Rust e o runtime foram testados com provedor falso e servidores locais; das
-telas, só a lógica tem teste. Nenhuma chamada a um provedor real foi feita e as
-telas ainda não foram vistas no navegador nem no WebView2. O cartão de aprovação
-aparece no painel e na aba Aprovações da Revisão.
+telas, só a lógica tem teste. Nenhuma chamada a um provedor real foi feita. No
+navegador (Chromium, na prévia com os dados de exemplo), o painel foi visto com
+uma sessão, uma execução parada num pedido, o cartão de aprovação, o aviso de
+conteúdo de fora e o orçamento; no WebView2, as telas ainda não foram
+conferidas. O cartão de aprovação aparece no painel e na aba Aprovações da
+Revisão.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).

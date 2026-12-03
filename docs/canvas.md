@@ -2,8 +2,9 @@
 
 Estado em 2026-12-03. Status geral: implementado no código (M3), ainda não
 conferido com o app aberto. O núcleo tem testes; as partes puras da tela também.
-A transição do layout automático e o enquadramento depois de "Arrumar" foram vistos
-no Chromium, com o elk no worker; no WebView do app, ainda não. Nenhuma imagem foi
+A superfície com os dados de exemplo, o "Enquadrar tudo", a transição do layout
+automático e o enquadramento depois de "Arrumar" foram vistos no Chromium, com o
+elk no worker; no WebView do app, ainda não. Nenhuma imagem foi
 exportada pelo app e a taxa de quadros não foi medida.
 Faltam: importar JSON, o campo de investigação ao desenhar uma ligação, mover itens
 para dentro e para fora de grupos, renomear grupo e texto e apagar anotação. Cada
@@ -49,7 +50,7 @@ canvas, no perfil e no relatório.
 | Barramento com histórico e entrada do agente | implementado | `src/repo/canvas-bus.ts`, `src/repo/canvas-agent.ts` |
 | Exportação JSON e comando nativo de salvar | implementado | `src/features/canvas/export.ts`, `src-tauri/src/save.rs` |
 | Dados da base para nós e arestas do React Flow (filtros, feixes, grupos recolhidos) | implementado, com teste | `src/features/canvas/view.ts`, `geometry.ts` |
-| Tela: superfície, nós, arestas, barra, busca, filtros, menus, diálogos, lista | implementado; no navegador, vistos só a transição do layout e o enquadramento depois de "Arrumar" | `src/features/canvas/` |
+| Tela: superfície, nós, arestas, barra, busca, filtros, menus, diálogos, lista | implementado; no navegador, vistos a superfície com os dados de exemplo, o enquadramento, a transição do layout e o enquadramento depois de "Arrumar" | `src/features/canvas/` |
 | Camada de proposta do agente | implementado, resumo com teste; não conferida no navegador | `src/features/canvas/proposal.ts`, `AgentBar.tsx` |
 | Exportação PNG e SVG | implementado; não conferida no app | `src/features/canvas/export-image.ts`, `ExportDialog.tsx` |
 | Menu Exportar da barra: "Exportar arquivo…" e "Inserir em relatório…" | implementado; não conferido no app | `CanvasToolbar.tsx`, `ExportDialog.tsx`, `ReportDialog.tsx` |

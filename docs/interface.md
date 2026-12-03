@@ -36,9 +36,9 @@ Cada seção traz uma destas marcas:
 | Ferramentas (busca por nome de usuário, histórico e triagem) | implementado | `src/features/tools/` |
 | Inspector (painel Detalhes) | implementado | `src/features/inspector/`: entidade, atributo, relação, nota, evidência e investigação (seção 2.3) |
 | Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; a imagem do canvas entra por `src/features/canvas/ReportDialog.tsx`; falta o botão na página da investigação (seção 3.8) |
-| Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; não conferido no navegador nem no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
-| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | implementado; não conferido no navegador nem no app | `src/features/investigations/`, `entities/`, `evidence/`, `notes/`, `review/` e `search/`. Nenhuma rota usa mais `src/features/placeholder.tsx`. Fluxos nas seções 3.1 a 3.6 |
-| Painel do agente e cartão de aprovação | implementado; não conferido no navegador nem no app | `src/features/agent/`; o cartão também na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) |
+| Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; visto no navegador (prévia com os dados de exemplo), não no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
+| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | implementado; vistos no navegador (prévia com os dados de exemplo), menos Entidades e a página Busca; nenhum conferido no app | `src/features/investigations/`, `entities/`, `evidence/`, `notes/`, `review/` e `search/`. Nenhuma rota usa mais `src/features/placeholder.tsx`. Fluxos nas seções 3.1 a 3.6 |
+| Painel do agente e cartão de aprovação | implementado; vistos no navegador (prévia com os dados de exemplo), não no app | `src/features/agent/`; o cartão também na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) |
 
 ## 1. Princípios visuais
 
@@ -278,7 +278,8 @@ de leitura mostra "Não foi possível ler este registro". Aceitar, Rejeitar e
 Promover seguem as regras da seção 3.4: só uma pessoa decide.
 
 **Agente.** Status: implementado em `src/features/agent/` (especificação em
-[`agente.md`](agente.md)); ainda não visto no navegador nem no WebView2. As
+[`agente.md`](agente.md)); visto no navegador, na prévia com os dados de
+exemplo, e ainda não no WebView2. As
 sessões são da investigação ativa, ou sem investigação quando não há uma. O painel
 carrega o runtime sob demanda. O que está aberto, digitado ou sendo escrito continua
 quando ele fecha (`panel-store.ts`).
