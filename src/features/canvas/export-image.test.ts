@@ -18,4 +18,14 @@ describe("the frame of a picture", () => {
     const right = frame.viewport.x + (-2000 + 6000) * frame.viewport.zoom;
     expect(right).toBeLessThanOrEqual(frame.width - 40 + 1);
   });
+
+  it("refuses a canvas with nothing shown, which has no size to frame", () => {
+    // Every card hidden by a filter or a closed group: the bounds are empty.
+    for (const bounds of [
+      { x: 0, y: 0, width: 0, height: 0 },
+      { x: 10, y: 10, width: 200, height: 0 },
+    ]) {
+      expect(() => framing(bounds, REPORT_SIDE)).toThrow("Nenhum item está visível no canvas");
+    }
+  });
 });

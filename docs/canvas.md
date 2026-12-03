@@ -455,6 +455,8 @@ aberto. No preview do navegador o diálogo mostra a mensagem
 - A imagem traz o canvas inteiro com os cartões completos, sem seleção, em qualquer
   zoom. O lado maior vai até 4.000 px (o PNG tem o dobro de pixels); acima disso o
   desenho é reduzido. PNG e SVG saem da vista Canvas; JSON sai também da Lista.
+  Cartões escondidos por filtro ou grupo fechado ficam fora. Sem nenhum cartão
+  visível não há imagem: o diálogo diz isso, e nada vai ao cofre.
 - O comportamento no WebKit (macOS e Linux) não foi verificado; no Windows o
   WebView2 é Chromium.
 - A exportação contém dados pessoais da investigação; o diálogo avisa e nada

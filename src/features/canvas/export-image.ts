@@ -37,8 +37,15 @@ export interface Framing {
   viewport: Viewport;
 }
 
-/** The picture of `bounds`: never zoomed in, and scaled down to fit `maxSide`. */
+/**
+ * The picture of `bounds`: never zoomed in, and scaled down to fit `maxSide`.
+ * Empty bounds, when every card is hidden, have no zoom that fits them: the
+ * viewport would be NaN, the picture blank, and the report would refuse it.
+ */
 export function framing(bounds: Rect, maxSide: number): Framing {
+  if (!(bounds.width > 0 && bounds.height > 0)) {
+    throw new Error("Nenhum item está visível no canvas: não há imagem para gerar.");
+  }
   const scale = Math.min(1, (maxSide - 2 * PADDING) / Math.max(bounds.width, bounds.height));
   // The product can land a hair above a whole number, and `ceil` would pass `maxSide`.
   const side = (length: number) => Math.min(maxSide, Math.ceil(length * scale) + 2 * PADDING);
