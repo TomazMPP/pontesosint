@@ -1,6 +1,6 @@
 # Canvas (M3)
 
-Estado em 2026-12-02. Status geral: implementado no código (M3), ainda não
+Estado em 2026-12-03. Status geral: implementado no código (M3), ainda não
 conferido com o app aberto. O núcleo tem testes; as partes puras da tela também.
 A transição do layout automático e o enquadramento depois de "Arrumar" foram vistos
 no Chromium, com o elk no worker; no WebView do app, ainda não. Nenhuma imagem foi
@@ -143,7 +143,7 @@ criados, e nada entra ou sai de um grupo arrastando (só agrupar e desagrupar).
 
 | Componente | `kind` | Mostra | Dados vêm de |
 |---|---|---|---|
-| `EntityNode` | `entity` | ícone (`ENTITY_ICON`), cor `var(--cat-<tipo>)`, rótulo, tipo, `ReviewBadge` se pendente, `OriginBadge`, contador de vizinhos fora do canvas | `entity` |
+| `EntityNode` | `entity` | ícone (`ENTITY_ICON`), cor `var(--cat-<tipo>)`, nome, tipo (de uma conta, com a plataforma), `ReviewBadge` se pendente, `OriginBadge`, contador de vizinhos fora do canvas | `entity` |
 | `EvidenceNode` | `evidence` | título, tipo, domínio, data de coleta, início do SHA-256 em mono, miniatura se for imagem | `evidence` e cofre (`blobUrl`) |
 | `NoteNode` | `note` | título e primeiras linhas do corpo em texto simples; hipótese mostra `hypothesis_state` (`open`, `supported`, `refuted`, `inconclusive`) | `note` |
 | `GroupNode` | `group` | moldura redimensionável (`NodeResizer`), rótulo, cor; recolhível | `canvas_node` |
@@ -153,11 +153,16 @@ Regras:
 
 - Rótulos de entidade, evidência e nota são lidos da base e renderizados como
   texto (React escapa). Nada vindo de fora é renderizado como HTML.
-- Uma conta vai aparecer com a plataforma entre parênteses, como "@ana
-  (GitHub)", porque duas contas costumam ter o mesmo handle em sites
-  diferentes. A regra está em `entityName` (`src/domain/model.ts`; ver
-  [interface.md](interface.md), seção 1.9). A troca no canvas está em curso:
-  hoje `nodeTitle` e `entityNames` (`view.ts`) ainda usam o `label` cru.
+- Uma conta aparece com a plataforma entre parênteses, como "@ana (GitHub)",
+  porque duas contas costumam ter o mesmo handle em sites diferentes. A regra
+  está em `entityName` (`src/domain/model.ts`; ver
+  [interface.md](interface.md), seção 1.9). `nodeTitle` e `entityNames`
+  (`view.ts`) passam por ela. Assim a Lista, as frases de relação, os
+  diálogos e o rótulo para leitor de tela dizem "@ana (GitHub)".
+- No cartão, o nome fica sozinho na primeira linha e a plataforma vai para a
+  linha de baixo (`nodeTitleParts`). Um nome longo não esconde a plataforma,
+  e a plataforma não esconde o nome. O chip mostra "(GitHub)" numa segunda
+  linha; o cartão completo junta a plataforma ao tipo: "Conta (GitHub)".
 - Entidade com exclusão lógica (`deleted_at`) aparece como "entidade excluída",
   com ação "Remover do canvas" ou "Restaurar" (`restoreEntity`).
 - Entidade pendente aparece com o selo "Aguardando revisão".
@@ -484,8 +489,11 @@ diálogo mostra a mensagem "Disponível apenas no app desktop.".
 - A imagem traz o canvas inteiro com os cartões completos, sem seleção, em qualquer
   zoom. O lado maior vai até 4.000 px (o PNG tem o dobro de pixels); acima disso o
   desenho é reduzido. PNG e SVG saem da vista Canvas; JSON sai também da Lista.
-  Cartões escondidos por filtro ou grupo fechado ficam fora. Sem nenhum cartão
-  visível não há imagem: o diálogo diz isso, e nada vai ao cofre.
+  Na Lista, o diálogo avisa antes e não deixa gerar a imagem; se o pedido
+  chegar mesmo assim, `export-image.ts` recusa: "Abra a vista Canvas para gerar
+  a imagem.". Cartões escondidos por filtro ou grupo fechado ficam fora. Sem
+  nenhum cartão visível não há imagem: o diálogo diz isso, e nada vai ao
+  cofre.
 - O comportamento no WebKit (macOS e Linux) não foi verificado; no Windows o
   WebView2 é Chromium.
 - A exportação contém dados pessoais da investigação; o diálogo avisa e nada
@@ -510,9 +518,14 @@ seção 5.1):
   isso, Relatórios listaria os da investigação ativa, que pode ser outra. Uma
   investigação que não está aberta não pode ser a ativa; então a tela lista
   todos os relatórios.
+- Quando não há imagem a inserir, uma linha neutra diz por quê e o botão
+  Inserir fica desligado: "O canvas está vazio: não há imagem para inserir."
+  ou, na Lista, "A imagem sai da vista Canvas. Troque a vista para inserir no
+  relatório.".
 - No fim, o aviso "Imagem inserida no relatório" traz o título do relatório.
-  Com o diálogo aberto, um erro aparece nele. Se a pessoa fechou o diálogo
-  antes do fim, o erro chega como aviso: "Não foi possível inserir a imagem no
+  Uma falha aparece no diálogo, em outra linha, como alerta: "Não foi possível
+  inserir a imagem." seguido do detalhe. Se a pessoa fechou o diálogo antes do
+  fim, o erro chega como aviso: "Não foi possível inserir a imagem no
   relatório".
 
 Formato JSON (versão 1):
@@ -551,7 +564,8 @@ Formato JSON (versão 1):
 ```
 
 `snapshot` registra o rótulo no momento da exportação; ao importar, a base
-vence.
+vence. De uma entidade, é o `label` gravado, sem a plataforma que a tela
+acrescenta.
 
 ## 10. Desempenho
 
@@ -620,7 +634,8 @@ depois de aceitas por uma pessoa.
 - `highlight` e `focus` são efêmeros e não são gravados.
 - `canvas_read` devolve um resumo mínimo: ids, tipos, rótulos, status,
   confiança e quais nós estão fixados. Nunca devolve conteúdo de evidência nem
-  corpo de nota.
+  corpo de nota. O rótulo de uma entidade é o nome da tela (`entityName`, em
+  `src/repo/canvas-agent.ts`): uma conta chega ao modelo como "@ana (GitHub)".
 - O provedor do modelo é um terceiro. O resumo de `canvas_read` sai da
   máquina: entra cortado no histórico, fica em `agent_tool_call` e aparece no
   painel do agente como o resto do contexto ([`agente.md`](agente.md),
@@ -776,7 +791,7 @@ não agrupa, fixa nem liga: isso se faz na vista Canvas, também só com o tecla
 - Navegação por teclado do React Flow (foco em nós e arestas, mover com
   setas).
 - Cada nó tem rótulo para leitor de tela, por exemplo "Pessoa: Ana, 3
-  relações, aguardando revisão".
+  relações, aguardando revisão" ou "Conta: @ana (GitHub), 1 relação".
 - O status da aresta é forma mais texto: o rótulo e o inspector dizem
   "Hipótese", "Alegação" etc.
 - Cor de categoria sempre acompanhada de ícone e do tipo em texto.
