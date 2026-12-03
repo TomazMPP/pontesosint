@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
 import { createRun, createSession, DEFAULT_BUDGET, startToolCall } from "@/repo/agent";
-import { createApproval, decideApproval, type Approval } from "@/repo/approvals";
+import { createApproval, decideApproval, type Approval, type ApprovalStatus } from "@/repo/approvals";
 import { newId, type Ctx } from "@/repo/core";
 import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
-import { approvalCount, closedNote, groupBySession, leftText, listApprovalQueue } from "./approvals";
+import { announcer, approvalCount, closedNote, groupBySession, leftText, listApprovalQueue } from "./approvals";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -126,5 +126,34 @@ describe("what is said when a request leaves", () => {
     expect(leftText("rejected")).toBe("Pedido rejeitado.");
     expect(leftText("expired")).toBe("O pedido expirou: a execução foi parada.");
     expect(leftText(undefined)).toBe("O pedido saiu da fila.");
+  });
+
+  it("clears the line first, so the same words twice are said twice", async () => {
+    const said: string[] = [];
+    const say = announcer((text) => said.push(text));
+    say(Promise.resolve("approved"));
+    await Promise.resolve();
+    say(Promise.resolve("approved"));
+    await Promise.resolve();
+    expect(said).toEqual(["", "Pedido aprovado.", "", "Pedido aprovado."]);
+  });
+
+  it("says only the latest request when two answers cross", async () => {
+    const said: string[] = [];
+    const say = announcer((text) => said.push(text));
+    let first: (status: ApprovalStatus) => void = () => {};
+    say(new Promise((resolve) => (first = resolve)));
+    say(Promise.resolve("rejected"));
+    await Promise.resolve();
+    first("approved");
+    await Promise.resolve();
+    expect(said).toEqual(["", "", "Pedido rejeitado."]);
+  });
+
+  it("says the request left when its status cannot be read", async () => {
+    const said: string[] = [];
+    announcer((text) => said.push(text))(Promise.reject(new Error("db")));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said).toEqual(["", "O pedido saiu da fila."]);
   });
 });

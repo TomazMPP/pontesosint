@@ -108,3 +108,21 @@ export function leftText(status: ApprovalStatus | undefined): string {
       return "O pedido saiu da fila.";
   }
 }
+
+/**
+ * Says in a live region what became of a request that left the queue. The line
+ * is cleared first: a region whose text does not change says nothing, so two
+ * approvals in a row would be heard once. When two answers cross, only the
+ * request decided last is said.
+ */
+export function announcer(set: (text: string) => void) {
+  let latest = 0;
+  return (status: Promise<ApprovalStatus | undefined>) => {
+    const asked = ++latest;
+    set("");
+    void status.then(
+      (s) => asked === latest && set(leftText(s)),
+      () => asked === latest && set(leftText(undefined)),
+    );
+  };
+}

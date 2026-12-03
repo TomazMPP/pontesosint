@@ -15,7 +15,7 @@ import { usePanel } from "@/features/agent/panel-store";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
 import { getApproval } from "@/repo/approvals";
-import { APPROVAL_TABLES, leftText, listApprovalQueue, type ApprovalGroup } from "./approvals";
+import { announcer, APPROVAL_TABLES, listApprovalQueue, type ApprovalGroup } from "./approvals";
 
 /** The queue, shared by the tab and its count. */
 export function useApprovalQueue() {
@@ -74,6 +74,7 @@ function SessionHeading({ group }: { group: ApprovalGroup }) {
 export function ApprovalsTab() {
   const { data, error } = useApprovalQueue();
   const [result, setResult] = useState("");
+  const say = useMemo(() => announcer(setResult), []);
   const listRef = useRef<HTMLDivElement>(null);
   /** The request whose card holds the focus: focus goes to the next card when it leaves. */
   const current = useRef<string | null>(null);
@@ -96,11 +97,8 @@ export function ApprovalsTab() {
     // The card that came after it, or the last one; the card itself, not its first button, which approves.
     const next = before.slice(before.indexOf(from) + 1).find((id) => ids.includes(id)) ?? ids.at(-1);
     (cards().find((card) => card.dataset.approval === next) ?? listRef.current)?.focus();
-    void getApproval(db, from).then(
-      (approval) => setResult(leftText(approval?.status)),
-      () => setResult(leftText(undefined)),
-    );
-  }, [ids]);
+    say(getApproval(db, from).then((approval) => approval?.status));
+  }, [ids, say]);
 
   const onFocus = (e: FocusEvent) => {
     const card = (e.target as Element).closest<HTMLElement>("[data-approval]");
