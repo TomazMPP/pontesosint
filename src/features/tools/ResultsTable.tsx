@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import { Tip } from "@/components/ui/tooltip";
+import { TRIAGE_LABEL } from "@/domain/model";
 import { userCtx } from "@/lib/db";
 import { triageResults } from "@/repo/tools";
 import { AccountMark, OutcomeMark, TriageMark } from "./marks";
@@ -27,7 +28,6 @@ import {
   quantity,
   RESULT_FILTERS,
   tally,
-  TRIAGE_LABEL,
   type ResultRow,
   type Stats,
 } from "./results";

@@ -4,6 +4,8 @@ import { auditPayload, auditSubjects } from "@/repo/audit";
 import type { AuditAction } from "@/repo/core";
 import {
   actorLabel,
+  AGENT_RUN_STATUS_LABEL,
+  APPROVAL_STATUS_LABEL,
   EVIDENCE_KIND_LABEL,
   HYPOTHESIS_STATE_LABEL,
   INVESTIGATION_STATUS_LABEL,
@@ -12,7 +14,10 @@ import {
   MEMBER_ROLE_LABEL,
   NOTE_KIND_LABEL,
   relationLabel,
+  REPORT_STATUS_LABEL,
   STATUS_LABEL,
+  TOOL_RUN_STATUS_LABEL,
+  TRIAGE_LABEL,
   type AuditEntry,
 } from "@/domain/model";
 import { EmptyState } from "@/components/ui/misc";
@@ -54,26 +59,11 @@ const TABLE_LABEL: Record<string, string> = {
 /** Status values of the tables that have their own, by table. Others use STATUS_LABEL. */
 const STATUS_BY_TABLE: Record<string, Record<string, string>> = {
   investigation: INVESTIGATION_STATUS_LABEL,
-  agent_run: {
-    running: "Em andamento",
-    waiting_approval: "Esperando aprovação",
-    completed: "Concluída",
-    failed: "Falhou",
-    cancelled: "Cancelada",
-    limit_reached: "Limite atingido",
-  },
-  approval: { pending: "Pendente", approved: "Aprovado", rejected: "Rejeitado", expired: "Expirado" },
-  tool_run: {
-    queued: "Na fila",
-    running: "Em andamento",
-    completed: "Concluída",
-    failed: "Falhou",
-    cancelled: "Interrompida",
-  },
-  report: { draft: "Rascunho", final: "Final" },
+  agent_run: AGENT_RUN_STATUS_LABEL,
+  approval: APPROVAL_STATUS_LABEL,
+  tool_run: TOOL_RUN_STATUS_LABEL,
+  report: REPORT_STATUS_LABEL,
 };
-
-const TRIAGE_LABEL: Record<string, string> = { new: "Por triar", accepted: "Aceito", dismissed: "Descartado" };
 
 const ACTION_LABEL: Record<AuditAction, string> = {
   create: "criou",

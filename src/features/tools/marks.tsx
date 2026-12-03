@@ -17,13 +17,14 @@ import type { Triage, ToolRun } from "@/repo/tools";
 import { ReviewBadge } from "@/components/domain/status";
 import { Badge, Spinner } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
-import { OUTCOME_LABEL, RUN_STATUS_LABEL, TRIAGE_LABEL, type ResultRow } from "./results";
+import { TOOL_RUN_STATUS_LABEL, TRIAGE_LABEL } from "@/domain/model";
+import { OUTCOME_LABEL, type ResultRow } from "./results";
 
 export function RunStatusMark({ status }: { status: ToolRun["status"] }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
       {status === "running" && <Spinner />}
-      {RUN_STATUS_LABEL[status]}
+      {TOOL_RUN_STATUS_LABEL[status]}
     </span>
   );
 }

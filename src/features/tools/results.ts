@@ -1,6 +1,6 @@
 /** What the answers of a run mean on screen: names, filters, counts and what can be triaged. */
 import type { Outcome, WmnObservation, WmnSummary } from "@/lib/ipc";
-import { KEPT_OUTCOMES, type RunStatus, type ToolResultView, type ToolRun, type Triage } from "@/repo/tools";
+import { KEPT_OUTCOMES, type ToolResultView, type ToolRun } from "@/repo/tools";
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   found: "Encontrado",
@@ -44,20 +44,6 @@ export function detailText(detail: string | null): string | null {
 export function answerText({ http_status, detail }: { http_status: number | null; detail: string | null }): string {
   return [http_status && `HTTP ${http_status}`, detailText(detail)].filter(Boolean).join(" · ");
 }
-
-export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  queued: "Na fila",
-  running: "Em andamento",
-  completed: "Concluída",
-  failed: "Falhou",
-  cancelled: "Interrompida",
-};
-
-export const TRIAGE_LABEL: Record<Triage, string> = {
-  new: "Por triar",
-  accepted: "Aceito",
-  dismissed: "Descartado",
-};
 
 // ------------------------------------------------------------------ counts and filters
 
