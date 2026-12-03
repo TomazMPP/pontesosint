@@ -703,7 +703,8 @@ relatório"). Falta o botão na página da investigação. Detalhes em
    o texto alternativo (`ReportDialog.tsx`). A imagem sai da vista Canvas, e
    um canvas vazio não tem imagem; o diálogo diz isso. Sem rascunho, ele diz
    como conseguir um (Novo relatório, ou Nova revisão de um final) e oferece
-   "Ir para Relatórios". Fechado antes do fim, um erro chega como aviso.
+   "Ir para Relatórios", que torna ativa a investigação do canvas
+   (`app/open-reports.ts`). Fechado antes do fim, um erro chega como aviso.
 
 ## 4. Padrões de tabela
 

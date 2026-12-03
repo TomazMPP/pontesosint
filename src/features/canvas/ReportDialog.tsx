@@ -1,6 +1,7 @@
 /** A picture of the canvas into a draft report of the same investigation, which the person chooses. */
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { openReportsOf } from "@/app/open-reports";
 import { useDb } from "@/app/query";
 import { listReports, REPORT_TABLES } from "@/repo/reports";
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,8 @@ export function ReportDialog({
 
   const toReports = () => {
     onClose();
-    void navigate("/reports");
+    // Relatórios shows the active case; this canvas's case may not be it.
+    openReportsOf(investigationId, navigate);
   };
 
   let body;
