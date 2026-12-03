@@ -21,7 +21,7 @@ import { toast } from "@/components/ui/toast";
 import { placed, placesOf, type Place } from "./framing";
 import { openSpots } from "./geometry";
 import type { CanvasSession } from "./session";
-import type { FlowEdge, FlowNode } from "./view";
+import { nodeTitle, type FlowEdge, type FlowNode } from "./view";
 
 /** The one dialog or popover that is open. Positions are of the canvas, except `client`. */
 export type CanvasDialog =
@@ -134,7 +134,7 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
       const byId = new Map(latest.current.nodes.map((n) => [n.id, n]));
       const spots = ring(absoluteAt(view, byId), refs.length);
       return remember(
-        run(`Expandir ${view.entity?.label ?? ""}`.trim(), [
+        run(`Expandir ${nodeTitle(view)}`, [
           { op: "add_nodes", nodes: refs.map((ref, i) => ({ ref, at: spots[i] })) },
         ]),
       );
@@ -147,7 +147,7 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
         const neighbors = await canvasNeighbors(db, latest.current.canvas.id, view.ref_id);
         const refs = uniqueRefs(neighbors);
         if (refs.length === 0) toast.show("Nada a expandir", "Tudo o que está ligado a este item já está no canvas.");
-        else if (refs.length <= EXPAND_LIMIT) await remember(run(`Expandir ${view.entity?.label ?? ""}`.trim(), [{ op: "expand", nodeId }]));
+        else if (refs.length <= EXPAND_LIMIT) await remember(run(`Expandir ${nodeTitle(view)}`, [{ op: "expand", nodeId }]));
         else open({ kind: "expand", nodeId, neighbors });
       } catch (e) {
         toast.error("Não foi possível expandir", e);

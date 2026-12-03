@@ -7,6 +7,7 @@ import { filteredOut, type CanvasFilters, type ColorToken } from "@/domain/canva
 import { nodeSize } from "@/domain/canvas-layout";
 import {
   ENTITY_TYPE_LABEL,
+  entityName,
   EVIDENCE_KIND_LABEL,
   NOTE_KIND_LABEL,
   RELATION_TYPE_MAP,
@@ -65,8 +66,9 @@ export const COLLAPSED_SIZE = { w: 200, h: 44 };
 
 // ------------------------------------------------------------------ words
 
+/** The name of a node. An account says its platform: "@ana (GitHub)", on the card and everywhere else. */
 export function nodeTitle(n: CanvasNodeView): string {
-  if (n.entity) return n.entity.label;
+  if (n.entity) return entityName(n.entity);
   if (n.evidence) return n.evidence.title;
   if (n.note) return n.note.title || n.note.excerpt || NOTE_KIND_LABEL[n.note.kind];
   return n.label ?? "Item removido da base";
@@ -108,7 +110,7 @@ export function relationSentence(r: Relation, nameOf: (entityId: string) => stri
 
 /** The names of the entities on a canvas, by entity id. */
 export function entityNames(data: CanvasData): (entityId: string) => string {
-  const names = new Map(data.nodes.flatMap((n) => (n.entity ? [[n.ref_id, n.entity.label]] : [])));
+  const names = new Map(data.nodes.flatMap((n) => (n.entity ? [[n.ref_id, entityName(n.entity)]] : [])));
   return (id) => names.get(id) ?? "entidade fora do canvas";
 }
 
