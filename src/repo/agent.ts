@@ -642,9 +642,10 @@ export async function anyNotByPerson(db: SqlDriver, table: ProvenanceTable, ids:
 
 /**
  * Whether a machine ever wrote one of these rows, by the audit log. For tables
- * without `origin`, such as the labels of groups and texts on a canvas.
+ * without `origin`, such as the labels of groups and texts on a canvas, or a
+ * report.
  */
-export async function anyTouchedByMachine(db: SqlDriver, table: "canvas_node", ids: string[]): Promise<boolean> {
+export async function anyTouchedByMachine(db: SqlDriver, table: "canvas_node" | "report", ids: string[]): Promise<boolean> {
   if (ids.length === 0) return false;
   const marks = ids.map(() => "?").join(", ");
   const row = await one<{ id: number }>(

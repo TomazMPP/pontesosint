@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CANVAS_TOOLS } from "./tools/canvas";
 import { NETWORK_TOOLS } from "./tools/network";
 import { READ_TOOLS } from "./tools/read";
+import { REPORT_TOOLS } from "./tools/report";
 import { REQUEST_TOOLS } from "./tools/requests";
 import { WRITE_TOOLS } from "./tools/write";
 import type { ToolDef, ToolSpec } from "./types";
@@ -38,4 +39,5 @@ export const TOOLS: ToolDef[] = [
   ...WRITE_TOOLS,
   ...REQUEST_TOOLS,
   ...CANVAS_TOOLS,
+  ...REPORT_TOOLS,
 ];
