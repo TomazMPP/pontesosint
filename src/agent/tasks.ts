@@ -2,7 +2,13 @@
  * The person picks a task and the session gets only its tools. The list is
  * fixed for the session: it is part of the cached prefix of every request.
  */
-export type TaskId = "username_search" | "summarize_evidence" | "draft_section" | "organize_canvas" | "suggest_report";
+export type TaskId =
+  | "username_search"
+  | "summarize_evidence"
+  | "draft_section"
+  | "organize_canvas"
+  | "suggest_report"
+  | "resolve_identities";
 
 export interface AgentTask {
   id: TaskId;
@@ -85,6 +91,12 @@ export const TASKS: AgentTask[] = [
     target: "report",
     goal: "Leia o rascunho do relatório escolhido e sugira blocos para as seções que pedem mais, só com o que está na base: parágrafos com a evidência de cada frase, julgamentos com probabilidade e confiança, cartões de entidade e tabelas de evidência. Não repita o que o texto já diz e diga o que ainda é hipótese. Cada sugestão espera a pessoa aceitar, editar ou rejeitar.",
     tools: [...READ, "entity_history", "report_read", "report_suggest", "update_plan"],
+  },
+  {
+    id: "resolve_identities",
+    label: "Resolver identidades",
+    goal: "Compare registros desta investigação que podem ser a mesma pessoa ou conta. Para cada par, procure o que indica a mesma pessoa e também o que indica pessoas diferentes, e proponha o par com os dois lados e as evidências. Nome de usuário igual não prova que é a mesma pessoa. Peça a união só quando os sinais permitirem, e deixe a decisão com a pessoa.",
+    tools: [...READ, "entity_history", "propose_match", "request_merge", "add_note", "update_plan"],
   },
 ];
 

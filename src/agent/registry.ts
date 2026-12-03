@@ -1,6 +1,7 @@
 /** Every tool the agent can have. A task names which ones a session gets. */
 import { z } from "zod";
 import { CANVAS_TOOLS } from "./tools/canvas";
+import { IDENTITY_TOOLS } from "./tools/identity";
 import { NETWORK_TOOLS } from "./tools/network";
 import { READ_TOOLS } from "./tools/read";
 import { REPORT_TOOLS } from "./tools/report";
@@ -40,4 +41,5 @@ export const TOOLS: ToolDef[] = [
   ...REQUEST_TOOLS,
   ...CANVAS_TOOLS,
   ...REPORT_TOOLS,
+  ...IDENTITY_TOOLS,
 ];

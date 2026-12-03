@@ -1025,3 +1025,33 @@ export async function listCandidatePairs(db: SqlDriver): Promise<CandidatePair[]
   );
   return candidatePairs(groups, judgements, platforms);
 }
+
+// ------------------------------------------------------------------ merge preview
+
+export interface MergePreview extends PairView {
+  /** The record that answers for the group after a positive decision: the oldest. */
+  root: PairEnd;
+  assessment: Assessment;
+  /** Why a positive decision would be refused by other decisions; null when it would not. */
+  conflict: string | null;
+}
+
+/** What a positive decision about the pair would do, without doing it. */
+export async function mergePreview(db: SqlDriver, aId: string, bId: string): Promise<MergePreview> {
+  const pair = await getPair(db, aId, bId);
+  const [a, b] = orderPair(aId, bId);
+  const { after } = await regroup(db, a, b, true);
+  const group = [...connected(a, after)];
+  // The same choice as `canonicalStmts`: the oldest record of the group.
+  const [root] = await db.select<PairEnd>(
+    `SELECT id, label, type FROM entity WHERE id IN (${marks(group)}) ORDER BY created_at, id LIMIT 1`,
+    group,
+  );
+  let conflict: string | null = null;
+  try {
+    await assertCoherent(db, a, b, "positive", after);
+  } catch (e) {
+    conflict = e instanceof Error ? e.message : String(e);
+  }
+  return { ...pair, root, assessment: assess(pair.signals), conflict };
+}

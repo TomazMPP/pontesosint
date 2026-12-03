@@ -143,6 +143,38 @@ export interface NetworkCheck {
   ok: boolean;
 }
 
+/** One signal of a merge card. */
+export interface MergeSignal {
+  /** Kind of signal, as stored with the pair. */
+  signal: string;
+  strength: "strong" | "medium" | "weak";
+  detail: string | null;
+  evidenceId: string | null;
+}
+
+/**
+ * What a merge request joins, read from the base by our code: the card shows
+ * it apart from the before and after.
+ */
+export interface MergeCard {
+  a: string;
+  b: string;
+  /** The record that answers for the group after the merge. */
+  root: string;
+  /** Records already grouped with either side, which come along. */
+  alsoJoins: string[];
+  /** The tier asked for. */
+  tier: "possible" | "probable";
+  /** Of the signals, as the written rule counts them, from 0 to 1. */
+  probability: number;
+  for: MergeSignal[];
+  against: MergeSignal[];
+  /** Evidence the signals cite. */
+  evidence: { id: string; title: string }[];
+  /** Who put the pair up for decision; null when nobody did. */
+  proposedBy: string | null;
+}
+
 export interface ApprovalSpec {
   kind: ApprovalKind;
   /** Written by us, never by the model. */
@@ -153,6 +185,8 @@ export interface ApprovalSpec {
   diff?: { before: unknown; after: unknown };
   egress?: EgressPreview;
   checks?: NetworkCheck[];
+  /** Only for kind `merge`. */
+  merge?: MergeCard;
 }
 
 /** What a tool and the network policy may know about the run. */
