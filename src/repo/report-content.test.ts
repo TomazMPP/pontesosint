@@ -507,6 +507,35 @@ describe("first document", () => {
     expect(textOf(await build(), "identities")).toContain("A favor, manual: Ela confirmou.");
   });
 
+  it("names each account with its platform, in the draft and the report", async () => {
+    const account = async (platform: string) => {
+      const { entity } = await createEntity(f.user, {
+        type: "account",
+        label: "@ana",
+        data: { platform },
+        investigationId: f.investigation.id,
+      });
+      await addRelation(f.user, {
+        sourceId: f.ana.id,
+        targetId: entity.id,
+        type: "owns_account",
+        investigationId: f.investigation.id,
+        evidenceIds: [f.page.id],
+      });
+      return entity;
+    };
+    const github = await account("github");
+    await account("gitlab");
+    const doc = await build();
+    const identities = textOf(doc, "identities");
+    expect(identities).toContain("@ana (GitHub)");
+    expect(identities).toContain("@ana (GitLab)");
+    const card: BlockNode = { type: "entityCard", attrs: { entityId: github.id, fields: [] } };
+    const ir = await resolve(docWith(f.investigation.id, { profile: [card] }));
+    expect(blocksOf(ir, "profile")[0]).toMatchObject({ inlines: [{ text: "@ana (GitHub) (conta)" }] });
+    expect(JSON.stringify(await resolve(doc))).toContain("Ana possui a conta @ana (GitLab)");
+  });
+
   it("carries hypotheses from the notes", async () => {
     const note = (title: string, hypothesisState: "open" | "refuted") =>
       createNote(f.user, {

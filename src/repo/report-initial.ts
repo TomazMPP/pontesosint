@@ -6,6 +6,7 @@
 import type { SqlDriver } from "@/lib/db/driver";
 import {
   ATTRIBUTE_PROP_MAP,
+  entityName,
   JUDGEMENT_LABEL,
   MATCH_TIER_LABEL,
   propLabel,
@@ -280,8 +281,10 @@ function citations(base: Base, ref: StatementRef, stance: Stance = "supports"): 
   return spaced(linksOf(base, ref, stance).map((l) => citation(l, ref)));
 }
 
+/** An account also says its platform: two accounts often share a handle. */
 function name(base: Base, id: string): string {
-  return base.entities.get(id)?.label ?? "entidade não encontrada";
+  const entity = base.entities.get(id);
+  return entity ? entityName(entity) : "entidade não encontrada";
 }
 
 interface Statement {
@@ -343,7 +346,7 @@ function scopeSection(base: Base): BlockNode[] {
 }
 
 function summarySection(base: Base): BlockNode[] {
-  const who = base.subjects.map((s) => s.label).join(", ");
+  const who = base.subjects.map(entityName).join(", ");
   const about = who ? ` sobre ${who}` : "";
   return [paragraph(text(`Este relatório reúne o que a investigação "${base.investigation.title}" registrou${about}.`))];
 }
@@ -511,7 +514,7 @@ function wmnItems(base: Base): InlineNode[][] {
     const links = base.links.filter((l) => l.stance === "supports" && (statements.includes(l.target_id) || l.target_id === id));
     const unique = [...new Map(links.map((l) => [l.evidence_id, l])).values()];
     return [
-      text(`Conta ${account.label}: a única base é o WhatsMyName. É uma pista a verificar, não um fato.`),
+      text(`Conta ${entityName(account)}: a única base é o WhatsMyName. É uma pista a verificar, não um fato.`),
       ...spaced(unique.map((l) => citation(l))),
     ];
   });
