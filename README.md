@@ -106,15 +106,15 @@ completo e o botão "Verificar e exportar".*
 
 ### Busca de nome de usuário
 
-O verificador roda em Rust sobre o dataset do WhatsMyName, fixado por
-SHA-256. Antes de buscar, mostra o alcance: até quantos sites recebem o nome e
-veem o seu endereço de rede. O app se identifica com um user-agent fixo,
-limita os pedidos por site, não segue redirecionamentos e não contorna
-bloqueio: bloqueado e limitado são resultados. Sites adultos só entram se você
-pedir. O resultado vira evidência no cofre, com hash, e cada conta
-encontrada entra como alegação pendente, sem ligação com pessoa nenhuma.
+O verificador é próprio, em Rust, e consulta uma lista de sites fixada por
+SHA-256 (veja Créditos). Antes de buscar, mostra o alcance: até quantos sites
+recebem o nome e veem o seu endereço de rede. O app se identifica com um
+user-agent fixo, limita os pedidos por site, não segue redirecionamentos e não
+contorna bloqueio: bloqueado e limitado são resultados. Sites adultos só
+entram se você pedir. O resultado vira evidência no cofre, com hash, e cada
+conta encontrada entra como alegação pendente, sem ligação com pessoa nenhuma.
 
-<img src="docs/media/screenshots/ferramentas.webp" width="880" alt="Resultado de uma busca de exemplo pelo nome ana_exemplo em dez sites fictícios, com abas por resultado, resposta HTTP, contas aguardando revisão e a atribuição do WhatsMyName no rodapé">
+<img src="docs/media/screenshots/ferramentas.webp" width="880" alt="Resultado de uma busca de exemplo pelo nome ana_exemplo em dez sites fictícios, com abas por resultado, resposta HTTP e contas aguardando revisão">
 
 *Busca de exemplo por "ana_exemplo" em sites fictícios: encontrado, parcial,
 contraditório, limitado (HTTP 429), bloqueado (HTTP 403) e não consultado
@@ -129,11 +129,11 @@ só. Você aceita ou rejeita um a um ou em lote. Em Duplicatas, dois registros
 aparecem lado a lado, com os sinais a favor e contra e um nível (verificado,
 provável ou possível); a união só acontece por você e pode ser desfeita.
 
-<img src="docs/media/screenshots/revisao.webp" width="880" alt="Fila de Revisão com nove itens pendentes agrupados por origem: um resumo do agente, propostas de contas de uma busca WhatsMyName e hipóteses do agente">
+<img src="docs/media/screenshots/revisao.webp" width="880" alt="Fila de Revisão com nove itens pendentes agrupados por origem: um resumo do agente, propostas de contas de uma busca de nome de usuário e hipóteses do agente">
 
 *Fila de Revisão agrupada por origem: um resumo proposto pelo agente, as
-contas e situações propostas pela busca WhatsMyName e as hipóteses de uma
-execução do agente que procurou outras contas, cada item com aceitar,
+contas e situações propostas pela busca de nome de usuário e as hipóteses de
+uma execução do agente que procurou outras contas, cada item com aceitar,
 rejeitar e editar.*
 
 ### Relatórios
@@ -146,8 +146,8 @@ quebrada ou retratada bloqueia finalizar e exportar, e um parágrafo sem
 citação aparece como aviso na aba Verificação. O agente pode sugerir blocos,
 que você aceita ou rejeita. Exporta em Markdown, HTML e PDF (Typst, dentro do
 Rust). Finalizar grava uma versão com hash; uma nova revisão volta ao
-rascunho, e as versões ficam. Se o relatório usa resultados do WhatsMyName, a
-atribuição entra sozinha.
+rascunho, e as versões ficam. Se o relatório usa resultados da busca de nome
+de usuário, a atribuição dos dados entra sozinha.
 
 <img src="docs/media/screenshots/relatorio.webp" width="880" alt="Editor de um rascunho de relatório com o sumário de seções à esquerda, um cartão de entidade e as seções Identidades e Redes com citações ao centro, e a aba Verificação com quatro avisos à direita">
 
@@ -281,8 +281,9 @@ Limites que importam:
   medida.
 - **Relatórios.** Sem prévia do PDF no app e sem o botão de relatório na
   página da investigação.
-- **WhatsMyName.** O projeto foi arquivado e o dataset envelhece. "Verificar
-  dataset", que mediria a confiabilidade de cada site, ainda não existe.
+- **Lista de sites da busca.** O projeto que a mantinha foi arquivado, e a
+  lista envelhece. "Verificar dataset", que mediria a confiabilidade de cada
+  site, ainda não existe.
 - **Agente.** Faltam excluir sessão, detectar o Ollama, confirmar cada envio
   ao provedor e mostrar a política de retenção de cada provedor. O app nunca
   apaga o registro de saída: ele só cresce.
