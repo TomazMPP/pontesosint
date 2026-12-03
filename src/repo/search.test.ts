@@ -86,6 +86,29 @@ describe("search", () => {
     expect((await search(db, "ana")).find((h) => h.kind === "entity")).toMatchObject({ status: null, origin: "user" });
   });
 
+  it("carries the platform of the account a statement belongs to, retracted or not", async () => {
+    const conta = (await createEntity(user, { type: "account", label: "@ana", data: { platform: "github" } })).entity;
+    const ana = await person("Ana");
+    const bio = await addAttribute(user, { entityId: conta.id, prop: "bio", value: "Desenvolvedora" });
+    const old = await addAttribute(user, { entityId: conta.id, prop: "bio", value: "Designer" });
+    await retractAttribute(user, old.id, "Mudou");
+    const job = await addAttribute(user, { entityId: ana.id, prop: "occupation", value: "Desenvolvedora" });
+    const hits = await search(db, "desenvolvedora");
+    expect(hits.find((h) => h.refId === bio.id)).toMatchObject({
+      parentLabel: "@ana",
+      parentType: "account",
+      parentPlatform: "github",
+    });
+    expect(hits.find((h) => h.refId === job.id)).toMatchObject({ parentType: "person", parentPlatform: null });
+    const [gone] = await search(db, "designer", { includeInactive: true });
+    expect(gone).toMatchObject({ refId: old.id, retracted: true, parentPlatform: "github" });
+    // An account hit is its own platform, not its parent's.
+    expect((await search(db, "@ana")).find((h) => h.refId === conta.id)).toMatchObject({
+      platform: "github",
+      parentPlatform: null,
+    });
+  });
+
   it("filters by status, which only statements have", async () => {
     const ana = await person("Recife Ana");
     const fact = await addAttribute(user, { entityId: ana.id, prop: "location", value: "Recife", status: "fact" });

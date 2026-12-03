@@ -23,6 +23,12 @@ export interface SearchHit {
   parentId: string | null;
   parentLabel: string | null;
   parentType: EntityType | null;
+  /**
+   * Platform of the entity a statement belongs to, when it is an account: with
+   * the label and type, all its on-screen name needs (`entityName`). Always
+   * set by `search`; optional only for hits built by hand.
+   */
+  parentPlatform?: string | null;
   /** Raw title: entity label, attribute prop, relation type, evidence/note title. */
   title: string;
   /** Title with highlight markers, for rendering with snippetParts. */
@@ -50,6 +56,7 @@ interface RawHit {
   parent_id: string | null;
   parent_label: string | null;
   parent_type: EntityType | null;
+  parent_platform: string | null;
   title: string;
   title_hl: string;
   snippet: string;
@@ -121,6 +128,9 @@ function statusSql(column: string, statuses: Status[] | undefined): { sql: strin
   return { sql: `AND ${column} IN (${statuses.map(() => "?").join(", ")})`, params: statuses };
 }
 
+/** The platform of the parent `p`, when it is an account. */
+const PARENT_PLATFORM = `CASE WHEN p.type = 'account' THEN ${platformSql("p")} END`;
+
 async function runIndex(
   db: SqlDriver,
   table: "search_fts" | "search_tri",
@@ -134,6 +144,7 @@ async function runIndex(
   const active = opts.includeInactive ? "" : `AND coalesce(${review}, 'accepted') <> 'rejected'`;
   return db.select<RawHit>(
     `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
+            ${PARENT_PLATFORM} AS parent_platform,
             CASE WHEN d.kind = 'note' AND d.title = '' THEN substr(n.body, 1, 200) ELSE d.title END AS title,
             highlight(${table}, 0, ?, ?) AS title_hl,
             snippet(${table}, 1, ?, ?, '…', 14) AS snippet, bm25(${table}, 4.0, 1.0, 2.0) AS score,
@@ -179,6 +190,7 @@ async function retractedHits(db: SqlDriver, q: string, opts: SearchOptions): Pro
   const status = statusSql("d.status", opts.statuses);
   const rows = await db.select<RawHit>(
     `SELECT d.kind, d.ref_id, d.parent_id, p.label AS parent_label, p.type AS parent_type,
+            ${PARENT_PLATFORM} AS parent_platform,
             d.title, d.title AS title_hl, d.snippet, NULL AS platform, d.status, d.confidence,
             NULL AS note_entity, d.review_state, d.origin, 1 AS retracted, d.updated_at, 0 AS score
      FROM (
@@ -231,6 +243,7 @@ export async function search(db: SqlDriver, q: string, opts: SearchOptions = {})
       parentId: h.parent_id,
       parentLabel: h.parent_label,
       parentType: h.parent_type,
+      parentPlatform: h.parent_platform ?? null,
       title,
       titleHl: h.title_hl || title,
       snippet: h.snippet,
