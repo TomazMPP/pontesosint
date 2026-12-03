@@ -45,7 +45,8 @@ const PROFILES: Profile[] = [
   { host: "t.me", platform: "telegram", path: /^\/(\w+)$/ },
   { host: "discord.com", platform: "discord", path: /^\/users\/(\d+)$/, key: "platform_id" },
   { host: "twitch.tv", platform: "twitch", path: /^\/(\w+)$/ },
-  { host: "bsky.app", platform: "bluesky", path: /^\/profile\/(did:(?:plc|web):[^/]+)$/, key: "platform_id" },
+  // The colons of a DID come encoded from some tools: %3A is the same address.
+  { host: "bsky.app", platform: "bluesky", path: /^\/profile\/(did(?::|%3[Aa])(?:plc|web)(?::|%3[Aa])[^/]+)$/, key: "platform_id" },
   { host: "bsky.app", platform: "bluesky", path: /^\/profile\/([^/]+)$/ },
   { host: "threads.net", platform: "threads", path: /^\/@([\w.]+)$/ },
   { host: "threads.com", platform: "threads", path: /^\/@([\w.]+)$/ },

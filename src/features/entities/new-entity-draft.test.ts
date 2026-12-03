@@ -46,6 +46,15 @@ describe("accountFromUrl", () => {
     expect(accountFromUrl("https://bsky.app/profile/ana.bsky.social")).toMatchObject({ handle: "ana.bsky.social" });
   });
 
+  it("reads a Bluesky DID whose colons came encoded as an id, not a handle", () => {
+    const found = accountFromUrl("https://bsky.app/profile/did%3Aplc%3Az72i7hdynmk6r22z27h6tvur");
+    expect(found).toMatchObject({ platform: "bluesky", platform_id: "did:plc:z72i7hdynmk6r22z27h6tvur" });
+    expect(found).not.toHaveProperty("handle");
+    expect(accountFromUrl("https://bsky.app/profile/did%3aweb%3aana.example")).toMatchObject({
+      platform_id: "did:web:ana.example",
+    });
+  });
+
   it("refuses an id the address does not carry whole", () => {
     expect(accountFromUrl("https://www.facebook.com/profile.php")).toBeNull();
     expect(accountFromUrl("https://www.facebook.com/profile.php?id=abc")).toBeNull();
