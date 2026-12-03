@@ -161,7 +161,7 @@ export function ApprovalsTab() {
                     tabIndex={-1}
                     className="rounded-md outline-none focus-visible:shadow-[0_0_0_1px_var(--ring)]"
                   >
-                    <ApprovalCard approval={approval} />
+                    <ApprovalCard approval={approval} noApprove={group.closedNote} />
                   </li>
                 ))}
               </ul>

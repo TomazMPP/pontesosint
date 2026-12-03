@@ -2,7 +2,7 @@
  * A request of the agent and the decision of a person (docs/agente.md, section
  * 7). The title and the labels are ours; what the model wrote is a marked quote.
  */
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import type { MergeCard, MergeSignal } from "@/agent/types";
 import { visible } from "@/agent/visible";
@@ -20,10 +20,22 @@ import { machineNote, MERGE_WARNING, mergeRows, shownTier, signalLine, tierOptio
 import { loadRunner } from "./runtime";
 import { registry } from "./tools";
 
-export function ApprovalCard({ approval, className }: { approval: Approval; className?: string }) {
+export function ApprovalCard({
+  approval,
+  className,
+  noApprove = null,
+}: {
+  approval: Approval;
+  className?: string;
+  /** Why the request cannot be approved now, shown beside an Aprovar that is off. Rejecting still works. */
+  noApprove?: string | null;
+}) {
   const { payload } = approval;
   const pending = approval.status === "pending";
-  const [edits, setEdits] = useState<Record<string, string> | null>(null);
+  const noApproveId = useId();
+  const [editing, setEdits] = useState<Record<string, string> | null>(null);
+  // An edit only changes what would be approved.
+  const edits = noApprove ? null : editing;
   const [note, setNote] = useState("");
   const decide = useAction(
     async (decision: ApprovalDecision) => (await loadRunner()).decide(approval.id, decision),
@@ -87,18 +99,28 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
             ))}
           <Field
             label="Nota da decisão (opcional)"
-            hint={payload.critical ? "Aprovar abre também a confirmação do sistema." : undefined}
+            hint={payload.critical && !noApprove ? "Aprovar abre também a confirmação do sistema." : undefined}
           >
             <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
           </Field>
+          {noApprove && (
+            <p id={noApproveId} className="text-xs text-muted-foreground">
+              {noApprove}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="default" disabled={decide.isPending} onClick={approve}>
+            <Button
+              variant="default"
+              disabled={decide.isPending || Boolean(noApprove)}
+              aria-describedby={noApprove ? noApproveId : undefined}
+              onClick={approve}
+            >
               Aprovar
             </Button>
             <Button disabled={decide.isPending} onClick={() => decide.mutate({ status: "rejected", note })}>
               Rejeitar
             </Button>
-            {Object.keys(fields).length > 0 && (
+            {Object.keys(fields).length > 0 && !noApprove && (
               <Button variant="ghost" onClick={() => setEdits(edits ? null : fields)}>
                 {edits ? "Desfazer edição" : "Editar"}
               </Button>

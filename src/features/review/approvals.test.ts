@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
-import { createRun, createSession, DEFAULT_BUDGET, startToolCall } from "@/repo/agent";
+import { closedCaseOfRun, createRun, createSession, DEFAULT_BUDGET, startToolCall } from "@/repo/agent";
 import { createApproval, decideApproval, type Approval, type ApprovalStatus } from "@/repo/approvals";
 import { newId, type Ctx } from "@/repo/core";
 import { createEntity } from "@/repo/entities";
@@ -90,7 +90,7 @@ describe("the approvals queue", () => {
     };
     const [group] = groupBySession([approval], [place]);
     expect(group.investigationTitle).toBe("Investigação não encontrada");
-    expect(group.closedNote).toBe("Investigação não encontrada: decida o pedido aqui.");
+    expect(group.closedNote).toBe("Investigação não encontrada: rejeite o pedido aqui.");
   });
 
   it("does not offer the panel for a session of a case that is not open", async () => {
@@ -118,16 +118,37 @@ describe("the approvals queue", () => {
     expect(groups.map((g) => [g.sessionTitle, g.closedNote])).toEqual([
       ["Aberta", null],
       ["Pausada", null],
-      ["Encerrada", "Investigação encerrada: decida o pedido aqui."],
-      ["Arquivada", "Investigação arquivada: decida o pedido aqui."],
-      ["Excluída", "Investigação excluída: decida o pedido aqui."],
+      ["Encerrada", "Investigação encerrada: reabra-a para aprovar, ou rejeite o pedido aqui."],
+      ["Arquivada", "Investigação arquivada: reabra-a para aprovar, ou rejeite o pedido aqui."],
+      ["Excluída", "Investigação excluída: restaure-a para aprovar, ou rejeite o pedido aqui."],
       ["Solta", null],
     ]);
   });
 
+  it("has a note exactly where the runtime refuses to approve", async () => {
+    const statuses = ["active", "paused", "closed", "archived"] as const;
+    for (const status of statuses) {
+      const inv = await createInvestigation(user, { title: status });
+      const session = await createSession(user, { investigationId: inv.id, title: status, provider: "anthropic", model: "m" });
+      await ask((await newRun(session.id)).id);
+      await updateInvestigation(user, inv.id, { status });
+    }
+    const deleted = await createInvestigation(user, { title: "deleted" });
+    const session = await createSession(user, { investigationId: deleted.id, title: "deleted", provider: "anthropic", model: "m" });
+    await ask((await newRun(session.id)).id);
+    await deleteInvestigation(user, deleted.id);
+
+    const groups = await listApprovalQueue(db);
+    expect(groups).toHaveLength(5);
+    for (const group of groups) {
+      const refused = await closedCaseOfRun(db, group.approvals[0].run_id);
+      expect([group.sessionTitle, group.closedNote !== null]).toEqual([group.sessionTitle, refused !== null]);
+    }
+  });
+
   it("says a deleted case is deleted whatever its status", () => {
     const place = { investigation_id: "i1", investigation_status: "active" as const, investigation_deleted_at: "2026-01-01" };
-    expect(closedNote(place)).toBe("Investigação excluída: decida o pedido aqui.");
+    expect(closedNote(place)).toBe("Investigação excluída: restaure-a para aprovar, ou rejeite o pedido aqui.");
   });
 });
 
