@@ -2,6 +2,7 @@
  * The decision of a person about a request (docs/agente.md, section 7). It only
  * records it: the loop carries it out.
  */
+import { clip } from "@/lib/confirm";
 import { closedCaseOfRun, getSession, listMessages, mustGetRun } from "@/repo/agent";
 import { ALREADY_DECIDED, decideApproval, type Approval, type ApprovalDecision } from "@/repo/approvals";
 import { getSetting } from "@/repo/audit";
@@ -38,7 +39,7 @@ export async function decideRequest(deps: DecideDeps, approval: Approval, decisi
   const edited = decision.editedInput === undefined ? undefined : checkEdit(tool, payload.input, decision.editedInput);
   const shown = edited === undefined ? payload : await describe(deps, approval, tool, edited);
   if (shown.critical) {
-    const ok = await deps.confirm(approval.title.slice(0, 120), cut(dialogText(shown), 3900), "Aprovar");
+    const ok = await deps.confirm(approval.title.slice(0, 120), dialogText(shown), "Aprovar");
     if (!ok) return false;
   }
   await decideApproval(deps.userCtx(), approval.id, { ...decision, editedInput: edited });
@@ -70,23 +71,25 @@ async function describe(deps: DecideDeps, approval: Approval, tool: ToolDef, inp
   return (await tool.approval?.(input, state, deps.db)) ?? { critical: false };
 }
 
+/** Most characters of the message and of each value in it, counted as the dialog counts them. */
+const MESSAGE_MAX = 3900;
+const VALUE_MAX = 300;
+
+/** How a cut value or message ends. */
+const MORE = "… (continua no painel)";
+
 /** Text of ours, of the base and what leaves; the reasons of the model stay out. One line per value, so none can pose as another. */
 function dialogText({ diff, egress }: Shown): string {
   const parts: string[] = [];
   if (egress) parts.push(`Sai da máquina para: ${egress.recipient}\nConteúdo: ${oneLine(egress.payload)}`);
   if (diff) parts.push(`Antes\n${card(diff.before)}`, `Depois\n${card(diff.after)}`);
-  return parts.join("\n\n") || "Confira o pedido no painel antes de aprovar.";
+  return clip(parts.join("\n\n") || "Confira o pedido no painel antes de aprovar.", MESSAGE_MAX, MORE);
 }
 
 function card(value: unknown): string {
   return Object.entries(value as Record<string, unknown>)
-    .map(([label, text]) => `${label}: ${cut(oneLine(String(text)), 300)}`)
+    .map(([label, text]) => `${label}: ${clip(oneLine(String(text)), VALUE_MAX, MORE)}`)
     .join("\n");
 }
 
 const oneLine = (text: string) => visible(text).replace(/\s+/g, " ");
-
-function cut(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")}… (continua no painel)`;
-}

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { QUOTE_MAX, quote } from "./confirm";
+import { visible } from "@/agent/visible";
+import { clip, QUOTE_MAX, quote } from "./confirm";
 
 /** Characters the native dialog counts: code points. */
 const length = (text: string) => Array.from(text).length;
@@ -62,6 +63,24 @@ describe("quote", () => {
     const text = "a\u202E\u{E007F}😀".repeat(20);
     for (let max = 1; max < 60; max++) {
       const cut = quote(text, max);
+      expect(length(cut), `${max}`).toBeLessThanOrEqual(max);
+      expect(wholeMarkers(cut), cut).toBe(true);
+      expect(cut, cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    }
+  });
+});
+
+describe("clip", () => {
+  it("keeps line breaks and counts the tail in the limit", () => {
+    expect(clip("Antes\nValor: Recife", 100)).toBe("Antes\nValor: Recife");
+    expect(clip("Antes\nValor: Recife", 12, "… (mais)")).toBe("Ante… (mais)");
+    expect(length(clip("x".repeat(50), 20, "… (mais)"))).toBe(20);
+  });
+
+  it("never splits a marker or a character", () => {
+    const text = visible("a\u{202E}\u{E007F}😀\n".repeat(20));
+    for (let max = 3; max < 60; max++) {
+      const cut = clip(text, max, "…");
       expect(length(cut), `${max}`).toBeLessThanOrEqual(max);
       expect(wholeMarkers(cut), cut).toBe(true);
       expect(cut, cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
