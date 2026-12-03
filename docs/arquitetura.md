@@ -11,8 +11,8 @@ de pesquisa que embasaram a stack estão em [pesquisa/](pesquisa/README.md).
 
 ## 1. Visão geral
 
-Status: parcial (o MVP está no código; criptografia e empacotamento ficam
-para o M9).
+Status: parcial (o MVP e os instaladores estão no código; o app não cifra o
+banco nem o cofre e o SQLCipher foi adiado, ver ADR-006).
 
 Pontes OSINT é um app desktop local para um único usuário. Ele transforma
 informação pública dispersa em perfis de pessoas, relações e relatórios, e
@@ -26,8 +26,10 @@ repositórios com testes, a busca, o cofre, o keychain, o shell e as telas
 (investigações, entidades, canvas, evidências, notas, busca, revisão,
 ferramentas, relatórios, agente e Configurações). O núcleo Rust também faz a
 rede do checador de usernames e do agente, gera o PDF dos relatórios, faz
-backup, restauração e exportação de uma investigação. Criptografia do banco e
-instalador estão planejados (M9).
+backup, restauração e exportação de uma investigação. Os instaladores do
+Windows (MSI e NSIS) saem de `pnpm tauri build`. O app não cifra o banco nem o
+cofre: a proteção é a criptografia do disco, como o BitLocker (ADR-006 em
+[decisoes.md](decisoes.md)).
 
 ## 2. Avaliação da stack pedida
 
@@ -114,8 +116,7 @@ Status: implementado.
           v                v                  v                v
   app_data_dir/      app_data_dir/vault/   keychain do SO   rede, só pelo
   pontesosint.db     ab/cd/<sha256>        serviço          Rust e com
-  (WAL, texto claro  (texto claro          com.pontes.osint registro
-   até M9)            até M9)
+  (WAL, texto puro)  (texto puro)          com.pontes.osint registro
 ```
 
 Regras da fronteira:
@@ -583,10 +584,12 @@ fechou.
 6. **O authorizer só existe no Rust.** Os drivers de teste (better-sqlite3) e
    da pré-visualização (WASM) aplicam os triggers, mas não o authorizer. As
    regras do authorizer são testadas só em `cargo test`.
-7. **Banco e cofre em texto claro até o M9.** Ficam em `app_data_dir`
+7. **Banco e cofre em texto puro.** Ficam em `app_data_dir`
    (provavelmente `%APPDATA%\com.pontes.osint` no Windows; não conferido; o
-   caminho real aparece em Configurações). Até lá, use a criptografia de
-   disco do SO (BitLocker, FileVault, LUKS).
+   caminho real aparece em Configurações). O app não cifra nenhum dos dois, e
+   backups e exportações também saem em texto puro. O SQLCipher foi adiado
+   porque o build no Windows exige o Strawberry Perl (ADR-006). Use a
+   criptografia de disco do SO (BitLocker, FileVault, LUKS).
 8. **Uma conexão atrás de um `Mutex`.** Leituras longas bloqueiam escritas.
    Suficiente para um usuário; reavaliar se o checador (M6) escrever muito em
    paralelo.

@@ -17,7 +17,7 @@ está no código: implementado, parcial ou planejado (Mx).
 | 003 | Repositórios em TS com ator explícito e commit auditado | implementado |
 | 004 | FTS5 duplo (unicode61 + trigram) e coluna `keys` | implementado |
 | 005 | Base UI em vez de shadcn/Radix | implementado |
-| 006 | Criptografia do banco adiada para o M9 | planejado (M9) |
+| 006 | Banco e cofre sem criptografia no app; SQLCipher adiado | implementado (sem cifra); SQLCipher sem marco |
 | 007 | Python fora do MVP | implementado (por ausência) |
 | 008 | Checador WMN nativo em Rust | implementado |
 | 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | implementado |
@@ -234,40 +234,49 @@ shadcn passou a usar Base UI como padrão em julho de 2026.
 
 ---
 
-## ADR-006. Criptografia do banco adiada para o M9
+## ADR-006. Banco e cofre sem criptografia no app; SQLCipher adiado
+
+Revista em 2026-12-03. A versão anterior dizia que o M9 traria o SQLCipher. O
+M9 saiu sem ele (instaladores MSI e NSIS, backup, exportação) e o SQLCipher
+ficou sem data.
 
 **Contexto.** O escopo diz que a criptografia é opcional. A pesquisa
 recomendou SQLCipher desde o primeiro dia (`bundled-sqlcipher-vendored-openssl`
-no `rusqlite`). No Windows esse build exige Perl (Strawberry Perl) e `nmake`
-do MSVC; NASM é opcional (`pesquisa/desktop-stack.md`).
+no `rusqlite`), porque migrar depois é trabalhoso. No Windows, o OpenSSL
+embutido exige Perl (Strawberry Perl) e o `nmake` do MSVC; NASM é opcional
+(`pesquisa/desktop-stack.md`).
 
-**Decisão.** Até o M9 o banco é SQLite em texto claro (`bundled`). O M9 traz
-SQLCipher como opção.
+**Decisão.** O app não cifra o banco nem o cofre. O `rusqlite` usa a feature
+`bundled`, sem cifra, e o banco fica em texto puro no disco. O cofre
+(`vault/`) também. A proteção é a criptografia do disco: BitLocker no Windows
+(FileVault ou LUKS em outros sistemas). O SQLCipher foi adiado, sem marco.
 
 Por quê:
 
-- mantém o build simples no Windows durante a fundação;
-- mantém o mesmo SQLite nos três drivers (better-sqlite3 e SQLite WASM não
-  têm SQLCipher);
+- o build no Windows continua sem Strawberry Perl;
+- o mesmo SQLite roda nos três drivers (better-sqlite3 e SQLite WASM não têm
+  SQLCipher);
 - o escopo trata a criptografia como opcional.
 
 **Alternativas consideradas.**
 
 - SQLCipher desde o dia 1 (recomendação da pesquisa).
-- Só a criptografia de disco do SO.
+- SQLCipher no M9, como esta ADR previa antes.
 - Criptografia campo a campo: quebra a busca FTS e os índices.
 
 **Consequências.**
 
-- Até o M9, banco e cofre ficam legíveis por quem tiver acesso à conta do
-  usuário no SO. Recomendação: BitLocker, FileVault ou LUKS ligados.
-- Custo da migração no M9. Nada disso foi testado:
-  - trocar a feature do `rusqlite` e preparar o build no Windows (Perl,
-    OpenSSL vendorizado);
+- Quem tem acesso à conta do usuário no SO lê o banco e o cofre.
+  Recomendação: BitLocker (ou FileVault, ou LUKS) ligado.
+- Backups (`backup.rs`) e exportações de investigação (`export.rs`) também
+  saem em texto puro; quem os guarda decide onde.
+- Se o SQLCipher vier, o custo é este. Nada disso foi testado:
+  - trocar a feature do `rusqlite` e preparar o build no Windows (Strawberry
+    Perl, `nmake`, OpenSSL embutido);
   - gerar uma chave aleatória e guardá-la no keychain (ADR-013). A pesquisa
     sugere, no Linux sem Secret Service, uma chave derivada de senha;
-  - converter o arquivo existente uma vez, no Rust e fora da ponte (a ponte
-    nega `ATTACH`):
+  - converter o arquivo existente uma vez por instalação, no Rust e fora da
+    ponte (a ponte nega `ATTACH`). Muda o arquivo, não o schema:
 
     ```sql
     ATTACH DATABASE 'pontesosint.enc.db' AS enc KEY '<chave>';
@@ -276,8 +285,8 @@ Por quê:
     ```
 
     Depois: conferir, guardar o original como backup e trocar os arquivos.
-- O cofre (`vault/`) continua em texto claro mesmo com SQLCipher. Cifrar os
-  blobs precisa de decisão própria: o nome do arquivo é o SHA-256 do conteúdo
+- O cofre continuaria em texto claro mesmo com SQLCipher. Cifrar os blobs
+  precisa de decisão própria: o nome do arquivo é o SHA-256 do conteúdo
   original, e isso precisa continuar verificável.
 - Os drivers de teste e da pré-visualização seguem sem criptografia, o que é
   aceitável porque não guardam dados reais.
