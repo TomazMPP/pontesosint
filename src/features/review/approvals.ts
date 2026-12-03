@@ -126,3 +126,12 @@ export function announcer(set: (text: string) => void) {
     );
   };
 }
+
+/**
+ * Whether the focus left the list for something outside it, as a button of the
+ * agent panel. Focus that falls to nothing, when a decided card leaves or a
+ * native dialog opens, has not left.
+ */
+export function focusLeft(list: Pick<Node, "contains"> | null, to: EventTarget | null): boolean {
+  return to !== null && !list?.contains(to as Node);
+}

@@ -15,7 +15,7 @@ import { usePanel } from "@/features/agent/panel-store";
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/utils";
 import { getApproval } from "@/repo/approvals";
-import { announcer, APPROVAL_TABLES, listApprovalQueue, type ApprovalGroup } from "./approvals";
+import { announcer, APPROVAL_TABLES, focusLeft, listApprovalQueue, type ApprovalGroup } from "./approvals";
 
 /** The queue, shared by the tab and its count. */
 export function useApprovalQueue() {
@@ -105,6 +105,11 @@ export function ApprovalsTab() {
     current.current = card?.dataset.approval ?? null;
   };
 
+  // The person went elsewhere: a request then decided in the panel moves nothing here.
+  const onBlur = (e: FocusEvent) => {
+    if (focusLeft(listRef.current, e.relatedTarget)) current.current = null;
+  };
+
   // A decided card leaves between the two clicks: the second one is not meant for the card that took its place.
   const onSecondClick = (e: MouseEvent) => {
     const card = (e.target as Element).closest("[data-approval]");
@@ -139,6 +144,7 @@ export function ApprovalsTab() {
           ref={listRef}
           tabIndex={-1}
           onFocus={onFocus}
+          onBlur={onBlur}
           onClickCapture={onSecondClick}
           onDoubleClickCapture={onSecondClick}
           className="flex flex-col gap-4 pb-4 outline-none"

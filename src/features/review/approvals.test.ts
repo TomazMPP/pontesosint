@@ -4,7 +4,15 @@ import { createRun, createSession, DEFAULT_BUDGET, startToolCall } from "@/repo/
 import { createApproval, decideApproval, type Approval, type ApprovalStatus } from "@/repo/approvals";
 import { newId, type Ctx } from "@/repo/core";
 import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
-import { announcer, approvalCount, closedNote, groupBySession, leftText, listApprovalQueue } from "./approvals";
+import {
+  announcer,
+  approvalCount,
+  closedNote,
+  focusLeft,
+  groupBySession,
+  leftText,
+  listApprovalQueue,
+} from "./approvals";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -155,5 +163,21 @@ describe("what is said when a request leaves", () => {
     announcer((text) => said.push(text))(Promise.reject(new Error("db")));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(said).toEqual(["", "O pedido saiu da fila."]);
+  });
+});
+
+describe("where the focus went", () => {
+  const inside = {} as Node;
+  const elsewhere = {} as Node;
+  const list = { contains: (other: Node | null) => other === inside };
+
+  it("left the list when something outside took it, as the agent panel", () => {
+    expect(focusLeft(list, elsewhere)).toBe(true);
+  });
+
+  it("stayed when it moved within the list or fell to nothing", () => {
+    // Nothing takes it when a decided card leaves or a native dialog opens.
+    expect(focusLeft(list, inside)).toBe(false);
+    expect(focusLeft(list, null)).toBe(false);
   });
 });
