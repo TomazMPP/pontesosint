@@ -353,7 +353,21 @@ esquema só, `id`, que aceita qualquer valor. Um id cujo esquema não se sabe
 (número solto no Mastodon, texto num campo numérico do GitHub) não forma chave
 nem entra na comparação de registros. O esquema principal de cada plataforma é
 escrito sem prefixo na chave, então as chaves gravadas antes dos esquemas
-continuam valendo.
+continuam valendo. Uma afirmação `platform_id` leva o esquema em
+`qualifiers.scheme`; sem ele, vale a dedução pela forma do id
+(`compareProfiles`, `src/repo/matches.ts`).
+
+**De onde vem o id.** De quem digita ("ID na plataforma" e "Tipo de ID"), do
+endereço de um perfil que traz o id (`accountFromUrl`, em
+`src/features/entities/new-entity-draft.ts`: `x.com/i/user/<n>`,
+`facebook.com/profile.php?id=<n>`, `youtube.com/channel/UC…`,
+`steamcommunity.com/profiles/<n>`, `discord.com/users/<n>`,
+`bsky.app/profile/did:…`), do agente (`propose_entity`, que cria uma
+proposta pendente) e da busca de nome de usuário
+(`docs/ferramentas-osint.md`, seção 3.8). Nenhuma dessas origens muda um
+registro que já existe: `createEntity()` devolve o existente sem tocar em
+`data`. A busca deixa o id também como afirmação `platform_id` pendente,
+para uma pessoa revisar.
 
 **Chaves de um registro** (`entity_key`, migração `0011`). Uma conta com id
 tem duas chaves: a do id, que é a principal, e a do handle. `entity_key`

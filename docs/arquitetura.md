@@ -233,6 +233,8 @@ src/
                            ATTRIBUTE_PROPS, PLATFORMS e interfaces
     normalize.ts           normalizeEmail, normalizePhone, normalizeUrl, dedupeKey,
                            detectSelector e afins
+    platform-id.ts         esquemas de id por plataforma, grafia canônica,
+                           chave do id, data de criação pelo id
     wmn.ts, wmn-dataset.ts da entrada do WhatsMyName à conta
     canvas.ts, canvas-layout.ts, report/
   repo/
@@ -286,6 +288,8 @@ src-tauri/
     tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre;
                            a busca do agente registra cada requisição em
                            agent_egress
+    tools/wmn/ids.rs       id da conta lido do corpo de um perfil achado,
+                           sem requisição a mais
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
     save.rs                diálogo de salvar comum a export_save, vault_export
                            e relatórios; limpa o nome, confere a extensão

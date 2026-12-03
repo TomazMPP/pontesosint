@@ -550,6 +550,16 @@ Criar (`NewEntityDialog.tsx`):
    numa conta, a plataforma, e com "Outra", o nome do site. Documento e imagem
    pedem a evidência. Resumo, investigação ("Nenhuma (base global)") e papel
    são opcionais.
+   Numa conta, o endereço de um perfil preenche plataforma e handle, ou o ID
+   quando o endereço é o do ID (`x.com/i/user/<n>`,
+   `facebook.com/profile.php?id=<n>`, `youtube.com/channel/UC…`,
+   `steamcommunity.com/profiles/<n>`, `discord.com/users/<n>`,
+   `bsky.app/profile/did:…`; `accountFromUrl` em `new-entity-draft.ts`). A
+   conta pede handle, ID ou nome de exibição ("Informe o handle, o ID ou o
+   nome de exibição."); só com o ID, o nome dela é `#<id>`. "Tipo de ID"
+   (`id_scheme`) aparece quando há ID e é opcional: vazio, o tipo é deduzido
+   do ID. Um tipo inválido mostra "Use um tipo como id, node_id ou
+   local@servidor.".
 3. Se o seletor já existe (mesmo `dedupe_key`, por exemplo
    `account:github:anadev`), o diálogo mostra "Este registro já existe." (ou
    "…, entre os excluídos.") e o botão vira "Usar o registro existente" ou
@@ -572,6 +582,10 @@ Perfil (`EntityPage.tsx`, `/entity/:id`, `src/features/entities/profile/`):
 - **Identidades** agrupa nomes e apelidos, contas, titulares, e-mails,
   telefones e domínios, identificadores de plataforma, nascimento, criação e
   situação.
+- **Dados** (Resumo) mostra os campos da conta. Sob "ID na plataforma", uma
+  nota (`idNote`): "Tipo de ID não reconhecido: este ID não é comparado com o
+  de outras contas." quando o esquema não se sabe, ou, no Discord e no X, a
+  data que o próprio ID dá ("Pelo ID, criado por volta de …").
 
 "Adicionar conta" (`AccountForm.tsx`), em duas etapas:
 

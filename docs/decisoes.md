@@ -5,7 +5,8 @@ o que ficou de fora e o que isso custa. A visão de conjunto está em
 [arquitetura.md](arquitetura.md); as notas de pesquisa citadas estão em
 [pesquisa/](pesquisa/README.md).
 
-As ADRs 001 a 014 foram registradas em 2026-12-02, e a 015 em 2026-12-03.
+As ADRs 001 a 014 foram registradas em 2026-12-02, e a 015 e a 016 em
+2026-12-03.
 "Implementação" diz se a decisão já está no código: implementado, parcial ou
 planejado (Mx).
 
@@ -28,6 +29,7 @@ planejado (Mx).
 | 013 | Chaves no keychain do SO, só escrita a partir do webview | implementado |
 | 014 | Rede só pelo núcleo Rust | implementado |
 | 015 | Arquivos de fora exportados como texto e com marca de origem | implementado |
+| 016 | IDs de plataforma comparados por esquema; nunca gravados num registro existente | implementado |
 
 ---
 
@@ -739,3 +741,55 @@ um arquivo feito no próprio computador.
   decisão.
 - O manifesto JSON que o checador WMN guarda como evidência sai marcado. Não
   faz mal: um JSON não roda nada.
+
+---
+
+## ADR-016. IDs de plataforma comparados por esquema; nunca gravados num registro existente
+
+**Contexto.** O handle de uma conta muda; o id que a plataforma dá a ela, em
+geral, não. Mas um id só significa algo dentro do seu esquema: o GitHub dá à
+mesma conta um número e um `node_id`, um id local do Mastodon só é único no
+servidor dele, e o Steam escreve a mesma conta de três jeitos. Comparados
+como texto, ids diferentes da mesma conta contavam contra um par verdadeiro,
+e o mesmo id local em dois servidores juntava duas contas num registro pela
+chave. Além disso, o registro de conta guardava uma chave só: quando o id
+aparecia, a conta cadastrada pelo handle deixava de ser achada pelo handle.
+
+**Decisão.**
+
+- `src/domain/platform-id.ts` tem os esquemas de cada plataforma, uma grafia
+  canônica por id e a chave do id. Um esquema que pede servidor nunca é
+  deduzido; um id cujo esquema não se sabe não forma chave nem entra na
+  comparação de registros.
+- Uma conta com id tem duas chaves, a do id e a do handle, guardadas em
+  `entity_key` (migração `0011`), cada uma com um só dono.
+- O id pode vir de quem digita, do endereço de um perfil, do agente
+  (proposta pendente) e da busca de nome de usuário. A busca lê o id só do
+  corpo de um perfil achado que já baixou, sem requisição a mais, e só quando
+  a resposta é sobre o nome pedido.
+- Um id coletado por máquina é afirmação `platform_id` pendente, com o
+  esquema em `qualifiers.scheme`. Só uma conta nova recebe o id em `data`;
+  um registro que já existe nunca é alterado, nem pela busca nem pelo agente.
+- Contas com o mesmo id nunca são juntadas sozinhas: a consolidação segue a
+  ADR-012.
+
+**Alternativas consideradas.**
+
+- Comparar ids como texto: o erro de origem.
+- Gravar o id achado na conta que já existe: transformaria o que a máquina
+  leu em dado do registro sem revisão, e um erro de leitura passaria a
+  decidir a deduplicação.
+- Pôr as regras de leitura do id em `wmn-overrides.json`: mudaria o SHA
+  fixado dos overrides, que os relatórios citam e que a busca confere ao
+  retomar, sem mudar o que a busca consulta.
+- Uma requisição extra por conta para buscar o id: mais rede e mais dados
+  enviados a terceiros, contra a minimização.
+
+**Consequências.**
+
+- A próxima busca acha a mesma conta pelo id mesmo depois de uma troca de
+  nome, e a conta digitada pelo handle continua achada pelo handle.
+- Uma afirmação de id aceita não passa para `data` sozinha: quem quiser a
+  chave pelo id edita a conta.
+- Só os sites cuja resposta tem forma documentada dão id (nove regras, 31
+  entradas do dataset fixado). Os outros continuam só com o handle.

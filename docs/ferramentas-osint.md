@@ -326,10 +326,34 @@ Decisões da implementação:
 
 Para cada `found`:
 
-- `createEntity` com `type = 'account'` e `data = { platform, handle, url }`, ator `tool:<run>`. A entidade entra com `review_state = 'pending'`. A chave de deduplicação é `account:<platform>:<handle>` (`dedupeKey` em `src/domain/normalize.ts`). Se a conta já existir, a função devolve a existente e ela é reaproveitada.
+- `createEntity` com `type = 'account'` e `data = { platform, handle, url }`, mais o id quando o site o deu (abaixo), ator `tool:<run>`. A entidade entra com `review_state = 'pending'`. A chave de deduplicação é `account:<platform>:<handle>` (`dedupeKey` em `src/domain/normalize.ts`), ou a do id quando há id, com a do handle como segunda chave (`docs/modelo-de-dados.md`, seção 5.3). Se a conta já existir por qualquer das chaves, a função devolve a existente sem mudar nada nela, e ela é reaproveitada.
 - `platform` é o id de `PLATFORMS` (`src/domain/model.ts`) quando houver correspondência, senão um slug do `name` da entrada (`wmnAccount` em `src/domain/wmn.ts`). Exemplo: "GitHub (User)" vira `github`. Em servidores Mastodon o handle leva o host: o mesmo nome em dois servidores são duas contas. Entradas que acham buscas, cópias ou menções, e não um perfil, não viram conta.
 - Uma afirmação `claim` sobre a conta, via `addAttribute`, com citação `supports` para a evidência do corpo. `prop = 'account_status'`, `value = 'active'`, `qualifiers` com o site WMN, o id do `tool_result` e o SHA do dataset.
 - `tool_result.entity_id` aponta para a conta.
+
+**O id da conta, quando a resposta o traz.** Algumas entradas perguntam a uma API que devolve o perfil com o id (`src-tauri/src/tools/wmn/ids.rs`). O Rust lê o id só do corpo de um `found` que já baixou: nenhuma requisição a mais, nada enviado a terceiros. Ele só fica com o id quando o nome que a resposta traz é o nome pedido (sem diferenciar maiúsculas) e o valor é um inteiro ou um texto curto e imprimível (até 200 caracteres, sem espaços; nunca uma fração). A observação leva `platformId` e `idScheme`; `conflicting` e `partial` nunca levam.
+
+| Entradas | Id na resposta | Esquema |
+|---|---|---|
+| GitHub (User) | `id` | `id` |
+| GitLab e servidores GitLab do dataset (`/api/v4/users?username=`) | `id` do primeiro item | `id` |
+| Bluesky | `did` | `did` |
+| Chess.com | `player_id` | `id` |
+| Codeberg, Gitea | `id` | `id` |
+| DEV | `id` | `id` |
+| Keybase | `them[0].id` | `id` |
+| Servidores Mastodon do dataset e derivados (`/api/v1/accounts/lookup`) | `id` | `local@<servidor>` |
+
+As regras ficam no código, não em `wmn-overrides.json`: o SHA dos overrides vai nos relatórios e é conferido ao retomar uma busca, e o id não muda o que a busca consulta. Um teste confere que cada regra casa com o dataset fixado (31 entradas hoje) e que nenhuma casa com o que não é perfil, como "GitHub (Gists)". Sites cuja resposta não tem forma documentada ficam de fora.
+
+No TypeScript (`recordWmnRun`, `src/repo/tools.ts`):
+
+- O id passa por `resolvePlatformId()`. Um id que não se compara (esquema inválido, id local sem servidor) é descartado.
+- Os resultados com id são gravados primeiro: a conta nova é chaveada pelo id qualquer que seja a ordem das respostas, por exemplo "GitHub (Gists)" antes de "GitHub (User)".
+- Uma conta nova recebe o id em `data`, com `id_scheme` só quando o id sozinho não indica o esquema. Assim a próxima busca acha a mesma conta mesmo depois de uma troca de nome.
+- Na conta para onde o resultado aponta, nova ou existente, o id vira uma afirmação `claim` pendente: `prop = 'platform_id'`, `qualifiers` com `scheme`, o site, o `tool_result` e o SHA do dataset, citando o corpo. Achar o mesmo id de novo cita a afirmação que já existe; o mesmo valor em outro esquema é outra afirmação.
+- Uma conta que já existe, criada por uma pessoa ou por uma busca anterior, nunca recebe o id em `data`. Quem decide é a pessoa que revisa a afirmação.
+- Aceitar ou dispensar o resultado na triagem aceita ou rejeita a afirmação do id junto com a de `account_status`.
 
 `conflicting` e `partial` não criam entidade sozinhos. Ficam em `tool_result` com `triage = 'new'` até o usuário decidir. Aceitar cria a conta e a afirmação, que continua `claim`.
 
