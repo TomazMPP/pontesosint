@@ -67,9 +67,12 @@ impl Stored {
         };
         self.origin == "user"
             && vault_name(filename, fallback) == name
-            && self.mime.as_deref().is_none_or(|mime| fits(&extension_of(name), mime))
+            && self.mime.as_deref().is_none_or(|mime| essence(mime) == mime_from_name(name) || fits(&extension_of(name), mime))
     }
 }
+
+/// What bytes are when no row says what they are.
+const UNKNOWN: &str = "application/octet-stream";
 
 /// The evidence rows of the file `sha256`, removed ones too, oldest first.
 pub fn stored(conn: &Connection, sha256: &str) -> AppResult<Vec<Stored>> {
@@ -104,27 +107,24 @@ impl Export {
     /// text, such as a page title, a URL or a username, so its extension must
     /// fit what the rows say the bytes are. When it does not, or Windows would
     /// run the file, the fitting extension is added: an HTML page titled
-    /// `fatura.hta` is saved as `fatura.hta.html`, a download of unknown type
-    /// as `.bin`. A name the person imported keeps its extension, even one
+    /// `fatura.hta` is saved as `fatura.hta.html`. Bytes of unknown type (no
+    /// mime, or `application/octet-stream`) fit only `.bin`, so `acesso.rdp`
+    /// becomes `acesso.rdp.bin`: the list of what Windows runs cannot be
+    /// complete. A name the person imported keeps its extension, even one
     /// Windows runs, unless its row says the bytes are something else.
     pub fn file(filename: &str, fallback: &str, stored: &[Stored]) -> Self {
         let name = vault_name(filename, fallback);
         let extension = extension_of(&name);
-        let kept = if EXECUTABLE.contains(&extension.as_str()) {
-            stored.iter().any(|row| row.imported_as(&name, fallback))
-        } else {
-            let mut mimes = stored.iter().filter_map(|row| row.mime.as_deref()).peekable();
-            mimes.peek().is_none() || mimes.any(|mime| fits(&extension, mime))
-        };
+        let mut mimes: Vec<&str> = stored.iter().filter_map(|row| row.mime.as_deref()).collect();
+        if mimes.is_empty() {
+            mimes.push(UNKNOWN);
+        }
+        let kept = stored.iter().any(|row| row.imported_as(&name, fallback))
+            || (!EXECUTABLE.contains(&extension.as_str()) && mimes.iter().any(|mime| fits(&extension, mime)));
         if kept {
             return Self { name, format: None };
         }
-        let fitting = stored
-            .iter()
-            .filter_map(|row| row.mime.as_deref())
-            .map(extension_for)
-            .find(|ext| *ext != "bin")
-            .unwrap_or("bin");
+        let fitting = mimes.into_iter().map(extension_for).find(|ext| *ext != "bin").unwrap_or("bin");
         Self { name: format!("{name}.{fitting}"), format: None }
     }
 
@@ -174,12 +174,12 @@ fn extension_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, ext)| ext.to_lowercase()).unwrap_or_default()
 }
 
-/// Whether a file ending in `extension` opens as what `mime` says it is. An
-/// extension the app has no type for fits bytes of unknown type
-/// (`application/octet-stream`).
+/// Whether a file ending in `extension` opens as what `mime` says it is.
+/// Bytes of unknown type fit only `bin`: an extension the app has no type
+/// for may still be one a program runs or follows (`.rdp`, `.one`, `.iqy`).
 fn fits(extension: &str, mime: &str) -> bool {
     let mime = essence(mime);
-    mime_from_name(&format!("a.{extension}")) == mime || extension_for(&mime) == extension
+    extension_for(&mime) == extension || (mime != UNKNOWN && mime_from_name(&format!("a.{extension}")) == mime)
 }
 
 /// A file name without path, control, reserved or invisible characters, at
@@ -370,7 +370,8 @@ mod tests {
         assert_eq!(safe_name("  a  .. ", "x"), "a");
         assert_eq!(safe_name(&format!("a{}b", " ".repeat(500)), "x"), "a b");
         assert_eq!(Export::file("fatura.pdf      .appref-ms", "evidencia", &[]).file_name(), "fatura.pdf .appref-ms.bin");
-        assert_eq!(Export::file("foto   final.jpg", "evidencia", &[]).file_name(), "foto final.jpg");
+        let photo = [row(Some("image/jpeg"), None, "tool")];
+        assert_eq!(Export::file("foto   final.jpg", "evidencia", &photo).file_name(), "foto final.jpg");
         assert_eq!(export("Caso    Ana", "pdf").file_name(), "Caso Ana.pdf");
     }
 
@@ -384,7 +385,8 @@ mod tests {
 
     #[test]
     fn a_vault_file_keeps_its_name_and_extension() {
-        let file = |name: &str| Export::file(name, "evidencia", &[]).file_name();
+        // Files the person imported, whose rows take the mime from the name.
+        let file = |name: &str| vault_file(name, &[row(Some(mime_from_name(name)), Some(name), "user")]);
         assert_eq!(file("foto.JPG"), "foto.JPG");
         assert_eq!(file("captura.de.tela.png"), "captura.de.tela.png");
         assert_eq!(file("LEIAME"), "LEIAME");
@@ -430,7 +432,8 @@ mod tests {
         let download = [row(Some("application/octet-stream"), None, "agent")];
         assert_eq!(vault_file("https://evil.example/fatura.scr", &download), "httpsevil.examplefatura.scr.bin");
         assert_eq!(vault_file("foto.png", &download), "foto.png.bin");
-        assert_eq!(vault_file("dados.xyz", &download), "dados.xyz");
+        assert_eq!(vault_file("dados.xyz", &download), "dados.xyz.bin");
+        assert_eq!(vault_file("dados.bin", &download), "dados.bin");
         let photo = [row(Some("IMAGE/PNG"), None, "tool")];
         assert_eq!(vault_file("perfil.exe", &photo), "perfil.exe.png");
         assert_eq!(vault_file("perfil.png", &photo), "perfil.png");
@@ -460,6 +463,25 @@ mod tests {
         let named_by_a_tool = [row(Some("application/octet-stream"), Some("setup.exe"), "tool")];
         assert_eq!(vault_file("setup.exe", &named_by_a_tool), "setup.exe.bin");
         assert!(EXECUTABLE.iter().all(|ext| *ext == ext.to_lowercase()));
+    }
+
+    #[test]
+    fn bytes_of_unknown_type_take_no_extension_from_the_name() {
+        // None of these is on the list, and each opens as more than data: a
+        // remote desktop connection, a OneNote notebook, an Excel web query.
+        let unknown = [row(Some("application/octet-stream"), None, "agent")];
+        let untyped = [row(None, None, "tool")];
+        for stored in [&unknown[..], &untyped[..], &[]] {
+            for ext in ["rdp", "one", "iqy", "slk", "xyz"] {
+                assert_eq!(vault_file(&format!("acesso.{ext}"), stored), format!("acesso.{ext}.bin"), "{ext}");
+            }
+            assert_eq!(vault_file("acesso.bin", stored), "acesso.bin");
+            assert_eq!(vault_file("LEIAME", stored), "LEIAME.bin");
+        }
+        // The person's own file keeps the name it came with.
+        let own = [row(Some("application/octet-stream"), Some("acesso.rdp"), "user")];
+        assert_eq!(vault_file("acesso.rdp", &own), "acesso.rdp");
+        assert_eq!(vault_file("LEIAME", &[row(Some("application/octet-stream"), Some("LEIAME"), "user")]), "LEIAME");
     }
 
     #[test]

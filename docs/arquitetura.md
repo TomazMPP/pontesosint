@@ -137,12 +137,15 @@ Regras da fronteira:
   pontas (os do fim o Windows tiraria ao salvar).
   No `vault_export` o nome pode vir de texto de fora (título de página, URL,
   nome de usuário). O Rust lê as linhas de `evidence` daquele arquivo,
-  removidas inclusive (`save::stored`), e confere a extensão do nome com o
+  inclusive as removidas (`save::stored`), e confere a extensão do nome com o
   mime gravado. Se não combinar, ou se for uma extensão que o Windows executa
   (`.exe`, `.hta`, `.lnk`, `.js`, Office com macro e as outras da lista
   `EXECUTABLE`), acrescenta a extensão do mime (`vault::extension_for`) ou
   `.bin`: uma página HTML com título `fatura.hta` sai como
-  `fatura.hta.html`. A exceção é o arquivo que a pessoa importou (soltou na
+  `fatura.hta.html`. Bytes de tipo desconhecido (sem mime, ou
+  `application/octet-stream`) só combinam com `.bin`, porque a lista do que o
+  Windows executa nunca é completa: `acesso.rdp` sai como `acesso.rdp.bin`.
+  A exceção é o arquivo que a pessoa importou (soltou na
   janela ou escolheu no diálogo, linha com `origin = 'user'`) com aquele
   nome e sem mime que diga outra coisa: ele sai com o nome com que entrou,
   mesmo executável, porque o mime dele veio do próprio nome. No webview,
