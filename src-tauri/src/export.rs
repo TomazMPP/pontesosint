@@ -2,7 +2,8 @@
 //!
 //! - `investigacao.json`: the rows that belong to the case, table by table,
 //!   with the column names of the database;
-//! - `arquivos/<sha256>.<ext>`: the evidence and the exported reports;
+//! - `arquivos/<sha256>.<ext>`: the evidence, the exported reports and the
+//!   canvas pictures the reports show;
 //! - `SHA256SUMS`: the hash of every file, as `sha256sum -c` reads it.
 //!
 //! Conversations with the agent, credentials and what other investigations
@@ -18,7 +19,7 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::backup::{FileRef, copy_hashed, file_stamp, new_folder};
+use crate::backup::{FileRef, PICTURE, copy_hashed, file_stamp, new_folder};
 use crate::db::{Db, MIGRATIONS, Row, Statement, select};
 use crate::error::{AppError, AppResult};
 use crate::vault::{Vault, sha256_hex};
@@ -142,9 +143,9 @@ type Tables = BTreeMap<&'static str, Vec<Row>>;
 /// Writes the export folder inside `parent`. Nothing is left there on failure.
 pub fn create(db: &Db, vault: &Vault, id: &str, parent: &Path, app_version: &str) -> AppResult<Exported> {
     let now = db.now()?;
-    let tables = db.with_conn(|conn| read(conn, id))?;
+    let (tables, pictures) = db.with_conn(|conn| read(conn, id))?;
     let dest = parent.join(format!("pontesosint-investigacao-{}", file_stamp(&now)));
-    let (files, missing, sha256) = new_folder(&dest, |part| write(vault, &tables, part, &now, app_version))?;
+    let (files, missing, sha256) = new_folder(&dest, |part| write(vault, &tables, &pictures, part, &now, app_version))?;
 
     let after = json!({ "files": files, "missing": missing, "sha256": sha256 });
     db.with_conn(|conn| {
@@ -163,7 +164,8 @@ pub fn create(db: &Db, vault: &Vault, id: &str, parent: &Path, app_version: &str
     })
 }
 
-fn read(conn: &mut Connection, id: &str) -> AppResult<Tables> {
+/// The rows of the case and the hashes of the pictures its reports show.
+fn read(conn: &mut Connection, id: &str) -> AppResult<(Tables, Vec<String>)> {
     // One transaction, so the rows agree with each other.
     let tx = conn.transaction()?;
     let mut out = Tables::new();
@@ -175,10 +177,25 @@ fn read(conn: &mut Connection, id: &str) -> AppResult<Tables> {
     if out["investigation"].is_empty() {
         return Err(AppError::msg("A investigação não existe."));
     }
-    Ok(out)
+    // The pictures of the reports that go out, and of their saved versions.
+    let sql = format!(
+        "{SCOPE} SELECT j.value FROM report r, json_tree(r.doc) j WHERE r.id IN (SELECT id FROM rep) AND {PICTURE}
+         UNION SELECT j.value FROM report_version v, json_tree(v.doc) j
+           WHERE v.report_id IN (SELECT id FROM rep) AND {PICTURE}
+         ORDER BY 1"
+    );
+    let pictures = tx.prepare(&sql)?.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    Ok((out, pictures))
 }
 
-fn write(vault: &Vault, tables: &Tables, dir: &Path, now: &str, app_version: &str) -> AppResult<(usize, usize, String)> {
+fn write(
+    vault: &Vault,
+    tables: &Tables,
+    pictures: &[String],
+    dir: &Path,
+    now: &str,
+    app_version: &str,
+) -> AppResult<(usize, usize, String)> {
     // A file cited twice is written once, under the first name found.
     let mut wanted = BTreeMap::new();
     for row in &tables["evidence"] {
@@ -190,6 +207,10 @@ fn write(vault: &Vault, tables: &Tables, dir: &Path, now: &str, app_version: &st
         if let Some(sha) = row["sha256"].as_str() {
             wanted.entry(sha).or_insert_with(|| known(row["format"].as_str().unwrap_or_default()));
         }
+    }
+    // The app makes these itself, as PNG.
+    for sha in pictures {
+        wanted.entry(sha).or_insert("png");
     }
 
     let mut sums = String::new();
@@ -371,6 +392,45 @@ mod tests {
             assert!(sums.lines().any(|l| l == format!("{sha}  {name}")), "{name}");
         }
         assert_eq!(sums.lines().count(), 3);
+    }
+
+    #[test]
+    fn the_pictures_of_the_case_reports_go_out() {
+        let base = base();
+        let shown = base.vault.put(b"png do grafo").unwrap().sha256;
+        let older = base.vault.put(b"png de uma versao").unwrap().sha256;
+        let elsewhere = base.vault.put(b"png de outro caso").unwrap().sha256;
+        let deleted = base.vault.put(b"png de um relatorio apagado").unwrap().sha256;
+        let lost = sha256_hex(b"png que sumiu");
+        let doc = |shas: &[&str]| {
+            let pictures = shas.iter().map(|sha| json!({ "type": "graphImage", "attrs": { "assetSha256": sha } }));
+            json!({ "type": "doc", "content": pictures.collect::<Vec<_>>() }).to_string()
+        };
+        let report = "INSERT INTO report (id, investigation_id, title, doc, deleted_at, created_at, updated_at)
+                      VALUES (?1, ?2, 'R', ?3, ?4, 'n', 'n')";
+        let version = "INSERT INTO report_version (id, report_id, version, doc, sha256, created_at) VALUES (?1, ?2, 1, ?3, 'x', 'n')";
+        base.db
+            .with_conn(|c| {
+                c.execute(report, params!["r1", "i1", doc(&[&shown, &lost, "../../fora", &shown]), None::<String>])?;
+                c.execute(report, params!["r2", "i2", doc(&[&elsewhere]), None::<String>])?;
+                c.execute(report, params!["r3", "i1", doc(&[&deleted]), "n"])?;
+                c.execute(version, params!["v1", "r1", doc(&[&older])])?;
+                c.execute(version, params!["v2", "r2", doc(&[&elsewhere])])?;
+                Ok(())
+            })
+            .unwrap();
+
+        let (made, data) = base.export();
+        assert_eq!((made.files, made.missing), (2, 1));
+        assert_eq!(data["missing"], json!([lost]));
+        let dir = Path::new(&made.path);
+        let sums = fs::read_to_string(dir.join(SUMS)).unwrap();
+        for (sha, bytes) in [(&shown, &b"png do grafo"[..]), (&older, b"png de uma versao")] {
+            let name = format!("{FILES}/{sha}.png");
+            assert_eq!(fs::read(dir.join(&name)).unwrap(), bytes);
+            assert!(sums.lines().any(|l| l == format!("{sha}  {name}")), "{name}");
+        }
+        assert!(!sums.contains(&elsewhere) && !sums.contains(&deleted));
     }
 
     #[test]
