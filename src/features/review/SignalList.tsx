@@ -5,13 +5,13 @@ import { evidenceHref } from "@/app/links";
 import { textLink } from "@/features/entities/profile/parts";
 import { cn } from "@/lib/utils";
 import { assess, signalBits, signalStrength, type PairView, type Signal } from "@/repo/matches";
-import { STRENGTH_LABEL, bitsText, probabilityText, signalLabel } from "./identity";
+import { STRENGTH_LABEL, bitsText, probabilityText, signalName } from "./identity";
 
 function SignalItem({ signal, evidenceTitle }: { signal: Signal; evidenceTitle: string | undefined }) {
   return (
     <li className="border-b border-border/60 py-1.5 last:border-b-0">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="min-w-0 flex-1 text-sm break-words">{signalLabel(signal.signal)}</span>
+        <span className="min-w-0 flex-1 text-sm break-words">{signalName(signal)}</span>
         <span className="tabular text-2xs text-muted-foreground">
           {STRENGTH_LABEL[signalStrength(signal)]} · {bitsText(signalBits(signal))}
         </span>
