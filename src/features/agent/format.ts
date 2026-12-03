@@ -1,5 +1,6 @@
 /** Labels and short lines of the agent screens. */
 import { stoppedByCase } from "@/agent/closed-case";
+import { formatCost, formatCount } from "@/agent/numbers";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
 import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
@@ -59,14 +60,8 @@ export function fieldLabel(name: string): string {
   return FIELD_LABEL[name] ?? name;
 }
 
-export function formatCost(microUsd: number): string {
-  const usd = (microUsd / 1_000_000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-  return `US$ ${usd}`;
-}
-
-export function formatCount(n: number): string {
-  return n.toLocaleString("pt-BR");
-}
+/** Shared with the run's limit message. */
+export { formatCost, formatCount };
 
 /** The limits of a run before it starts. */
 export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUsd }: Budget): string {
