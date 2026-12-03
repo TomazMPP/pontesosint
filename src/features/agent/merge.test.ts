@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import type { MergeCard } from "@/agent/types";
+import { machineProposed, mergeRows, signalLine, tierOptions } from "./merge";
+
+const card: MergeCard = {
+  a: "Ana Souza",
+  b: "ana‮souza",
+  root: "Ana Souza",
+  alsoJoins: [],
+  tier: "probable",
+  probability: 0.9412,
+  for: [{ signal: "manual", strength: "medium", detail: "Mesma foto", evidenceId: "ev1" }],
+  against: [{ signal: "location_conflict", strength: "weak", detail: null, evidenceId: "gone" }],
+  evidence: [{ id: "ev1", title: "Perfil" }],
+  proposedBy: "agent:r1",
+};
+
+describe("tierOptions", () => {
+  it("offers the tier asked for and the ones below, never verified", () => {
+    expect(tierOptions("probable").map((o) => o.label)).toEqual(["Provável", "Possível"]);
+    expect(tierOptions("possible").map((o) => o.value)).toEqual(["possible"]);
+  });
+});
+
+describe("mergeRows", () => {
+  it("says what joins what, with the tier the person picked", () => {
+    expect(mergeRows(card, "possible")).toEqual([
+      { label: "Registros", value: "Ana Souza e ana[U+202E]souza" },
+      { label: "Responde pelo grupo", value: "Ana Souza" },
+      { label: "Também entram", value: "Nenhum outro registro" },
+      { label: "Nível", value: "Possível" },
+      { label: "Probabilidade", value: "94% pela regra escrita" },
+      { label: "Proposta de", value: "Agente" },
+    ]);
+    const rows = mergeRows({ ...card, alsoJoins: ["Cris", "Davi"], proposedBy: null }, "probable");
+    expect(rows.find((r) => r.label === "Também entram")?.value).toBe("Cris, Davi");
+    expect(rows.find((r) => r.label === "Proposta de")?.value).toBe("Ninguém");
+  });
+});
+
+describe("signalLine", () => {
+  it("names the strength, the kind and the evidence by its title", () => {
+    expect(signalLine(card.for[0]!, card)).toEqual({
+      strength: "Médio",
+      kind: "Registrado",
+      detail: "Mesma foto",
+      evidence: "Perfil",
+    });
+    expect(signalLine(card.against[0]!, card)).toEqual({
+      strength: "Fraco",
+      kind: "Localizações diferentes",
+      detail: null,
+      evidence: "gone",
+    });
+  });
+
+  it("knows a pair the agent proposed", () => {
+    expect(machineProposed(card)).toBe(true);
+    expect(machineProposed({ ...card, proposedBy: "user" })).toBe(false);
+  });
+});

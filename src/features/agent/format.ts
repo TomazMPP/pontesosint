@@ -62,7 +62,7 @@ export const EGRESS_KIND: Record<AgentEgress["kind"], string> = {
   username: "Nome de usuário",
 };
 
-const FIELD_LABEL: Record<string, string> = { query: "Busca", url: "Endereço", reason: "Motivo" };
+const FIELD_LABEL: Record<string, string> = { query: "Busca", url: "Endereço", reason: "Motivo", tier: "Nível" };
 
 export function fieldLabel(name: string): string {
   return FIELD_LABEL[name] ?? name;

@@ -4,16 +4,19 @@
  */
 import { useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
+import type { MergeCard, MergeSignal } from "@/agent/types";
 import { visible } from "@/agent/visible";
 import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
+import { Select } from "@/components/ui/select";
 import { cn, formatDateTime } from "@/lib/utils";
 import type { Approval, ApprovalDecision, ApprovalPayload } from "@/repo/approvals";
 import { Caption, Disclosure, Verbatim } from "./bits";
 import { diffRows } from "./diff";
 import { APPROVAL_STATUS, editableFields, egressPayload, fieldLabel, pretty, WHY } from "./format";
+import { machineProposed, MERGE_WARNING, mergeRows, signalLine, tierOptions } from "./merge";
 import { loadRunner } from "./runtime";
 import { registry } from "./tools";
 
@@ -66,11 +69,20 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
           {edits &&
             Object.entries(edits).map(([name, text]) => (
               <Field key={name} label={fieldLabel(name)}>
-                <Textarea
-                  value={text}
-                  onChange={(e) => setEdits({ ...edits, [name]: e.target.value })}
-                  className="min-h-14"
-                />
+                {name === "tier" && payload.merge ? (
+                  // A tier is one of a few words: the person may only lower it.
+                  <Select
+                    value={text}
+                    onValueChange={(tier) => setEdits({ ...edits, tier })}
+                    options={tierOptions(payload.merge.tier)}
+                  />
+                ) : (
+                  <Textarea
+                    value={text}
+                    onChange={(e) => setEdits({ ...edits, [name]: e.target.value })}
+                    className="min-h-14"
+                  />
+                )}
               </Field>
             ))}
           <Field
@@ -112,7 +124,7 @@ function Request({
   edits: Record<string, string>;
   changed: boolean;
 }) {
-  const { egress, checks, diff, input, modelRationale } = payload;
+  const { egress, checks, diff, input, modelRationale, merge } = payload;
   return (
     <>
       {egress && (
@@ -136,7 +148,17 @@ function Request({
           </ul>
         </Section>
       )}
-      {diff && <Diff before={diff.before} after={diff.after} />}
+      {merge && <Merge card={merge} tier={edits.tier ?? merge.tier} />}
+      {diff &&
+        (merge ? (
+          <Disclosure summary="Antes e depois, como a confirmação do sistema mostra">
+            <DiffList before={diff.before} after={diff.after} />
+          </Disclosure>
+        ) : (
+          <Section title="Antes e depois">
+            <DiffList before={diff.before} after={diff.after} />
+          </Section>
+        ))}
       {modelRationale && (
         <Section title="Texto do agente">
           <blockquote className="selectable border-l-2 border-border-strong pl-2.5 text-sm break-words whitespace-pre-wrap text-muted-foreground">
@@ -151,24 +173,90 @@ function Request({
   );
 }
 
-function Diff({ before, after }: { before: unknown; after: unknown }) {
+/** What a merge joins, the signals on both sides and a warning, apart from the before and after. */
+function Merge({ card, tier }: { card: MergeCard; tier: string }) {
   return (
-    <Section title="Antes e depois">
-      <dl className="selectable">
-        {diffRows(before, after).map((row) => (
-          <div key={row.label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-1">
-            <dt className="text-xs text-muted-foreground">{row.label}</dt>
-            <dd className="flex min-w-0 flex-col break-words whitespace-pre-wrap">
-              {row.changed && row.before !== null && (
-                <del className="text-muted-foreground decoration-faint-foreground">{row.before}</del>
-              )}
-              {row.after !== null &&
-                (row.changed ? <ins className="font-medium no-underline">{row.after}</ins> : <span>{row.after}</span>)}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </Section>
+    <>
+      <Section title="O que se une">
+        <dl className="selectable">
+          {mergeRows(card, tier).map((row) => (
+            <div key={row.label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-1">
+              <dt className="text-xs text-muted-foreground">{row.label}</dt>
+              <dd className="min-w-0 break-words">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
+      <Section title={`Sinais a favor (${card.for.length})`}>
+        <Signals card={card} list={card.for} empty="Nenhum." />
+      </Section>
+      <Section title={`Sinais contra (${card.against.length})`}>
+        <Signals
+          card={card}
+          list={card.against}
+          empty="Nenhum sinal contra registrado. Vale conferir se alguém procurou."
+        />
+      </Section>
+      {card.evidence.length > 0 && (
+        <Section title={`Evidências citadas (${card.evidence.length})`}>
+          <ul className="selectable flex flex-col gap-0.5 text-xs">
+            {card.evidence.map((e) => (
+              <li key={e.id} className="break-words">
+                {visible(e.title)}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {machineProposed(card) && (
+        <p className="text-xs text-muted-foreground">O agente propôs o par: os detalhes dos sinais são texto dele.</p>
+      )}
+      <p role="note" className="rounded-md bg-warning/14 px-2.5 py-2 text-xs text-warning">
+        {MERGE_WARNING}
+      </p>
+    </>
+  );
+}
+
+function Signals({ card, list, empty }: { card: MergeCard; list: MergeSignal[]; empty: string }) {
+  if (list.length === 0) return <p className="text-xs text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="selectable flex flex-col gap-1.5">
+      {list.map((s, i) => {
+        const line = signalLine(s, card);
+        return (
+          <li key={i} className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Badge variant="outline">{line.strength}</Badge>
+              <span className="min-w-0 break-words">{line.kind}</span>
+            </span>
+            {line.detail && <span className="text-xs break-words text-muted-foreground">{line.detail}</span>}
+            {line.evidence && (
+              <span className="text-xs break-words text-muted-foreground">Evidência: {line.evidence}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function DiffList({ before, after }: { before: unknown; after: unknown }) {
+  return (
+    <dl className="selectable">
+      {diffRows(before, after).map((row) => (
+        <div key={row.label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-1">
+          <dt className="text-xs text-muted-foreground">{row.label}</dt>
+          <dd className="flex min-w-0 flex-col break-words whitespace-pre-wrap">
+            {row.changed && row.before !== null && (
+              <del className="text-muted-foreground decoration-faint-foreground">{row.before}</del>
+            )}
+            {row.after !== null &&
+              (row.changed ? <ins className="font-medium no-underline">{row.after}</ins> : <span>{row.after}</span>)}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
