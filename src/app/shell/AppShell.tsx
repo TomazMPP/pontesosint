@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 import { RightPanel } from "./RightPanel";
 import { useFocusKeeper } from "./focus";
 import { useGlobalShortcuts } from "./shortcuts";
+import { useActiveInvestigationGuard } from "./active-investigation";
 
 const layoutStorage: LayoutStorage = {
   getItem: (k) => {
@@ -37,6 +38,7 @@ function Main() {
 
 export function AppShell() {
   useGlobalShortcuts();
+  useActiveInvestigationGuard();
   const rightPanel = useUi((s) => s.rightPanel);
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "pontes.shell",
