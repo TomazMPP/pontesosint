@@ -1,11 +1,11 @@
 # Pontes OSINT
 
+Português · [English](README.en.md)
+
 App desktop, local e pessoal, de OSINT. Reúne o que é público sobre pessoas,
 contas, empresas, e-mails, telefones, domínios, lugares e eventos em perfis,
 num canvas de relações e em relatórios com citações. Cada item diz de onde
 veio, quando, com que confiança e se é fato, alegação, inferência ou hipótese.
-
-[In English](#in-english)
 
 <a href="docs/media/pontes-osint.mp4?raw=true"><img src="docs/media/pontes-osint-preview.webp" width="880" alt="Prévia animada do Pontes OSINT com um caso de exemplo e dados fictícios"></a>
 
@@ -386,22 +386,3 @@ próprias licenças.
 Os casos mostrados nas imagens e no vídeo (pessoas, contas, empresas,
 domínios e dados) são fictícios e vêm dos dados de demonstração da
 pré-visualização no navegador (`src/lib/db/demo-seed.ts`).
-
-## In English
-
-Pontes OSINT is a local-first desktop app for personal, ethical OSINT. It turns
-scattered public information into structured profiles, a relationship canvas
-and cited reports; every item keeps its source, date, confidence and epistemic
-status (fact, claim, inference or hypothesis). Nothing becomes a fact on its
-own: the AI agent (Anthropic, OpenAI, OpenRouter or local Ollama) and the
-WhatsMyName-based username checker only propose pending items, and you decide.
-No SaaS and no accounts: the database and evidence vault stay on your machine,
-unencrypted for now (use full-disk encryption), and nothing leaves it without
-you knowing; the app shows a search's reach before it runs and logs what the
-agent sends out. The UI and docs are in Brazilian Portuguese, and no real LLM
-provider, search API or site has been called yet.
-
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md):
-free for personal, research, educational, nonprofit and government use;
-commercial use requires a separate license. Third-party data and fonts keep
-their own licenses (see Créditos).
