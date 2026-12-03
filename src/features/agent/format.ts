@@ -1,6 +1,7 @@
 /** Labels and short lines of the agent screens. */
+import { stoppedByCase } from "@/agent/closed-case";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
-import type { AgentEgress, AgentRun, AgentStep, ToolCallStatus } from "@/repo/agent";
+import type { AgentEgress, AgentRun, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
 import { AGENT_RUN_STATUS_LABEL, APPROVAL_STATUS_LABEL } from "@/domain/model";
 
@@ -109,12 +110,29 @@ export function stepTokens(step: AgentStep): string {
 export function runEnd(run: AgentRun): string {
   switch (run.status) {
     case "failed":
+      if (stoppedByCase(run)) return run.error ?? "";
       return run.error === "interrompido" ? "Interrompida: o app fechou no meio." : `Falhou: ${run.error ?? "sem detalhes"}`;
     case "limit_reached":
       return run.error ?? "Limite da execução atingido.";
     default:
       return `${RUN_STATUS[run.status]}.`;
   }
+}
+
+/** How the end of a run is shown: a stop because the case closed is a notice, not a failure. */
+export function runEndTone(run: AgentRun): "error" | "warning" | null {
+  if (run.status === "limit_reached" || stoppedByCase(run)) return "warning";
+  return run.status === "failed" ? "error" : null;
+}
+
+/** The mark of a session in the list, by its last run. A finished session has none. */
+export function sessionBadge(
+  session: Pick<SessionItem, "run_status" | "run_error">,
+): { label: string; tone: "warning" | "outline" } | null {
+  const { run_status: status, run_error: error } = session;
+  if (!status || status === "completed") return null;
+  if (stoppedByCase({ status, error })) return { label: "Parada", tone: "outline" };
+  return { label: RUN_STATUS[status], tone: status === "waiting_approval" ? "warning" : "outline" };
 }
 
 export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {

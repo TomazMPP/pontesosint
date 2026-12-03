@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MergeCard } from "@/agent/types";
+import type { MergeCard, MergeSignal } from "@/agent/types";
 import { machineNote, machineProposed, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
 
 const card: MergeCard = {
@@ -9,7 +9,7 @@ const card: MergeCard = {
   alsoJoins: [],
   tier: "probable",
   probability: 0.9412,
-  for: [{ signal: "manual", strength: "medium", detail: "Mesma foto", evidenceId: "ev1" }],
+  for: [{ signal: "manual", strength: "medium", detail: "Mesma foto", evidenceId: "ev1", reported_by: "agent:r1" }],
   against: [{ signal: "location_conflict", strength: "weak", detail: null, evidenceId: "gone" }],
   evidence: [{ id: "ev1", title: "Perfil" }],
   proposedBy: "agent:r1",
@@ -52,7 +52,7 @@ describe("signalLine", () => {
   it("names the strength, the kind and the evidence by its title", () => {
     expect(signalLine(card.for[0]!, card)).toEqual({
       strength: "Médio",
-      kind: "Registrado",
+      kind: "Relatado pelo agente",
       detail: "Mesma foto",
       evidence: "Perfil",
     });
@@ -62,6 +62,16 @@ describe("signalLine", () => {
       detail: null,
       evidence: "gone",
     });
+  });
+
+  it("says who reported a signal, as the review screen does", () => {
+    const line = (s: Partial<MergeSignal>) =>
+      signalLine({ signal: "manual", strength: "weak", detail: null, evidenceId: null, ...s }, card).kind;
+    expect(line({ reported_by: "user" })).toBe("Registrado à mão");
+    // A card made before signals kept their reporter: nobody is named.
+    expect(line({})).toBe("Registrado");
+    expect(line({ reported_by: "tool:wmn" })).toBe("Relatado por uma ferramenta");
+    expect(line({ signal: "same_avatar", reported_by: "agent:r1" })).toBe("Mesmo avatar, relatado pelo agente");
   });
 
   it("knows a pair the agent proposed", () => {

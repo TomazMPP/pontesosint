@@ -168,3 +168,39 @@ describe("an approved request", () => {
     });
   });
 });
+
+describe("the card of a request", () => {
+  it("names an account with its platform, as the screens do", async () => {
+    const account = async (platform: string) =>
+      (
+        await createEntity(user, {
+          type: "account",
+          label: "@ana",
+          data: { platform, handle: "ana" },
+          investigationId: inv,
+        })
+      ).entity.id;
+    const github = await account("github");
+    const gitlab = await account("gitlab");
+    const bio = (await addAttribute(user, { entityId: github, prop: "bio", value: "Dev" })).id;
+    const same = (await addRelation(user, { sourceId: github, targetId: gitlab, type: "links_to" })).id;
+    await linkEvidenceEntity(user, r.page!, github);
+    const before = async (name: string, input: Record<string, unknown>) =>
+      ((await ask(name, input)).diff?.before ?? {}) as Record<string, string>;
+
+    expect(await before("request_fact", { targetType: "attribute", id: bio })).toMatchObject({
+      Entidade: "@ana (GitHub)",
+    });
+    expect(await before("request_retract", { targetType: "relation", id: same })).toMatchObject({
+      De: "@ana (GitHub)",
+      Para: "@ana (GitLab)",
+    });
+    expect(await before("request_delete", { targetType: "entity", id: gitlab })).toEqual({ Entidade: "@ana (GitLab)" });
+    expect(await before("request_unlink", { link: "evidence", id: r.page, entityId: github })).toMatchObject({
+      Entidade: "@ana (GitHub)",
+    });
+    expect(await before("request_unlink", { link: "investigation", id: inv, entityId: gitlab })).toMatchObject({
+      Entidade: "@ana (GitLab)",
+    });
+  });
+});

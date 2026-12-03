@@ -7,6 +7,7 @@
 import { z } from "zod";
 import {
   ATTRIBUTE_PROP_MAP,
+  entityName,
   HYPOTHESIS_STATE_LABEL,
   relationLabel,
   STATUS_LABEL,
@@ -19,7 +20,7 @@ import {
 } from "@/domain/model";
 import type { SqlDriver } from "@/lib/db/driver";
 import { mustGet, type Ctx } from "@/repo/core";
-import { deleteEntity, entityInvestigations, entityLabels, mustGetEntity, restoreEntity } from "@/repo/entities";
+import { deleteEntity, entityInvestigations, mustGetEntity, restoreEntity } from "@/repo/entities";
 import {
   deleteEvidence,
   evidenceEntities,
@@ -39,6 +40,7 @@ import {
   updateRelation,
 } from "@/repo/statements";
 import { requestTool, type RequestScope, type ToolDef, type ToolOutput } from "../types";
+import { entityNames } from "./names";
 import { requestInScope, sessionInvestigation } from "./scope";
 
 const id = z.string().min(1).max(64);
@@ -57,20 +59,20 @@ function done(summary: string): ToolOutput {
 async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowId: string) {
   if (type === "attribute") {
     const row = await mustGet<Attribute>(db, "attribute", rowId);
-    const labels = await entityLabels(db, [row.entity_id]);
+    const names = await entityNames(db, [row.entity_id]);
     const card: Card = {
-      Entidade: labels.get(row.entity_id)?.label ?? row.entity_id,
+      Entidade: names.get(row.entity_id) ?? row.entity_id,
       Propriedade: ATTRIBUTE_PROP_MAP.get(row.prop)?.label ?? row.prop,
       Valor: row.value,
     };
     return { row, card };
   }
   const row = await mustGet<Relation>(db, "relation", rowId);
-  const labels = await entityLabels(db, [row.source_id, row.target_id]);
+  const names = await entityNames(db, [row.source_id, row.target_id]);
   const card: Card = {
-    De: labels.get(row.source_id)?.label ?? row.source_id,
+    De: names.get(row.source_id) ?? row.source_id,
     Relação: relationLabel(row.type),
-    Para: labels.get(row.target_id)?.label ?? row.target_id,
+    Para: names.get(row.target_id) ?? row.target_id,
   };
   return { row, card };
 }
@@ -89,7 +91,7 @@ async function setStatus(ctx: Ctx, type: "attribute" | "relation", rowId: string
 async function removable(db: SqlDriver, type: "entity" | "evidence" | "note", rowId: string) {
   if (type === "entity") {
     const row = await mustGetEntity(db, rowId);
-    return { deleted: row.deleted_at !== null, card: { Entidade: row.label } as Card };
+    return { deleted: row.deleted_at !== null, card: { Entidade: entityName(row) } as Card };
   }
   if (type === "evidence") {
     const row = await getEvidence(db, rowId);
@@ -340,11 +342,11 @@ async function linkCard(
     const linked = (await evidenceEntities(db, input.id)).some((e) => e.id === input.entityId);
     if (!linked) throw new Error("Esta entidade não está ligada a essa evidência.");
     const evidence = await getEvidence(db, input.id);
-    return { Entidade: entity.label, Evidência: evidence?.title ?? input.id };
+    return { Entidade: entityName(entity), Evidência: evidence?.title ?? input.id };
   }
   const investigation = (await entityInvestigations(db, input.entityId)).find((i) => i.id === input.id);
   if (!investigation) throw new Error("Esta entidade não está nessa investigação.");
-  return { Entidade: entity.label, Investigação: investigation.title };
+  return { Entidade: entityName(entity), Investigação: investigation.title };
 }
 
 export const REQUEST_TOOLS: ToolDef[] = [

@@ -484,7 +484,7 @@ formulário nem em `runner.start`.
 | Ferramenta | Base | Observação |
 |---|---|---|
 | `kb_search` | `search(db, q, { kinds, investigationId, limit })` em `src/repo/search.ts` | `limit` com teto; escopo padrão: a investigação do run |
-| `get_entity` | `getEntity`, `entityInvestigations`, `entityLabels` | |
+| `get_entity` | `getEntity`, `entityInvestigations` | traz `label` e `name`, o nome de tela |
 | `list_attributes` | `listAttributes(db, entityId, f)` | traz `status`, `review_state`, `retracted_at` |
 | `list_relations` | `listRelations`, `relationsAmong` | |
 | `get_evidence` | `getEvidence`, `evidenceEntities`, `citationsOfEvidence` | só metadados por padrão; `content_text` só se pedido, e contamina o run |
@@ -498,6 +498,15 @@ Uma consulta SQL livre seria a mais perigosa das leituras: o `authorize_bridge`
 libera leitura de todas as tabelas, então ela veria `setting`, `audit_log`,
 `agent_*` e `approval`. Só entra com um authorizer dedicado do agente, que negue
 essas tabelas, e um teto próprio de linhas (planejado).
+
+O agente nomeia uma entidade como as telas: `entityName` em
+`src/domain/model.ts`, e uma conta vai com a plataforma, como "@ana (GitHub)".
+Duas contas com o mesmo rótulo em plataformas diferentes não se confundem. Vale
+para o que as leituras entregam ao modelo (o título de um resultado de
+`kb_search` e a entidade dele, `name` em `get_entity`, a outra ponta em
+`list_relations`, as entidades e as citações em `get_evidence`), para a linha de
+cada chamada no painel e para os cartões de pedido. Quando a linha só traz ids,
+os nomes vêm de `entityNames` em `src/agent/tools/names.ts`.
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
 `citation.quote` (também no histórico) e qualquer linha com `origin` igual a
@@ -513,7 +522,7 @@ isso só limita a rede automática.
 |---|---|---|
 | `web_search` | comando Rust `web_search` (implementado) para Brave, Tavily ou Exa | a consulta vai ao fornecedor: prévia, registro, só seletores específicos |
 | `fetch_url` | comando Rust `fetch_url` (implementado): baixa, extrai texto e guarda o bruto no cofre. A ferramenta cria a `evidence` pendente com o `sha256` devolvido | contamina o run; HTML nunca vai ao modelo nem à tela |
-| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` (`startWmnRun` e `recordWmnRun` em `src/repo/tools.ts`) | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos. Transformar um "found" em conta e `claim` fica com a pessoa, na tela da busca, ou com as ferramentas de proposta, sempre pendente; nunca identidade. Cancelado o run, a varredura não começa, e a que começou recebe o aviso de novo até ouvir |
+| `username_scan` | checador do WhatsMyName em Rust (M6, comando `wmn_scan`), com `tool_run` (`tool = 'wmn'`) e `tool_result` (`startWmnRun` e `recordWmnRun` em `src/repo/tools.ts`) | aprovação `external_scan` com `native_confirm`, sempre; o agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos. Transformar um "found" em conta e `claim` fica com a pessoa, na tela da busca, ou com as ferramentas de proposta, sempre pendente; nunca identidade. Cancelado o run, a varredura não começa, e a que começou recebe o aviso de novo até ouvir. `startWmnRun` grava no `tool_run` o hash da lista de sites que a busca nunca consulta (`overridesSha`, de `wmn_info`) já na abertura, e `wmn_scan` recusa um run aberto com outra lista ("A lista de sites que a busca nunca consulta mudou desde que esta busca foi aberta. Abra uma nova busca.") |
 
 `username_scan` espalha o handle por cerca de 690 sites, e cada requisição
 revela o nome investigado a um terceiro. Por isso pede aprovação sempre, mesmo
@@ -567,7 +576,7 @@ recusa `fact` de máquina; `defaultReviewState()` em `src/repo/core.ts` grava
 | `add_note` | `createNote` | `pending`; inclusive `kind = 'conclusion'` |
 | `cite_evidence` | `cite` | só em linhas `pending` criadas pelo agente |
 | `add_to_investigation` | `addToInvestigation` | |
-| `propose_match` | `proposeMatch` em `src/repo/matches.ts` (M5) | par `pending` com `proposed_by = 'agent:<run>'` e sinais a favor e contra (até 10 de cada), médios ou fracos, cada um com evidência opcional da investigação; os sinais entram como `manual`, e nome de usuário entra sempre fraco (a descrição diz que ele não prova a mesma pessoa). Par já aberto volta como está, sem os sinais novos; par decidido por uma pessoa é recusado. A decisão é um pedido `request_merge` |
+| `propose_match` | `proposeMatch` em `src/repo/matches.ts` (M5) | par `pending` com `proposed_by = 'agent:<run>'` e sinais a favor e contra (até 10 de cada), médios ou fracos, cada um com evidência opcional da investigação; os sinais entram como `manual`, e nome de usuário entra sempre fraco (a descrição diz que ele não prova a mesma pessoa). Quem relatou cada sinal vem do `audit_log` (`Signal.reported_by` em `src/repo/matches.ts`), não de uma coluna, e aparece como "Relatado pelo agente" ou "Relatado por uma ferramenta". Um só sinal médio a favor já dá 0,941 e permite pedir "provável", mas quem decide é sempre uma pessoa, no diálogo nativo do `request_merge`. Par já aberto volta como está, sem os sinais novos; par decidido por uma pessoa é recusado. A decisão é um pedido `request_merge` |
 | `update_plan` | `setPlan`, que grava `agent_run.plan` | não toca a base |
 
 ### Canvas
@@ -659,10 +668,17 @@ pedido só é aceito se o par tem sinais que permitem o nível pela regra de
 favor e nenhum forte contra), se ninguém decidiu que são diferentes e se a união
 não juntaria registros que uma pessoa separou. Nesse último caso o erro não nomeia
 ninguém, porque o grupo pode ter registros de outra investigação. O pedido guarda
-o que viu: rótulos, situação do par, quem mais entra no grupo, contagem de sinais
-e probabilidade; se algo disso mudar antes do "sim", nada é feito. Depois do "sim"
-no cartão e no diálogo nativo, `decideMatch` roda com `userCtx("aprovação <id>")`,
-e o motivo do julgamento cita a aprovação.
+o que viu: os nomes (uma conta com a plataforma), situação do par, quem mais entra
+no grupo, contagem de sinais e probabilidade; se algo disso mudar antes do "sim",
+nada é feito. Depois do "sim" no cartão e no diálogo nativo, `decideMatch` roda com
+`userCtx("aprovação <id>")`, e o motivo do julgamento cita a aprovação.
+
+A regra conta o peso dos sinais, não quem os relatou: um só sinal médio que o
+próprio agente relatou com `propose_match` já dá 0,941 e permite pedir
+"provável". Por isso o agente só pede. Quem decide é uma pessoa, no diálogo
+nativo, e o cartão diz quem relatou cada sinal. O relator vem do `audit_log`
+(`Signal.reported_by` em `src/repo/matches.ts`), gravado com o ator que o nosso
+código definiu, não de uma coluna de `match_signal`.
 
 | Pedido | `approval.kind` | Executa | `native_confirm` |
 |---|---|---|---|
@@ -714,8 +730,11 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
 6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
    instante continua decidida, mas nada dela é executado.
 7. Investigação que não está aberta: nada que pede aprovação é aprovado nem
-   executado nela. Aberta é ativa ou pausada e não excluída, como na barra lateral
-   (`closedCaseOfRun` em `src/repo/agent.ts`).
+   executado nela, e um run dela não segue. Aberta é ativa ou pausada e não
+   excluída, como na barra lateral: a regra fica num lugar só
+   (`isOpenInvestigation` em `src/domain/model.ts`), e `closedCaseOfRun` em
+   `src/repo/agent.ts` a aplica ao run. Uma sessão sem investigação não tem essa
+   trava.
    - Aprovar um pedido de investigação encerrada, arquivada ou excluída é recusado
      antes do diálogo nativo, e o pedido continua pendente. A mensagem diz o que
      fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar.
@@ -725,11 +744,24 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    - Se a investigação fechar depois do "sim" e antes da execução, a ação não roda
      e o modelo recebe "A investigação desta sessão não está aberta. Nada foi
      feito."
-   - A regra vale só para o que pede aprovação. Um run que já está rodando quando a
-     investigação fecha não é interrompido: as leituras (R0 e R1) e as escritas W1,
-     que entram sempre pendentes, seguem até o run terminar ou ser cancelado.
-     `AgentRunner.resume` também não olha a investigação; só o painel o oferece, e o
-     painel não lista sessões de investigação fechada.
+   - Um run que está rodando quando a investigação fecha para (`src/agent/drive.ts`,
+     mensagens em `src/agent/closed-case.ts`). O drive confere a investigação antes
+     de cada resposta do modelo e de cada lote de chamadas, e cada chamada (R0, R1,
+     W1, ou W2 já aprovada) confere de novo antes de rodar; a que não roda recebe "A
+     investigação desta sessão não está aberta. Nada foi feito.". Uma chamada que já
+     começou termina. O run fica `failed` com um aviso calmo em `error` (por
+     exemplo "A investigação foi encerrada. A execução parou; reabra-a para
+     continuar."), que a conversa mostra como aviso, não como falha, e a lista de
+     sessões marca como "Parada".
+   - Enquanto a investigação não está aberta, `AgentRunner.resume` e
+     `continueSession` são recusados com o que fazer (por exemplo "A investigação
+     desta sessão está encerrada. Reabra-a para continuar."). Reaberta a
+     investigação, `resume` roda o que o modelo pediu e não rodou, a partir do
+     histórico; uma nova mensagem na sessão fecha essas chamadas com "A execução
+     parou antes desta chamada.".
+   - `AgentRunner.start` também recusa uma sessão nova numa investigação que não
+     está aberta, sem gravar nada (`CANNOT_START`, por exemplo "A investigação
+     está encerrada. Reabra-a para começar uma sessão.").
 
 Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
 aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
@@ -754,10 +786,16 @@ justificativa do modelo não entra. No cartão e no diálogo, caracteres que nin
 O pedido de união tem um cartão próprio: o que se une a quê, qual registro responde
 pelo grupo, quem mais entra, o nível e a probabilidade, os sinais a favor e contra
 com as evidências citadas, e um aviso de que unir não apaga nada e de que nome de
-usuário igual não prova que é a mesma pessoa. Quando o agente propôs o par, o
-cartão diz que parte do texto dos sinais pode ser dele: um sinal não guarda quem o
-escreveu, e o par também traz os que o nosso código calcula e os que a pessoa
-acrescenta. O antes e depois do diálogo nativo fica num bloco que abre.
+usuário igual não prova que é a mesma pessoa. Os registros têm o nome de tela, e
+uma conta vai com a plataforma. Cada sinal diz quem o relatou, como na tela de
+Revisão (`signalName` em `src/features/review/identity.ts`): um sinal escrito
+pelo agente aparece como "Relatado pelo agente", o de uma ferramenta como
+"Relatado por uma ferramenta", o da pessoa como "Registrado à mão", e um sinal
+calculado que uma máquina relatou leva o nome do sinal seguido de "relatado pelo
+agente" ou "relatado por uma ferramenta". Um cartão feito antes de os sinais
+trazerem o relator mostra o sinal escrito só como "Registrado", sem dizer quem.
+Quando o agente propôs o par, o cartão diz também que parte do texto dos sinais
+pode ser dele. O antes e depois do diálogo nativo fica num bloco que abre.
 
 ## 8. Defesa contra prompt injection
 
@@ -967,6 +1005,12 @@ recuperação roda ali. Não há exclusão de sessão.
   vira `failed` com `error = 'interrompido'`. O usuário pode retomar a partir
   do histórico. Uma chamada que estava rodando não é repetida: o modelo recebe que
   ela foi interrompida.
+- **Investigação fechada no meio do run.** Encerrar, arquivar ou excluir a
+  investigação para o run na próxima conferência: antes de cada resposta do modelo,
+  de cada lote de chamadas e de cada chamada. O run vira `failed` com um aviso em
+  `error` (`RUN_STOPPED` em `src/agent/closed-case.ts`), a conversa mostra o aviso
+  e a lista de sessões marca "Parada". Retomar ou mandar outra mensagem é recusado
+  até a investigação reabrir (seção 7, item 7).
 
 ## 13. Decisões e desvios da pesquisa
 
@@ -1019,6 +1063,14 @@ Depende de uma chamada real, que ainda não foi feita:
 - Pedido de investigação encerrada, arquivada ou excluída não é aprovado nem
   executado, e o run não segue enquanto ela não reabre. Coberto por
   `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.
+- Um run que está rodando para quando a investigação fecha, não retoma enquanto
+  ela não reabre e, reaberta, roda o que ficou pedido. Uma sessão nova não começa
+  numa investigação que não está aberta. Coberto por
+  `src/agent/closed-case.test.ts`.
+- O cartão de união diz quem relatou cada sinal, e o agente nomeia uma conta com
+  a plataforma. Coberto por `src/features/agent/merge.test.ts`,
+  `src/agent/identity-tools.test.ts`, `request-tools.test.ts` e
+  `read-tools.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
   `src/agent/runner.test.ts`. No Rust, o pedido é recusado
   (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).

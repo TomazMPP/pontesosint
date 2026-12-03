@@ -9,7 +9,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { formatRelative } from "@/lib/utils";
 import { AGENT_TABLES, listSessions, type SessionItem } from "@/repo/agent";
 import { ErrorLine, PanelHeader } from "./bits";
-import { RUN_STATUS } from "./format";
+import { sessionBadge } from "./format";
 import { NewSession } from "./NewSession";
 import { NEW_SESSION, usePanel } from "./panel-store";
 import { loadRunner } from "./runtime";
@@ -73,6 +73,7 @@ function Sessions({ investigationId, onOpen }: { investigationId: string | null;
 }
 
 function SessionRow({ session, onOpen }: { session: SessionItem; onOpen: () => void }) {
+  const badge = sessionBadge(session);
   return (
     <button
       type="button"
@@ -85,11 +86,7 @@ function SessionRow({ session, onOpen }: { session: SessionItem; onOpen: () => v
           {formatRelative(session.updated_at)} · {session.model}
         </span>
       </span>
-      {session.run_status && session.run_status !== "completed" && (
-        <Badge variant={session.run_status === "waiting_approval" ? "warning" : "outline"}>
-          {RUN_STATUS[session.run_status]}
-        </Badge>
-      )}
+      {badge && <Badge variant={badge.tone}>{badge.label}</Badge>}
     </button>
   );
 }

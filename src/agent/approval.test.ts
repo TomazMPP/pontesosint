@@ -7,6 +7,7 @@ import { createEntity, getEntity } from "@/repo/entities";
 import { createEvidence } from "@/repo/evidence";
 import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
 import { addAttribute, updateAttribute } from "@/repo/statements";
+import { NOTHING_DONE, RUN_STOPPED } from "./closed-case";
 import { calls, Harness, says, type Turn } from "./testing";
 
 let h: Harness;
@@ -326,18 +327,45 @@ describe("a request of a case that is not open", () => {
     expect((await h.results(runId))[0]).toMatchObject({ isError: true, content: "rejeitado pelo usuário" });
   });
 
-  it("does not run when the case closed after the yes", async () => {
+  it("does not run when the case closed after the yes, until it is reopened", async () => {
     const approval = await onlyApproval(runId);
     await decideApproval(h.user, approval.id, { status: "approved" });
     await updateInvestigation(h.user, caseId, { status: "archived" });
+    await expect(h.runner.resume(runId)).rejects.toThrow("está arquivada. Reabra-a");
+    expect(await statusOf(runId)).toBe("waiting_approval");
+    expect(await attributeStatus()).toBe("claim");
+    expect(h.provider.requests).toHaveLength(1);
+
+    await updateInvestigation(h.user, caseId, { status: "active" });
     h.provider.add(says("Entendi."));
     await h.runner.resume(runId);
     await h.runner.wait(runId);
-    expect(await attributeStatus()).toBe("claim");
-    expect((await h.results(runId))[0]).toMatchObject({
-      isError: true,
-      content: "A investigação desta sessão não está aberta. Nada foi feito.",
+    expect(await attributeStatus()).toBe("fact");
+  });
+
+  it("does nothing when the case closes while the approved call starts", async () => {
+    // The case closes right after the call is marked as running, past every
+    // earlier check: only the check of the approved call itself is left.
+    const batch = h.db.batch.bind(h.db);
+    const starts = (sql: string, params: unknown[] = []) =>
+      sql.startsWith("UPDATE") && sql.includes("agent_tool_call") && params[0] === "running";
+    let armed = true;
+    vi.spyOn(h.db, "batch").mockImplementation(async (statements) => {
+      const out = await batch(statements);
+      if (armed && statements.some((s) => starts(s.sql, s.params))) {
+        armed = false;
+        await updateInvestigation(h.user, caseId, { status: "archived" });
+      }
+      return out;
     });
+    expect(await h.runner.decide((await onlyApproval(runId)).id, { status: "approved" })).toBe(true);
+    await h.runner.wait(runId);
+    expect(armed).toBe(false);
+    expect(await attributeStatus()).toBe("claim");
+    expect((await listToolCalls(h.db, runId)).map((c) => c.status)).toEqual(["error"]);
+    expect((await h.results(runId))[0]).toMatchObject({ isError: true, content: NOTHING_DONE });
+    expect(await mustGetRun(h.db, runId)).toMatchObject({ status: "failed", error: RUN_STOPPED.archived });
+    expect(h.provider.requests).toHaveLength(1);
   });
 
   it("is approved as before in a paused case", async () => {

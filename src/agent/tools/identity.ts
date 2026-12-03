@@ -4,7 +4,7 @@
  * merge. Only a person decides: the merge runs as the person who approved.
  */
 import { z } from "zod";
-import { JUDGEMENT_LABEL, MATCH_TIER_LABEL } from "@/domain/model";
+import { entityName, JUDGEMENT_LABEL, MATCH_TIER_LABEL } from "@/domain/model";
 import type { SqlDriver } from "@/lib/db/driver";
 import {
   decideMatch,
@@ -25,6 +25,7 @@ import {
   type ToolDef,
   type ToolOutput,
 } from "../types";
+import { entityNames } from "./names";
 import { entitiesInScope, evidenceInScope, sessionInvestigation } from "./scope";
 
 const id = z.string().min(1).max(64);
@@ -116,21 +117,36 @@ const mergeInput = z.object({
 });
 type MergeInput = z.infer<typeof mergeInput>;
 
+/** The card names who reported each signal, so a machine's report is never read as checked. */
 const mergeSignal = (s: Signal): MergeSignal => ({
   signal: s.signal,
   strength: signalStrength(s),
   detail: s.detail,
   evidenceId: s.evidence_id,
+  ...(s.reported_by && { reported_by: s.reported_by }),
 });
 
+/** The records of a merge, by their names on screen: an account says its platform. */
+async function pairNames(db: SqlDriver, p: MergePreview) {
+  const names = await entityNames(db, [p.root.id, ...p.alsoJoins.map((e) => e.id)]);
+  const name = (e: { id: string; label: string }) => names.get(e.id) ?? e.label;
+  return {
+    a: entityName(p.a.entity),
+    b: entityName(p.b.entity),
+    root: name(p.root),
+    alsoJoins: p.alsoJoins.map(name),
+  };
+}
+type PairNames = Awaited<ReturnType<typeof pairNames>>;
+
 /** The pair as the card shows it. What is here is compared again when the person approves. */
-function seen(p: MergePreview) {
+function seen(p: MergePreview, names: PairNames) {
   const count = (d: Signal["direction"]) => p.signals.filter((s) => s.direction === d).length;
   return {
-    "Registro A": p.a.entity.label,
-    "Registro B": p.b.entity.label,
+    "Registro A": names.a,
+    "Registro B": names.b,
     Situação: p.judgement ? JUDGEMENT_LABEL[p.judgement.judgement] : "Sem proposta",
-    "Já agrupados com eles": p.alsoJoins.map((e) => e.label).join(", ") || "nenhum",
+    "Já agrupados com eles": names.alsoJoins.join(", ") || "nenhum",
     Sinais: `${count("for")} a favor, ${count("against")} contra`,
     Probabilidade: percent(p.assessment.probability),
   };
@@ -155,7 +171,8 @@ async function mergeRequest(input: MergeInput, db: SqlDriver, scope: RequestScop
         "e nenhum sinal forte contra. Peça Possível ou traga mais sinais.",
     );
   }
-  const before = seen(p);
+  const names = await pairNames(db, p);
+  const before = seen(p, names);
   return {
     kind: "merge",
     title: "Unir duas identidades",
@@ -166,14 +183,11 @@ async function mergeRequest(input: MergeInput, db: SqlDriver, scope: RequestScop
       after: {
         ...before,
         Situação: `${JUDGEMENT_LABEL.positive} (${MATCH_TIER_LABEL[input.tier]})`,
-        "Responde pelo grupo": p.root.label,
+        "Responde pelo grupo": names.root,
       },
     },
     merge: {
-      a: p.a.entity.label,
-      b: p.b.entity.label,
-      root: p.root.label,
-      alsoJoins: p.alsoJoins.map((e) => e.label),
+      ...names,
       tier: input.tier,
       probability: p.assessment.probability,
       for: p.signals.filter((s) => s.direction === "for").map(mergeSignal),

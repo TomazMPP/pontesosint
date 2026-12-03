@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRun, AgentStep } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
-import { budgetLimits, budgetParts, editableFields, egressPayload, egressStatus, formatCost, pretty, runEnd, stepTokens } from "./format";
+import { RUN_STOPPED } from "@/agent/closed-case";
+import {
+  budgetLimits,
+  budgetParts,
+  editableFields,
+  egressPayload,
+  egressStatus,
+  formatCost,
+  pretty,
+  runEnd,
+  runEndTone,
+  sessionBadge,
+  stepTokens,
+} from "./format";
 
 const run: AgentRun = {
   id: "r",
@@ -66,6 +79,29 @@ it("says how a run ended", () => {
   expect(runEnd({ ...run, status: "failed", error: "sem chave" })).toBe("Falhou: sem chave");
   expect(runEnd({ ...run, status: "limit_reached", error: "25 passos" })).toBe("25 passos");
   expect(runEnd({ ...run, status: "cancelled" })).toBe("Cancelada.");
+});
+
+it("tells a run stopped by its case from one that failed", () => {
+  const stopped = { ...run, status: "failed" as const, error: RUN_STOPPED.closed };
+  expect(runEnd(stopped)).toBe("A investigação foi encerrada. A execução parou; reabra-a para continuar.");
+  expect(runEndTone(stopped)).toBe("warning");
+  expect(runEndTone({ ...run, status: "failed", error: "sem chave" })).toBe("error");
+  expect(runEndTone({ ...run, status: "limit_reached", error: "25 passos" })).toBe("warning");
+  expect(runEndTone({ ...run, status: "completed" })).toBeNull();
+});
+
+it("marks a session by its last run, and a stop by its case is not a failure", () => {
+  expect(sessionBadge({ run_status: "failed", run_error: RUN_STOPPED.archived })).toEqual({
+    label: "Parada",
+    tone: "outline",
+  });
+  expect(sessionBadge({ run_status: "failed", run_error: "sem chave" })).toEqual({ label: "Falhou", tone: "outline" });
+  expect(sessionBadge({ run_status: "waiting_approval", run_error: null })).toEqual({
+    label: "Esperando aprovação",
+    tone: "warning",
+  });
+  expect(sessionBadge({ run_status: "completed", run_error: null })).toBeNull();
+  expect(sessionBadge({ run_status: null, run_error: null })).toBeNull();
 });
 
 it("tells a request without an answer from one still waiting", () => {

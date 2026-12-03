@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { textMessage, type Message } from "@/agent/types";
+import { isOpenInvestigation } from "@/domain/model";
 import { MemoryDriver } from "@/lib/db/testing";
 import {
   appendMessage,
@@ -37,7 +38,7 @@ import {
   updateStmt,
   type Ctx,
 } from "./core";
-import { createInvestigation, deleteInvestigation, updateInvestigation } from "./investigations";
+import { createInvestigation, deleteInvestigation, getInvestigation, updateInvestigation } from "./investigations";
 import { createReport, deleteReport } from "./reports";
 
 let db: MemoryDriver;
@@ -64,9 +65,11 @@ describe("sessions", () => {
   it("are started by a person and listed by scope", async () => {
     await expect(createSession(machine(), { ...session, investigationId: null })).rejects.toThrow(PermissionError);
     expect(session.title).toBe("Pesquisa");
-    expect(await listSessions(db, null)).toEqual([{ ...session, run_status: null }]);
-    await newRun();
-    expect(await listSessions(db, null)).toMatchObject([{ id: session.id, run_status: "running" }]);
+    expect(await listSessions(db, null)).toEqual([{ ...session, run_status: null, run_error: null }]);
+    const run = await newRun();
+    expect(await listSessions(db, null)).toMatchObject([{ id: session.id, run_status: "running", run_error: null }]);
+    await closeRun(machine(), run.id, "failed", "Sem rede.");
+    expect(await listSessions(db, null)).toMatchObject([{ run_status: "failed", run_error: "Sem rede." }]);
     expect(await listSessions(db, "outra")).toEqual([]);
   });
 
@@ -236,7 +239,10 @@ describe("runs", () => {
     const seen: (string | null)[] = [];
     for (const [, change] of states) {
       await change();
-      seen.push(await closedCaseOfRun(db, run.id));
+      const closed = await closedCaseOfRun(db, run.id);
+      seen.push(closed);
+      // The same rule as the sidebar's.
+      expect(closed === null).toBe(isOpenInvestigation((await getInvestigation(db, caseId))!));
     }
     expect(seen).toEqual([null, null, "closed", "archived", "deleted"]);
     // Only with the foreign keys off can a session outlive its case.

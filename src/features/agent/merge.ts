@@ -2,7 +2,8 @@
 import type { MergeCard, MergeSignal } from "@/agent/types";
 import { visible } from "@/agent/visible";
 import { actorLabel, MATCH_TIER_LABEL } from "@/domain/model";
-import { signalLabel, STRENGTH_LABEL } from "@/features/review/identity";
+import { signalName, STRENGTH_LABEL } from "@/features/review/identity";
+import { MANUAL_SIGNAL } from "@/repo/matches";
 
 type MergeTier = MergeCard["tier"];
 
@@ -46,12 +47,16 @@ export interface SignalLine {
   evidence: string | null;
 }
 
-/** One signal as the card lists it. `manual` says who wrote it nowhere, so it is only "Registrado". */
+/**
+ * One signal as the card lists it, named as the review screen names it: what
+ * a machine reported says so. A manual signal with no reporter, on a card made
+ * before signals kept one, names nobody: it is only "Registrado".
+ */
 export function signalLine(s: MergeSignal, card: MergeCard): SignalLine {
   const evidence = s.evidenceId ? (card.evidence.find((e) => e.id === s.evidenceId)?.title ?? s.evidenceId) : null;
   return {
     strength: STRENGTH_LABEL[s.strength],
-    kind: s.signal === "manual" ? "Registrado" : signalLabel(s.signal),
+    kind: s.signal === MANUAL_SIGNAL && !s.reported_by ? "Registrado" : signalName(s),
     detail: s.detail === null ? null : visible(s.detail),
     evidence: evidence === null ? null : visible(evidence),
   };
@@ -65,8 +70,10 @@ export const MERGE_WARNING =
 export const machineProposed = (card: MergeCard) => card.proposedBy?.startsWith("agent") ?? false;
 
 /**
- * Said when the agent proposed the pair. A signal has no author: some were
- * computed by our code or added by the person, so only "may be" holds.
+ * Said when the agent proposed the pair. Each signal it reported says so on
+ * its line, but a computed signal may still quote what it proposed, and a
+ * card made before signals kept their reporter names nobody, so only "may be"
+ * holds.
  */
 export const machineNote = (card: MergeCard): string | null =>
   machineProposed(card) ? "O agente propôs o par, e parte do texto dos sinais pode ser dele." : null;

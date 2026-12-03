@@ -1,8 +1,14 @@
 import { normalizeText } from "@/domain/normalize";
-import { INVESTIGATION_STATUS_LABEL, type Investigation, type InvestigationStatus } from "@/domain/model";
+import {
+  INVESTIGATION_STATUS_LABEL,
+  isOpenInvestigation,
+  isOpenStatus,
+  type Investigation,
+  type InvestigationStatus,
+} from "@/domain/model";
 
-/** Statuses offered as the workspace in the sidebar. */
-export const isOpen = (status: InvestigationStatus) => status === "active" || status === "paused";
+/** Statuses offered as the workspace in the sidebar, by the open-case rule of the domain. */
+export const isOpen = (status: InvestigationStatus) => isOpenStatus(status);
 
 export type InvestigationView = "open" | InvestigationStatus | "deleted";
 
@@ -15,8 +21,8 @@ function viewLabel(view: InvestigationView): string {
 
 function inView(i: Investigation, view: InvestigationView): boolean {
   if (view === "deleted") return i.deleted_at != null;
-  if (i.deleted_at != null) return false;
-  return view === "open" ? isOpen(i.status) : i.status === view;
+  if (view === "open") return isOpenInvestigation(i);
+  return i.deleted_at == null && i.status === view;
 }
 
 /** The views, each with how many investigations it holds. */
