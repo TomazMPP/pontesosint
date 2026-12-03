@@ -4,9 +4,9 @@ Especificação do M8. Estado em 2026-12-02: o núcleo existe (tabelas com
 triggers, repositório, modelo do documento, validador, resolvedor, documento
 inicial e exportação em Markdown, HTML e PDF) e as telas `/reports` e
 `/reports/:id` também (lista, editor Tiptap, verificação, versões, finalizar e
-exportar). As telas ainda não foram conferidas num navegador nem no app aberto.
-Faltam inserir a imagem direto do canvas e a ferramenta `report_suggest` do
-agente.
+exportar). A imagem do grafo entra direto do canvas (seção 5.1). As telas
+ainda não foram conferidas num navegador nem no app aberto. Falta a ferramenta
+`report_suggest` do agente.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -47,8 +47,11 @@ parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe)
 | Leituras do editor: afirmações a citar, imagens, cartões | `src/repo/report-editor.ts` | implementado |
 | Evidência com `sha256`, `url`, `final_url`, `collected_at`, `published_at`, `collector`, `tool`, `derived_from` | tabela `evidence`; `src/repo/evidence.ts` | implementado |
 | Citações (`citation`: `evidence_id` com `ON DELETE RESTRICT`, `stance`, `locator`, `quote`) | `cite`, `citationsFor`, `citationsOfEvidence` em `src/repo/evidence.ts` | implementado |
-| Cofre endereçado por SHA-256, com checagem de integridade na leitura | `src-tauri/src/vault.rs`; comandos `vault_put_text`, `vault_read`, `vault_export` | implementado |
+| Cofre endereçado por SHA-256, com checagem de integridade na leitura | `src-tauri/src/vault.rs`; comandos `vault_put_text`, `vault_put_bytes`, `vault_read`, `vault_export` | implementado |
+| Imagem do canvas no relatório | `insertGraphImage` em `src/repo/reports.ts`; `src/domain/report/insert.ts`; `ReportDialog.tsx` em `src/features/canvas/` | implementado (seção 5.1) |
 | Rótulos de status e de Admiralty | `STATUS_LABEL`, `RELIABILITY_LABEL`, `CREDIBILITY_LABEL` em `src/domain/model.ts` | implementado |
+| Rótulos de origem e de revisão | `ORIGIN_LABEL` e `REVIEW_LABEL` em `src/domain/model.ts`; o texto do relatório usa `ORIGIN_TEXT` e `REVIEW_TEXT` (`src/repo/report-resolve.ts`) | implementado |
+| Abrir link no navegador do sistema | `openLink` e `openableUrl` em `src/lib/open-link.ts`, os mesmos do painel do agente | implementado |
 | Relações entre um conjunto de entidades | `relationsAmong` em `src/repo/statements.ts` | implementado; inclui rejeitadas e não filtra investigação (ver [canvas.md](canvas.md), seção 15) |
 | Typst | `typst`, `typst-layout` e `typst-pdf` 0.15.1; `typst-as-lib` 0.18.0 | implementado |
 | Tiptap | `@tiptap/core`, `pm`, `react`, `starter-kit` e `extension-unique-id` 3.35.1 | implementado |
@@ -56,13 +59,13 @@ parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe)
 
 ## 2. Estrutura do relatório
 
-Status: parcial (M8). `buildInitialDoc` (`src/repo/report-initial.ts`) monta o
-documento de uma investigação com capa, escopo e as dez seções, preenchidas com
-o que a base tem; seção sem conteúdo recebe "Nada a relatar.". O sumário
-executivo nasce só com a frase de escopo, porque julgamento-chave é do autor. A
-seção 7 (grafo) nasce vazia, porque a imagem depende do canvas na tela. O
-editor não deixa apagar, repetir nem mudar a ordem de uma seção. Parcial porque
-a imagem do grafo ainda não vem do canvas (seção 5).
+Status: implementado (M8). `buildInitialDoc` (`src/repo/report-initial.ts`)
+monta o documento de uma investigação com capa, escopo e as dez seções,
+preenchidas com o que a base tem; seção sem conteúdo recebe "Nada a relatar.".
+O sumário executivo nasce só com a frase de escopo, porque julgamento-chave é
+do autor. A seção 7 (grafo) nasce com "Nada a relatar.", porque a imagem
+depende do canvas na tela; a primeira imagem do canvas toma o lugar dessa frase
+(seção 5.1). O editor não deixa apagar, repetir nem mudar a ordem de uma seção.
 
 **Decisão.** Modelo fixo. As dez seções do escopo existem sempre, na ordem
 abaixo, e não podem ser apagadas. Uma seção sem conteúdo mostra "Nada a
@@ -214,15 +217,18 @@ Ressalvas:
   sair da página. O cabeçalho diz o estado (salvo, não salvo, salvando). Se o
   relatório mudou em outro lugar, o app pergunta: recarregar ou manter o da tela.
 - A UI em volta (barra, seletor de evidência, painel de validação) usa os
-  componentes de `src/components/ui`.
+  componentes de `src/components/ui`. Uma leitura que falha, na lista, no
+  relatório, nas versões, na verificação ou num formulário, mostra `ReadError`:
+  "Nada foi alterado." e a mensagem do erro.
 
 ## 5. Modelo do documento
 
 Status: implementado em `src/domain/report/doc.ts` (tipos, schemas zod e
 `parseReportDoc`, com limite de 20 níveis) e no schema do editor
-(`src/features/reports/editor/nodes.ts`). Falta a captura da imagem do grafo:
-hoje o nó usa um PNG que já está entre as evidências da investigação, e a
-investigação precisa ter um canvas para o nó apontar.
+(`src/features/reports/editor/nodes.ts`). A imagem do grafo entra de dois
+jeitos: pelo canvas (seção 5.1) ou, no editor, com um PNG que já está entre as
+evidências da investigação; neste caso a investigação precisa ter um canvas
+para o nó apontar.
 
 **Decisão.** JSON do Tiptap (ProseMirror) dentro de um envelope versionado,
 guardado em `report.doc` e validado com zod na leitura e antes de gravar.
@@ -286,8 +292,9 @@ Regras:
   final, não (seção 8).
 - `graphImage` usa PNG gerado do canvas com `html-to-image` fixado em 1.11.11
   ([decisoes.md](decisoes.md), ADR-010), guardado no cofre. A imagem é
-  capturada quando o usuário insere ou atualiza o nó, não na exportação
-  (planejado).
+  capturada quando o usuário insere o nó, não na exportação (seção 5.1).
+  Atualizar a imagem de um nó já inserido é planejado; hoje se insere outra e
+  se apaga a antiga.
 - `section` não pode ser removido: um plugin do ProseMirror recusa transações
   que apagam, repetem ou trocam a ordem de uma seção. O schema também recusa
   seção repetida ou fora de ordem, e o validador bloqueia quando falta uma das
@@ -303,7 +310,66 @@ Regras:
 - A marcação TLP segue o TLP 2.0 do FIRST; os rótulos não foram conferidos na
   fonte.
 - Link: só `http` e `https`, até 8000 caracteres já normalizado. Um endereço
-  maior, vindo da base, sai como texto.
+  maior, vindo da base, sai como texto. Abrir um link usa `openableUrl`
+  (`src/lib/open-link.ts`), que também recusa usuário ou senha antes do
+  domínio, como no painel do agente.
+
+### 5.1 Imagem do canvas
+
+Status: implementado, com testes das partes puras e do repositório
+(`src/domain/report/insert.test.ts`, `src/repo/reports.test.ts`,
+`src/features/reports/editor/draft.test.ts` e `editing.test.ts`,
+`src/features/canvas/export-image.test.ts`) e do comando no Rust
+(`src-tauri/src/commands.rs`). Não testado no app aberto: nenhuma imagem foi
+gerada pelo webview.
+
+- No canvas, o botão Exportar abre um menu com "Exportar arquivo…" e "Inserir
+  em relatório…". O segundo lista os rascunhos não excluídos da mesma
+  investigação; o usuário escolhe um (se houver só um, ele já vem escolhido) e
+  a legenda, que começa com o nome do canvas. Sem rascunho, o diálogo diz para
+  criar um em Relatórios.
+- A imagem sai da vista Canvas pela mesma rotina da exportação
+  ([canvas.md](canvas.md), seção 9), sem seleção. O lado maior vai até
+  1.600 px (o PNG tem o dobro de pixels, até 10,24 megapixels), para que um PDF
+  com várias imagens fique dentro dos limites da exportação (20 MB por imagem,
+  100 megapixels no total).
+- Os bytes vão ao cofre pelo comando `vault_put_bytes`: corpo cru do IPC, nada
+  em base64, até 20 MB; corpo vazio ou que não veio em bytes é recusado. O
+  webview recebe só o SHA-256 e o tamanho, nunca um caminho.
+- `insertGraphImage(ctx, reportId, imagem)` lê o rascunho, põe o nó no fim da
+  seção Grafo e grava com `saveDraft`, com o ator da tela e o `updated_at`
+  lido. Se o editor salvou no meio, relê e tenta mais uma vez. Relatório final
+  ou excluído recusa.
+- Uma seção que só diz "Nada a relatar." (ou está vazia) perde essa frase
+  quando a imagem entra (`appendBlock` e `saysNothing` em
+  `src/domain/report/insert.ts`). Texto do usuário fica, e a imagem vai depois
+  dele.
+- `canvasId` é o canvas aberto. `viewport` é a transformação que levou o
+  canvas à imagem (`getViewportForBounds`), não a vista da tela; com o tamanho
+  do PNG, ela diz que parte do canvas a imagem mostra.
+- Com o editor aberto, a imagem entra como transação do editor, fora do
+  desfazer, como a sugestão do agente (`addedBlocks` em `src/repo/reports.ts`,
+  `appendBlocks` no editor). Trocar "Nada a relatar." pela imagem só é aceito
+  como acréscimo quando a seção não tinha mais nada. `addedSuggestions`, que
+  confere a escrita da máquina, continua recusando `graphImage`.
+
+**Decisão.** A imagem do canvas não vira evidência e não ganha linha própria
+em tabela nenhuma: nem `evidence`, nem uma tabela de imagens do canvas. Ela
+não é material coletado de uma fonte, e sim um desenho do que o analista
+montou. Como evidência, entraria na lista de evidências, na tabela e no
+apêndice de fontes, e poderia ser citada como se provasse algo. Uma tabela
+nova pediria migração. O nó guarda `canvasId`, `viewport` e o SHA-256 do PNG
+no cofre, e o validador segue sem conferir o PNG (seção 6). Custos:
+
+- O PNG só é achado pelo documento do relatório. O backup
+  (`src-tauri/src/backup.rs`) e a exportação da investigação
+  (`src-tauri/src/export.rs`) copiam só os arquivos de evidência e de
+  exportação (e, no backup, os corpos enviados ao provedor). Hoje a imagem do
+  canvas fica fora dos dois; restaurado o backup em outro computador, exportar
+  o relatório falha porque o PNG falta. Proposta: incluir os `assetSha256` de
+  `report.doc` e `report_version.doc` nas duas listas (planejado).
+- Se a gravação falhar depois de guardar o PNG, o arquivo fica no cofre sem
+  referência. O cofre não apaga arquivos soltos.
 
 ## 6. Regra de citação
 
@@ -638,7 +704,12 @@ Testes que existem:
   run com `tool = 'wmn'`.
 - Editor (`src/features/reports/editor/*.test.ts`): ida e volta entre documento
   e editor, seções protegidas, regras de colar, mover blocos, aceitar e rejeitar
-  sugestão, salvamento com conflito e com sugestão que chega no meio.
+  sugestão, salvamento com conflito e com sugestão ou imagem do canvas que chega
+  no meio.
+- Imagem do canvas: acréscimo no fim da seção, no lugar de "Nada a relatar.",
+  só em rascunho, e o quadro da imagem (seção 5.1).
+- Rótulos: o texto de origem e de revisão do relatório exportado fica igual
+  quando os rótulos da tela mudam (`src/repo/report-content.test.ts`).
 - Leituras do editor (`src/repo/report-editor.test.ts`).
 
 Testes que faltam: a ferramenta `report_suggest`, os componentes da tela (não
@@ -655,6 +726,8 @@ de salvar).
 - Limites do PrintToPdf (`target-counter`, notas CSS, macOS) se ele voltar.
 - As telas num navegador e no app: foco depois de menus e diálogos, arrastar
   blocos, largura de 390 px, leitor de tela.
+- A imagem do canvas no app aberto: tamanho real do PNG, tempo de captura num
+  canvas grande, imagem no PDF.
 - Tradução dos termos do ICD 203 (nossa) e rótulos do TLP 2.0.
 - Admiralty conferido só em fontes secundárias.
 - Interpretação de "adaptação" na CC BY-SA para código que só lê o dataset.
