@@ -304,9 +304,11 @@ impl Runs {
 /// (its loop is about to write again; one left by a crash is closed when the
 /// agent workspace opens). A run waiting for approval does nothing until the
 /// person decides, and the app reloads after a restore, so it does not count.
-pub fn ready_for_restore(db: &Db, runs: &Runs) -> AppResult<()> {
-    let running: i64 =
-        db.with_conn(|c| Ok(c.query_row("SELECT count(*) FROM agent_run WHERE status = 'running'", [], |r| r.get(0))?))?;
+///
+/// It reads the live connection, so the restore can run it under the lock it
+/// swaps the database with: a run started after the check then has to wait.
+pub fn ready_for_restore(live: &Connection, runs: &Runs) -> AppResult<()> {
+    let running: i64 = live.query_row("SELECT count(*) FROM agent_run WHERE status = 'running'", [], |r| r.get(0))?;
     if running > 0 || runs.in_flight()? {
         return Err(AppError::msg(
             "O agente está trabalhando. Pare a execução no painel do agente, ou espere que termine, antes de restaurar um backup.",
@@ -425,7 +427,7 @@ mod tests {
     #[test]
     fn a_restore_waits_for_the_agent() {
         let home = Home::new();
-        let ready = || ready_for_restore(&home.db, &home.runs);
+        let ready = || home.db.with_conn(|c| ready_for_restore(c, &home.runs));
         assert!(ready().unwrap_err().to_string().contains("O agente está trabalhando"), "runs are running");
 
         home.sql("UPDATE agent_run SET status = 'completed'");

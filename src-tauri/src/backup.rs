@@ -160,9 +160,9 @@ fn copy_database(src: &Connection, dest: &mut Connection) -> AppResult<()> {
 }
 
 /// Writes a copy of the live database as one closed file, without a WAL.
-fn snapshot(db: &Db, dest: &Path) -> AppResult<()> {
+fn snapshot(live: &Connection, dest: &Path) -> AppResult<()> {
     let mut copy = Connection::open(dest)?;
-    db.with_conn(|live| copy_database(live, &mut copy))?;
+    copy_database(live, &mut copy)?;
     copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
     copy.close().map_err(|(_, e)| e)?;
     Ok(())
@@ -236,7 +236,7 @@ pub fn create(db: &Db, vault: &Vault, parent: &Path, app_version: &str) -> AppRe
 fn write(db: &Db, vault: &Vault, dir: &Path, created_at: &str, app_version: &str) -> AppResult<Summary> {
     // The database goes first: every file it refers to is already in the vault.
     let database = dir.join(DATABASE);
-    snapshot(db, &database)?;
+    db.with_conn(|live| snapshot(live, &database))?;
 
     let mut blobs = Vec::new();
     for sha in vault.list()? {
@@ -333,7 +333,18 @@ fn inspect(dir: &Path) -> AppResult<(Manifest, Summary)> {
 
 /// Replaces the live database with the one in `dir` and adds its files to the
 /// vault. The backup is checked again here, right before it is used.
-pub fn restore(db: &Db, vault: &Vault, data_dir: &Path, dir: &Path) -> AppResult<Restored> {
+///
+/// `ready` runs on the live database once the backup is staged, under the same
+/// lock as the copy of what was in use and the swap. Staging can take long
+/// (every file of the backup is copied), and nothing written in that time,
+/// or between the copy and the swap, may slip past the check or be lost.
+pub fn restore(
+    db: &Db,
+    vault: &Vault,
+    data_dir: &Path,
+    dir: &Path,
+    ready: impl FnOnce(&Connection) -> AppResult<()>,
+) -> AppResult<Restored> {
     let (manifest, summary) = inspect(dir)?;
     let kept = data_dir.join("backups");
     fs::create_dir_all(&kept)?;
@@ -350,8 +361,11 @@ pub fn restore(db: &Db, vault: &Vault, data_dir: &Path, dir: &Path) -> AppResult
         if previous.exists() {
             return Err(AppError::msg("Já houve uma restauração neste segundo. Tente de novo."));
         }
-        snapshot(db, &previous)?;
-        db.with_conn(|live| incoming.with_conn(|src| copy_database(src, live)))
+        db.with_conn(|live| {
+            ready(live)?;
+            snapshot(live, &previous)?;
+            incoming.with_conn(|src| copy_database(src, live))
+        })
     });
     for suffix in ["", "-wal", "-shm"] {
         let mut path = staged.clone().into_os_string();
@@ -440,7 +454,7 @@ mod tests {
         }
 
         fn restore(&self, dir: &Path) -> AppResult<Restored> {
-            restore(&self.db, &self.vault, self.dir.path(), dir)
+            restore(&self.db, &self.vault, self.dir.path(), dir, |_| Ok(()))
         }
     }
 
@@ -504,6 +518,29 @@ mod tests {
         assert_eq!(count(&previous, "entity").unwrap(), 2);
         let kept = fs::read_dir(base.dir.path().join("backups")).unwrap().count();
         assert_eq!(kept, 1, "no staged copy stays behind");
+    }
+
+    #[test]
+    fn the_last_check_reads_the_base_in_use_after_staging() {
+        let base = Base::new();
+        base.person("p1", "Ana");
+        let out = tempfile::tempdir().unwrap();
+        let dir = base.backup(out.path());
+        base.person("p2", "Bia");
+
+        let kept = base.dir.path().join("backups");
+        let mut checked = false;
+        let refused = restore(&base.db, &base.vault, base.dir.path(), &dir, |live| {
+            let staged = fs::read_dir(&kept).unwrap().any(|e| e.unwrap().path().extension().is_some_and(|x| x == "part"));
+            assert!(staged, "the slow part is done before the check");
+            assert_eq!(count(live, "entity").unwrap(), 2, "the base in use, not the backup");
+            checked = true;
+            Err(AppError::msg("O agente está trabalhando."))
+        });
+        assert!(checked);
+        assert!(error(refused).contains("O agente está trabalhando"));
+        assert_eq!(base.labels(), ["Ana", "Bia"]);
+        assert_eq!(fs::read_dir(&kept).unwrap().count(), 0, "nothing stays behind");
     }
 
     #[test]

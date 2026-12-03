@@ -456,7 +456,11 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
   segundo), `Retry-After` respeitado e host que recusou fica fechado.
 - `backup_restore` recusa enquanto o agente trabalha: uma requisição em
   andamento ou uma execução `running` no banco. Confere antes dos diálogos e
-  de novo depois da confirmação. Uma execução esperando aprovação não conta.
+  de novo quando o backup já foi preparado (cópia e migração do banco, arquivos
+  no cofre), sob a mesma trava do banco que guarda a cópia do que estava em uso
+  e faz a troca. Assim nada que comece durante a preparação passa pela
+  conferência, nem se perde entre a cópia e a troca. Uma execução esperando
+  aprovação não conta.
 
 ### Regras do escopo que a arquitetura precisa garantir
 
@@ -563,7 +567,7 @@ Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 |---|---|---|
 | `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 859 testes em 80 arquivos passaram |
 | `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 915 kB |
-| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 98 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
+| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 99 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
 | `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos |
 | `cargo build` | build script: gera as permissões dos comandos e valida a capability | ok |
 
