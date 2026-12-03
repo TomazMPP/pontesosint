@@ -16,10 +16,13 @@ import {
   deleteStmt,
   insertStmt,
   mustGet,
+  nameData,
   newId,
   one,
+  platformSql,
   updateStmt,
   type Ctx,
+  type NameData,
 } from "./core";
 
 export const INVESTIGATION_TABLES = ["investigation", "search_doc"];
@@ -287,15 +290,15 @@ export async function memberRoles(db: SqlDriver, investigationId: string) {
 export interface RoleMembers {
   role: MemberRole;
   total: number;
-  /** The most recently changed ones, up to the limit asked for. */
-  members: Pick<Entity, "id" | "type" | "label">[];
+  /** The most recently changed ones, up to the limit asked for; `data` names an account (entityName). */
+  members: (Pick<Entity, "id" | "type" | "label"> & { data: NameData })[];
 }
 
 /** How many members each role has, with the first ones. Roles nobody has and deleted entities are left out. */
 export async function membersByRole(db: SqlDriver, investigationId: string, perRole: number): Promise<RoleMembers[]> {
-  const rows = await db.select<RoleMembers["members"][number] & { role: MemberRole; total: number }>(
-    `SELECT id, type, label, role, total FROM (
-       SELECT e.id, e.type, e.label, ie.role,
+  const rows = await db.select<Pick<Entity, "id" | "type" | "label"> & { platform: unknown; role: MemberRole; total: number }>(
+    `SELECT id, type, label, platform, role, total FROM (
+       SELECT e.id, e.type, e.label, ${platformSql("e")} AS platform, ie.role,
          count(*) OVER (PARTITION BY ie.role) AS total,
          row_number() OVER (PARTITION BY ie.role ORDER BY e.updated_at DESC, e.id) AS n
        FROM investigation_entity ie JOIN entity e ON e.id = ie.entity_id
@@ -304,8 +307,9 @@ export async function membersByRole(db: SqlDriver, investigationId: string, perR
     [investigationId, perRole],
   );
   return MEMBER_ROLES.flatMap((role) => {
-    const members = rows.filter((r) => r.role === role);
-    return members.length > 0 ? [{ role, total: members[0].total, members }] : [];
+    const of = rows.filter((r) => r.role === role);
+    const members = of.map(({ id, type, label, platform }) => ({ id, type, label, data: nameData(platform) }));
+    return of.length > 0 ? [{ role, total: of[0].total, members }] : [];
   });
 }
 

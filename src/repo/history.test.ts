@@ -7,6 +7,7 @@ import { commit, humanizeDbError, insertStmt, newId, PermissionError, type Ctx }
 import { createEntity } from "./entities";
 import { cite, createEvidence } from "./evidence";
 import { addToInvestigation, createInvestigation } from "./investigations";
+import { proposeMatch } from "./matches";
 import { createNote } from "./notes";
 import {
   addAttribute,
@@ -85,12 +86,38 @@ describe("history", () => {
       expect.arrayContaining([
         "entity|Ana",
         expect.stringMatching(/^attribute\|.+: Aninha$/),
-        "relation|Ana possui a conta anadev",
+        "relation|Ana possui a conta anadev (GitHub)",
         "citation|Print do perfil",
         "tagging|Prioridade · Ana",
       ]),
     );
     expect(attr.id).toBeTruthy();
+  });
+
+  it("tells apart two accounts with one handle", async () => {
+    const ana = await person("Ana");
+    const account = async (platform: string) =>
+      (await createEntity(user, { type: "account", data: { platform, handle: "ana_exemplo" } })).entity;
+    const [github, reddit] = [await account("github"), await account("reddit")];
+    const inv = await createInvestigation(user, { title: "Caso" });
+    await addToInvestigation(user, inv.id, [reddit.id], "subject");
+    const rel = await addRelation(user, { sourceId: ana.id, targetId: github.id, type: "owns_account" });
+    await deleteRelation(user, rel.id);
+    await proposeMatch(user, { aId: github.id, bId: reddit.id });
+
+    const entries = await recentAudit(db);
+    const subjects = await auditSubjects(db, entries);
+    const texts = entries.map((e) => `${e.tbl}|${e.action}|${subjects.get(e.id)}`);
+    expect(texts).toEqual(
+      expect.arrayContaining([
+        "entity|create|@ana_exemplo (GitHub)",
+        "entity|create|@ana_exemplo (Reddit)",
+        "investigation_entity|link|Caso · @ana_exemplo (Reddit)",
+        "relation|create|Ana possui a conta @ana_exemplo (GitHub)",
+        "relation|delete|Ana possui a conta @ana_exemplo (GitHub)",
+        "match_judgement|create|@ana_exemplo (GitHub) · @ana_exemplo (Reddit)",
+      ]),
+    );
   });
 
   it("still names a row that was deleted for good", async () => {

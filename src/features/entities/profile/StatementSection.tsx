@@ -20,6 +20,8 @@ export function moveBetweenStatements(e: KeyboardEvent<HTMLElement>) {
 
 export interface RowExtra {
   label?: string;
+  /** Name of the other end of a relation, when the label already says what tells it apart. */
+  value?: string;
   detail?: ReactNode;
 }
 

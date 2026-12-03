@@ -5,6 +5,7 @@ import { useUi } from "@/app/store";
 import type { SqlDriver } from "@/lib/db/driver";
 import {
   ENTITY_TYPE_LABEL,
+  entityName,
   MEMBER_ROLE_LABEL,
   propLabel,
   relationLabel,
@@ -21,6 +22,7 @@ import { OriginBadge, ReviewBadge, StatusBadge } from "@/components/domain/statu
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/misc";
 import { TagEditor } from "@/features/entities/TagEditor";
+import { otherName } from "@/features/entities/profile/statement";
 import { AttributeValue, Notice, PanelBody, PanelLink, PanelMissing, PanelPending, ReviewActions } from "./parts";
 import { citationCounts } from "./queries";
 
@@ -98,7 +100,7 @@ function RelationRow({ rel }: { rel: RelationView }) {
       >
         {relationLabel(rel.type, rel.direction === "in")}
       </button>
-      <EntityChip id={rel.other_id} type={rel.other_type} label={rel.other_label} />
+      <EntityChip id={rel.other_id} type={rel.other_type} label={otherName(rel)} />
       <ReviewBadge state={rel.review_state} />
     </li>
   );
@@ -121,7 +123,7 @@ export function EntityDetails({ id }: { id: string }) {
       <div className="flex items-start gap-3">
         <EntityAvatar type={entity.type} size="lg" />
         <div className="min-w-0 flex-1">
-          <p className="selectable text-base font-semibold break-words">{entity.label}</p>
+          <p className="selectable text-base font-semibold break-words">{entityName(entity)}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {ENTITY_TYPE_LABEL[entity.type]}
             <OriginBadge origin={entity.origin} />

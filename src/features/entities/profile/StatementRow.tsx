@@ -17,6 +17,7 @@ import { StatementMenu } from "./StatementMenu";
 import {
   attributeText,
   countStances,
+  otherName,
   rationaleOf,
   statementLabel,
   statementText,
@@ -56,9 +57,9 @@ function Stances({ citations }: { citations: CitationView[] }) {
   );
 }
 
-function Value({ statement: s }: { statement: Statement }) {
+function Value({ statement: s, name }: { statement: Statement; name?: string }) {
   if (s.kind === "relation") {
-    return <EntityChip id={s.row.other_id} type={s.row.other_type} label={s.row.other_label} className="-ml-1" />;
+    return <EntityChip id={s.row.other_id} type={s.row.other_type} label={name ?? otherName(s.row)} className="-ml-1" />;
   }
   return (
     <span
@@ -147,12 +148,15 @@ export function StatementRow({
   statement: s,
   citations,
   label,
+  value,
   detail,
 }: {
   statement: Statement;
   citations: CitationView[];
   /** Replaces the property or relation name, when the list already says it. */
   label?: string;
+  /** Replaces the name of the other end, when `label` already says its platform. */
+  value?: string;
   /** Second line under the value. */
   detail?: ReactNode;
 }) {
@@ -190,7 +194,7 @@ export function StatementRow({
         </button>
         <div className="col-span-2 min-w-0 pl-5 @xl:col-span-1 @xl:pl-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-            <Value statement={s} />
+            <Value statement={s} name={value} />
             {period && <span className="tabular text-xs text-faint-foreground">{period}</span>}
             <ReviewBadge state={row.review_state} />
             {row.retracted_at && <Badge variant="outline">Retratado</Badge>}

@@ -7,6 +7,7 @@ import { Command } from "cmdk";
 import { ChevronsUpDown, X } from "lucide-react";
 import { useDb } from "@/app/query";
 import { ENTITY_TABLES, listEntities } from "@/repo/entities";
+import { nameData, type NameData } from "@/repo/core";
 import { ENTITY_TYPE_LABEL, platformLabel, type Entity, type EntityType } from "@/domain/model";
 import { useFieldProps } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -22,6 +23,8 @@ export interface PickedEntity {
   type: EntityType;
   /** What tells equal names apart (the network of an account), when known. */
   hint?: string;
+  /** What its on-screen name needs (`entityName`): the platform of an account. */
+  data?: NameData;
 }
 
 export interface EntityPickScope {
@@ -40,6 +43,15 @@ function hint(e: Entity): string {
 /** Kept on a chosen chip: equal handles on two networks, two people of one name. */
 const chipHint = (e: Entity) =>
   e.type === "account" && e.data.platform ? platformLabel(String(e.data.platform)) : (e.summary ?? undefined);
+
+/** An entity as a choice, with what tells it apart. */
+export const pickedEntity = (e: Entity): PickedEntity => ({
+  id: e.id,
+  label: e.label,
+  type: e.type,
+  hint: chipHint(e),
+  data: nameData(e.data.platform),
+});
 
 /** Search box plus results; `footer` receives the typed text (create actions). */
 export function EntitySearchList({
@@ -76,7 +88,7 @@ export function EntitySearchList({
           <Command.Item
             key={e.id}
             value={e.id}
-            onSelect={() => onPick({ id: e.id, label: e.label, type: e.type, hint: chipHint(e) })}
+            onSelect={() => onPick(pickedEntity(e))}
             className={pickerItem}
           >
             <EntityIcon type={e.type} />
@@ -116,6 +128,11 @@ export function EntityPicker({
           <span className="flex min-w-0 items-center gap-2">
             <EntityIcon type={value.type} />
             <span className="truncate">{value.label}</span>
+            {value.hint && (
+              <span title={value.hint} className="max-w-28 shrink-0 truncate text-2xs text-muted-foreground">
+                {value.hint}
+              </span>
+            )}
           </span>
         ) : (
           <span className="truncate text-faint-foreground">{placeholder}</span>

@@ -18,6 +18,7 @@ import { addEvidenceToInvestigation, removeEvidenceFromInvestigation } from "@/r
 import { userCtx } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
 import { DataTable, type Column } from "@/components/domain/data-table";
+import { pickedEntity } from "@/components/domain/entity-picker";
 import { EvidencePicker, type PickedEvidence } from "@/components/domain/evidence-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,7 +124,7 @@ function ScopedImport({
     <ImportDialog
       open={open && (!entityId || entity !== undefined)}
       onOpenChange={onOpenChange}
-      entities={entity ? [{ id: entity.id, label: entity.label, type: entity.type }] : []}
+      entities={entity ? [pickedEntity(entity)] : []}
       investigationId={investigationId ?? active}
     />
   );

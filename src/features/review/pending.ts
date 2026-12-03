@@ -1,5 +1,5 @@
 /** The review queue in words. */
-import { ENTITY_TYPE_LABEL, NOTE_KIND_LABEL, propLabel, relationLabel } from "@/domain/model";
+import { ENTITY_TYPE_LABEL, NOTE_KIND_LABEL, entityName, propLabel, relationLabel } from "@/domain/model";
 import { attributeText } from "@/features/entities/profile/statement";
 import type { PendingItem, ReviewTarget } from "@/repo/review";
 
@@ -18,7 +18,8 @@ export const itemKey = (t: ReviewTarget) => `${t.kind}:${t.id}`;
 
 /** The proposal as a sentence, with the names told apart from the words around them. */
 export function sentence(i: PendingItem): Part[] {
-  const subject = i.subject?.label ?? "";
+  // An account says its platform: "@ana" on GitHub and on Reddit are two records.
+  const subject = i.subject ? entityName(i.subject) : "";
   const value = i.value ?? "";
   switch (i.kind) {
     case "entity":
@@ -37,7 +38,7 @@ export function sentence(i: PendingItem): Part[] {
       return [
         { text: subject, data: true },
         { text: ` ${relationLabel(i.prop ?? "")} ` },
-        { text: i.object?.label ?? "", data: true },
+        { text: i.object ? entityName(i.object) : "", data: true },
         ...(value ? [{ text: ` (${value})` }] : []),
       ];
     case "note":
@@ -57,8 +58,8 @@ export const sentenceText = (i: PendingItem) =>
 export function refWarnings(i: PendingItem): string[] {
   if (i.kind === "entity") return [];
   return [i.subject, i.object].flatMap((ref) => {
-    if (ref?.reviewState === "pending") return [`O registro ${ref.label} também aguarda revisão`];
-    if (ref?.reviewState === "rejected") return [`O registro ${ref.label} foi rejeitado na revisão`];
+    if (ref?.reviewState === "pending") return [`O registro ${entityName(ref)} também aguarda revisão`];
+    if (ref?.reviewState === "rejected") return [`O registro ${entityName(ref)} foi rejeitado na revisão`];
     return [];
   });
 }

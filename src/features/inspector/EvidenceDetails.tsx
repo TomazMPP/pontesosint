@@ -4,10 +4,10 @@ import { useUi } from "@/app/store";
 import type { SqlDriver } from "@/lib/db/driver";
 import {
   actorLabel,
+  entityName,
   EVIDENCE_KIND_LABEL,
   RELIABILITY_LABEL,
   STANCE_LABEL,
-  type EntityType,
   type Evidence,
 } from "@/domain/model";
 import { EVIDENCE_TABLES, evidenceEntities, getEvidence, restoreEvidence, type EvidenceView } from "@/repo/evidence";
@@ -157,7 +157,7 @@ export function EvidenceDetails({ id }: { id: string }) {
           <ul className="-ml-1 flex flex-wrap gap-1 py-1">
             {entities.map((e) => (
               <li key={e.id} className="flex max-w-full min-w-0">
-                <EntityChip id={e.id} type={e.type as EntityType} label={e.label} />
+                <EntityChip id={e.id} type={e.type} label={entityName(e)} />
               </li>
             ))}
           </ul>

@@ -6,7 +6,19 @@
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { toolLabel, type EntityType, type NoteKind, type Status } from "@/domain/model";
-import { assertHuman, auditStmt, commit, parseJson, updateStmt, type Ctx, type Origin, type ReviewState } from "./core";
+import {
+  assertHuman,
+  auditStmt,
+  commit,
+  nameData,
+  parseJson,
+  platformSql,
+  updateStmt,
+  type Ctx,
+  type NameData,
+  type Origin,
+  type ReviewState,
+} from "./core";
 
 export const REVIEW_TABLES = ["entity", "attribute", "relation", "note"];
 
@@ -44,6 +56,8 @@ export interface PendingRef {
   id: string;
   label: string;
   type: EntityType;
+  /** What `entityName` needs: an account says its platform. */
+  data: NameData;
   reviewState: ReviewState;
 }
 
@@ -105,15 +119,18 @@ function statementRationale(qualifiers: string): string | null {
 }
 
 async function pendingEntities(db: SqlDriver): Promise<PendingItem[]> {
-  const rows = await db.select<CitedRow & { label: string; type: EntityType; summary: string | null }>(
-    `SELECT e.id, e.origin, e.origin_ref, e.created_at, e.label, e.type, e.summary, ${citationColumns("entity", "e.id")}
+  const rows = await db.select<
+    CitedRow & { label: string; type: EntityType; platform: string | null; summary: string | null }
+  >(
+    `SELECT e.id, e.origin, e.origin_ref, e.created_at, e.label, e.type, ${platformSql("e")} AS platform, e.summary,
+            ${citationColumns("entity", "e.id")}
      FROM entity e WHERE e.review_state = 'pending' AND e.deleted_at IS NULL`,
   );
   return rows.map((r) => ({
     ...base("entity", r),
     status: null,
     confidence: null,
-    subject: { id: r.id, label: r.label, type: r.type, reviewState: "pending" },
+    subject: { id: r.id, label: r.label, type: r.type, data: nameData(r.platform), reviewState: "pending" },
     object: null,
     prop: null,
     value: null,
@@ -133,6 +150,7 @@ type StatementRow = CitedRow & {
   subject_id: string;
   subject_label: string;
   subject_type: EntityType;
+  subject_platform: string | null;
   subject_state: ReviewState;
 };
 
@@ -141,7 +159,13 @@ function statementItem(kind: "attribute" | "relation", r: StatementRow): Pending
     ...base(kind, r),
     status: r.status,
     confidence: r.confidence,
-    subject: { id: r.subject_id, label: r.subject_label, type: r.subject_type, reviewState: r.subject_state },
+    subject: {
+      id: r.subject_id,
+      label: r.subject_label,
+      type: r.subject_type,
+      data: nameData(r.subject_platform),
+      reviewState: r.subject_state,
+    },
     object: null,
     prop: r.prop,
     value: r.value,
@@ -155,7 +179,7 @@ async function pendingAttributes(db: SqlDriver): Promise<PendingItem[]> {
   const rows = await db.select<StatementRow>(
     `SELECT a.id, a.origin, a.origin_ref, a.created_at, a.status, a.confidence, a.qualifiers, a.prop, a.value,
             a.investigation_id, e.id AS subject_id, e.label AS subject_label, e.type AS subject_type,
-            e.review_state AS subject_state, ${citationColumns("attribute", "a.id")}
+            ${platformSql("e")} AS subject_platform, e.review_state AS subject_state, ${citationColumns("attribute", "a.id")}
      FROM attribute a JOIN entity e ON e.id = a.entity_id WHERE ${PENDING_ATTRIBUTE}`,
   );
   return rows.map((r) => statementItem("attribute", r));
@@ -163,18 +187,31 @@ async function pendingAttributes(db: SqlDriver): Promise<PendingItem[]> {
 
 async function pendingRelations(db: SqlDriver): Promise<PendingItem[]> {
   const rows = await db.select<
-    StatementRow & { object_id: string; object_label: string; object_type: EntityType; object_state: ReviewState }
+    StatementRow & {
+      object_id: string;
+      object_label: string;
+      object_type: EntityType;
+      object_platform: string | null;
+      object_state: ReviewState;
+    }
   >(
     `SELECT r.id, r.origin, r.origin_ref, r.created_at, r.status, r.confidence, r.qualifiers, r.type AS prop,
             r.label AS value, r.investigation_id, s.id AS subject_id, s.label AS subject_label,
-            s.type AS subject_type, s.review_state AS subject_state, t.id AS object_id, t.label AS object_label,
-            t.type AS object_type, t.review_state AS object_state, ${citationColumns("relation", "r.id")}
+            s.type AS subject_type, ${platformSql("s")} AS subject_platform, s.review_state AS subject_state,
+            t.id AS object_id, t.label AS object_label, t.type AS object_type,
+            ${platformSql("t")} AS object_platform, t.review_state AS object_state, ${citationColumns("relation", "r.id")}
      FROM relation r JOIN entity s ON s.id = r.source_id JOIN entity t ON t.id = r.target_id
      WHERE ${PENDING_RELATION}`,
   );
   return rows.map((r) => ({
     ...statementItem("relation", r),
-    object: { id: r.object_id, label: r.object_label, type: r.object_type, reviewState: r.object_state },
+    object: {
+      id: r.object_id,
+      label: r.object_label,
+      type: r.object_type,
+      data: nameData(r.object_platform),
+      reviewState: r.object_state,
+    },
   }));
 }
 

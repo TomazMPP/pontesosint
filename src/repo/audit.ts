@@ -2,8 +2,8 @@
  * Read side of the audit trail, plus key/value settings.
  */
 import type { SqlDriver } from "@/lib/db/driver";
-import { propLabel, relationLabel, type AuditEntry } from "@/domain/model";
-import { assertHuman, auditStmt, commit, one, parseJson, type Ctx } from "./core";
+import { entityName, propLabel, relationLabel, type AuditEntry } from "@/domain/model";
+import { assertHuman, auditStmt, commit, one, parseJson, platformSql, type Ctx } from "./core";
 
 /**
  * Full history of an entity: the row, its statements, citations, tags and
@@ -109,9 +109,13 @@ export function auditPayload(entry: AuditEntry) {
 
 // ------------------------------------------------------------------ subjects
 
+/** An entity's label as `as`, with the type and platform its on-screen name needs (`entityName`). */
+const named = (e: string, as: "text" | "other") =>
+  `${e}.label AS ${as}, ${e}.type AS ${as}_type, ${platformSql(e)} AS ${as}_platform`;
+
 /** Reads the rows' names, one query per table. Statements deleted for good are read from the trail. */
 const SUBJECT_SQL: Record<string, string> = {
-  entity: "SELECT id, label AS text FROM entity",
+  entity: `SELECT id, ${named("entity", "text")} FROM entity`,
   investigation: "SELECT id, title AS text FROM investigation",
   evidence: "SELECT id, title AS text FROM evidence",
   note: "SELECT id, coalesce(title, substr(body, 1, 60)) AS text FROM note",
@@ -125,21 +129,23 @@ const SUBJECT_SQL: Record<string, string> = {
       SELECT row_id AS id, json_extract(before, '$.prop') AS prop, json_extract(before, '$.value') AS text
         FROM audit_log WHERE tbl = 'attribute' AND action = 'delete'
       UNION ALL SELECT id, prop, value FROM attribute)`,
-  relation: `SELECT id, prop, (SELECT label FROM entity WHERE id = source_id) AS text,
-      (SELECT label FROM entity WHERE id = target_id) AS other FROM (
-      SELECT row_id AS id, json_extract(before, '$.type') AS prop,
-             json_extract(before, '$.source_id') AS source_id, json_extract(before, '$.target_id') AS target_id
-        FROM audit_log WHERE tbl = 'relation' AND action = 'delete'
-      UNION ALL SELECT id, type, source_id, target_id FROM relation)`,
-  match_judgement: `SELECT id,
-      (SELECT label FROM entity WHERE id = a_id) AS text,
-      (SELECT label FROM entity WHERE id = b_id) AS other FROM match_judgement`,
+  relation: `SELECT * FROM (
+      SELECT x.id, x.prop, ${named("s", "text")}, ${named("t", "other")} FROM (
+        SELECT row_id AS id, json_extract(before, '$.type') AS prop,
+               json_extract(before, '$.source_id') AS source_id, json_extract(before, '$.target_id') AS target_id
+          FROM audit_log WHERE tbl = 'relation' AND action = 'delete'
+        UNION ALL SELECT id, type, source_id, target_id FROM relation) x
+      LEFT JOIN entity s ON s.id = x.source_id LEFT JOIN entity t ON t.id = x.target_id)`,
+  match_judgement: `SELECT * FROM (
+      SELECT m.id, ${named("a", "text")}, ${named("b", "other")} FROM match_judgement m
+      LEFT JOIN entity a ON a.id = m.a_id LEFT JOIN entity b ON b.id = m.b_id)`,
   agent_session: "SELECT id, title AS text FROM agent_session",
   agent_run: `SELECT id, text FROM (
       SELECT r.id, s.title AS text FROM agent_run r JOIN agent_session s ON s.id = r.session_id)`,
   approval: "SELECT id, title AS text FROM approval",
-  canvas_node: `SELECT id, text FROM (
-      SELECT n.id, coalesce(n.label, e.label, v.title, t.title, substr(t.body, 1, 60)) AS text FROM (
+  canvas_node: `SELECT id, text, text_type, text_platform FROM (
+      SELECT n.id, coalesce(n.label, e.label, v.title, t.title, substr(t.body, 1, 60)) AS text,
+             CASE WHEN n.label IS NULL THEN e.type END AS text_type, ${platformSql("e")} AS text_platform FROM (
         SELECT row_id AS id, json_extract(before, '$.kind') AS kind, json_extract(before, '$.ref_id') AS ref_id,
                json_extract(before, '$.label') AS label
           FROM audit_log WHERE tbl = 'canvas_node' AND action = 'delete'
@@ -209,6 +215,22 @@ function references(e: AuditEntry): [string, string][] {
   return [[e.tbl, e.row_id]];
 }
 
+type SubjectRow = {
+  id: string;
+  prop?: string;
+  text: string | null;
+  text_type?: string | null;
+  text_platform?: string | null;
+  other?: string | null;
+  other_type?: string | null;
+  other_platform?: string | null;
+};
+
+/** The label as a person reads it: an account also says its platform. */
+function nameOf(label: string | null | undefined, type: string | null | undefined, platform: string | null | undefined) {
+  return label != null && type ? entityName({ type, label, data: { platform } }) : label;
+}
+
 /** What each entry is about, in words, keyed by entry id. */
 export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promise<Map<number, string>> {
   const ids = new Map<string, Set<string>>();
@@ -220,18 +242,20 @@ export async function auditSubjects(db: SqlDriver, entries: AuditEntry[]): Promi
   const names = new Map<string, string>();
   for (const [tbl, set] of ids) {
     const list = [...set];
-    const rows = await db.select<{ id: string; prop?: string; text: string | null; other?: string | null }>(
+    const rows = await db.select<SubjectRow>(
       `${SUBJECT_SQL[tbl]} WHERE id IN (${list.map(() => "?").join(", ")})`,
       list,
     );
     for (const r of rows) {
-      const text =
+      const text = nameOf(r.text, r.text_type, r.text_platform);
+      const other = nameOf(r.other, r.other_type, r.other_platform);
+      const line =
         tbl === "attribute"
-          ? `${propLabel(r.prop ?? "")}: ${r.text}`
+          ? `${propLabel(r.prop ?? "")}: ${text}`
           : tbl === "relation"
-            ? `${r.text} ${relationLabel(r.prop ?? "")} ${r.other}`
-            : [r.text, r.other].filter(Boolean).join(" · ");
-      names.set(`${tbl}:${r.id}`, text);
+            ? `${text} ${relationLabel(r.prop ?? "")} ${other}`
+            : [text, other].filter(Boolean).join(" · ");
+      names.set(`${tbl}:${r.id}`, line);
     }
   }
 

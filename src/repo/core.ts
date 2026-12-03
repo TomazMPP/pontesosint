@@ -239,6 +239,18 @@ export function parseJson<T>(text: unknown, fallback: T): T {
   }
 }
 
+/**
+ * The part of an entity's data its on-screen name needs (`entityName`): the
+ * platform of an account. Readers that list entities by label alone select
+ * `platformSql(alias)` next to it, so two accounts with one handle read apart.
+ */
+export type NameData = { platform?: string };
+
+/** The platform of entity alias `e`, as a column. */
+export const platformSql = (e: string) => `json_extract(${e}.data, '$.platform')`;
+
+export const nameData = (platform: unknown): NameData => (typeof platform === "string" && platform ? { platform } : {});
+
 /** Shallow diff used to keep audit rows small. */
 export function changed(before: Record<string, unknown>, after: Record<string, unknown>) {
   const b: Record<string, unknown> = {};

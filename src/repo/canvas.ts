@@ -17,11 +17,14 @@ import {
   commit,
   insertStmt,
   mustGet,
+  nameData,
   newId,
   one,
   parseJson,
+  platformSql,
   updateStmt,
   type Ctx,
+  type NameData,
   type Origin,
   type ReviewState,
 } from "./core";
@@ -95,6 +98,8 @@ export interface CanvasAnnotation {
 export interface EntityCard {
   type: EntityType;
   label: string;
+  /** What its on-screen name needs (`entityName`): the platform of an account. */
+  data: NameData;
   origin: Origin;
   review_state: ReviewState;
   deleted_at: string | null;
@@ -363,28 +368,30 @@ function relationScope(filters: CanvasFilters, investigationId: string) {
 
 /**
  * Everything one step away from the entities of a canvas, as
- * `near(entity_id, kind, id, label, type, via)`. `type` is the entity type or
- * the kind of evidence or note, and `via` the relation type. Deleted items and
- * notes of other investigations stay out.
+ * `near(entity_id, kind, id, label, type, via, platform)`. `type` is the
+ * entity type or the kind of evidence or note, `via` the relation type and
+ * `platform` that of an account. Deleted items and notes of other
+ * investigations stay out.
  */
 function nearSql(canvas: Canvas) {
   const scope = relationScope(parseFilters(canvas.settings.filters), canvas.investigation_id);
   const sql = `
     here AS (SELECT ref_id FROM canvas_node WHERE canvas_id = ? AND kind = 'entity'),
     near AS (
-      SELECT h.ref_id AS entity_id, 'entity' AS kind, e.id, e.label, e.type, r.type AS via
+      SELECT h.ref_id AS entity_id, 'entity' AS kind, e.id, e.label, e.type, r.type AS via,
+             ${platformSql("e")} AS platform
         FROM here h JOIN relation r ON r.source_id = h.ref_id JOIN entity e ON e.id = r.target_id
        WHERE e.deleted_at IS NULL AND ${scope.sql}
       UNION
-      SELECT h.ref_id, 'entity', e.id, e.label, e.type, r.type
+      SELECT h.ref_id, 'entity', e.id, e.label, e.type, r.type, ${platformSql("e")}
         FROM here h JOIN relation r ON r.target_id = h.ref_id JOIN entity e ON e.id = r.source_id
        WHERE e.deleted_at IS NULL AND ${scope.sql}
       UNION
-      SELECT h.ref_id, 'evidence', ev.id, ev.title, ev.kind, NULL
+      SELECT h.ref_id, 'evidence', ev.id, ev.title, ev.kind, NULL, NULL
         FROM here h JOIN evidence_entity ee ON ee.entity_id = h.ref_id JOIN evidence ev ON ev.id = ee.evidence_id
        WHERE ev.deleted_at IS NULL
       UNION
-      SELECT h.ref_id, 'note', n.id, coalesce(n.title, ''), n.kind, NULL
+      SELECT h.ref_id, 'note', n.id, coalesce(n.title, ''), n.kind, NULL, NULL
         FROM here h JOIN note_entity ne ON ne.entity_id = h.ref_id JOIN note n ON n.id = ne.note_id
        WHERE n.deleted_at IS NULL AND n.review_state <> 'rejected'
          AND (n.investigation_id IS NULL OR n.investigation_id = ?))`;
@@ -404,6 +411,8 @@ export interface CanvasNeighbor {
   type: string;
   /** Relation type; null for evidence and notes. */
   via: string | null;
+  /** What the on-screen name of an entity needs (`entityName`). */
+  data: NameData;
 }
 
 /**
@@ -420,14 +429,15 @@ export async function canvasNeighbors(
   const canvas = parseCanvas(await mustGet<Raw<Canvas, "settings">>(db, "canvas", canvasId));
   const near = nearSql(canvas);
   const types = f.relationTypes?.length ? f.relationTypes : null;
-  return db.select<CanvasNeighbor>(
+  const rows = await db.select<Omit<CanvasNeighbor, "data"> & { platform: unknown }>(
     `WITH ${near.sql}
-     SELECT kind, id, label, type, via FROM near
+     SELECT kind, id, label, type, via, platform FROM near
       WHERE entity_id = ? AND ${OFF_CANVAS}
         ${types ? `AND via IN (${types.map(() => "?").join(", ")})` : ""}
       ORDER BY CASE kind WHEN 'entity' THEN 0 WHEN 'evidence' THEN 1 ELSE 2 END, via, label, id`,
     [...near.params, entityId, canvasId, ...(types ?? [])],
   );
+  return rows.map(({ platform, ...r }) => ({ ...r, data: nameData(platform) }));
 }
 
 /**
@@ -501,7 +511,8 @@ async function nodeViews(db: SqlDriver, canvas: Canvas): Promise<CanvasNodeView[
   const [rows, counts] = await Promise.all([
     db.select<NodeRow>(
       `SELECT n.*,
-         CASE WHEN e.id IS NOT NULL THEN json_object('type', e.type, 'label', e.label, 'origin', e.origin,
+         CASE WHEN e.id IS NOT NULL THEN json_object('type', e.type, 'label', e.label,
+           'platform', ${platformSql("e")}, 'origin', e.origin,
            'review_state', e.review_state, 'deleted_at', e.deleted_at, 'member', ie.entity_id IS NOT NULL) END AS entity,
          CASE WHEN ev.id IS NOT NULL THEN json_object('kind', ev.kind, 'title', ev.title, 'url', ev.url,
            'collected_at', ev.collected_at, 'sha256', ev.sha256, 'mime', ev.mime, 'origin', ev.origin,
@@ -525,14 +536,22 @@ async function nodeViews(db: SqlDriver, canvas: Canvas): Promise<CanvasNodeView[
   ]);
   const neighbors = new Map(counts.map((c) => [c.entity_id, c.n]));
   return rows.map(({ entity, evidence, note, ...row }) => {
-    const card = parseJson<EntityCard | null>(entity, null);
+    const card = parseJson<(Omit<EntityCard, "data"> & { platform?: unknown }) | null>(entity, null);
     return {
       ...parseNode(row),
-      entity: card && { ...card, member: Boolean(card.member), neighbors: neighbors.get(row.ref_id!) ?? 0 },
+      entity: card && toEntityCard(card, neighbors.get(row.ref_id!) ?? 0),
       evidence: parseJson<EvidenceCard | null>(evidence, null),
       note: parseJson<NoteCard | null>(note, null),
     };
   });
+}
+
+/** The platform read by the query moves into `data`, the only place the card type has for it. */
+function toEntityCard(
+  { platform, ...card }: Omit<EntityCard, "data"> & { platform?: unknown },
+  neighbors: number,
+): EntityCard {
+  return { ...card, data: nameData(platform), member: Boolean(card.member), neighbors };
 }
 
 /** The edges of a canvas (docs/canvas.md, section 6.3), hidden ones included. */

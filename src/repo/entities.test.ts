@@ -6,6 +6,7 @@ import { NotFoundError, PermissionError, type Ctx } from "./core";
 import {
   createEntity,
   deleteEntities,
+  entityLabels,
   getEntity,
   investigationCounts,
   listEntities,
@@ -70,6 +71,17 @@ describe("listEntities", () => {
     expect(await labels({ q: "souza) OR (real" })).toEqual([]);
     expect(await labels({ q: '"' })).toEqual(['Ana "Nina" Souza']);
     expect(await labels({ q: "   " })).toHaveLength(2);
+  });
+});
+
+describe("entityLabels", () => {
+  it("gives an account the platform its name needs", async () => {
+    const ana = await person("Ana");
+    const gh = (await createEntity(user, { type: "account", data: { platform: "github", handle: "ana_exemplo" } }))
+      .entity;
+    const found = await entityLabels(db, [ana.id, gh.id, ana.id]);
+    expect(found.get(gh.id)).toEqual({ label: "@ana_exemplo", type: "account", data: { platform: "github" } });
+    expect(found.get(ana.id)).toEqual({ label: "Ana", type: "person", data: {} });
   });
 });
 

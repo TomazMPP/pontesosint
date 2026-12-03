@@ -4,7 +4,18 @@ import { DEFAULT_FILTERS, type CanvasFilters } from "@/domain/canvas";
 import { layoutCanvas } from "@/domain/canvas-layout";
 import type { EntityType, Relation, Status } from "@/domain/model";
 import type { Canvas, CanvasData, CanvasNodeView } from "@/repo/canvas";
-import { buildView, mergeEdges, mergeNodes, movesNodes, NO_MARKS, type FlowEdge, type RelationFlowEdge } from "./view";
+import {
+  buildView,
+  entityNames,
+  mergeEdges,
+  mergeNodes,
+  movesNodes,
+  NO_MARKS,
+  nodeTitle,
+  nodeTitleParts,
+  type FlowEdge,
+  type RelationFlowEdge,
+} from "./view";
 
 const AT = "2026-12-02T12:00:00Z";
 
@@ -53,7 +64,16 @@ function base(id: string, extra: Partial<CanvasNodeView>): CanvasNodeView {
 function person(id: string, extra: Partial<CanvasNodeView> = {}, type: EntityType = "person"): CanvasNodeView {
   return base(`n-${id}`, {
     ref_id: id,
-    entity: { type, label: id.toUpperCase(), origin: "user", review_state: "accepted", deleted_at: null, member: true, neighbors: 0 },
+    entity: {
+      type,
+      label: id.toUpperCase(),
+      data: {},
+      origin: "user",
+      review_state: "accepted",
+      deleted_at: null,
+      member: true,
+      neighbors: 0,
+    },
     ...extra,
   });
 }
@@ -97,6 +117,35 @@ describe("nodes", () => {
     );
     expect(nodes[0].ariaLabel).toBe("Pessoa: ANA, 1 relação, aguardando revisão");
     expect(nodes[1].ariaLabel).toBe("Pessoa: BETO, 1 relação");
+  });
+
+  it("names an account with its platform, so two equal handles read apart", () => {
+    const account = (id: string, platform: string) => {
+      const n = person(id, {}, "account");
+      n.entity = { ...n.entity!, label: "@ana_exemplo", data: { platform } };
+      return n;
+    };
+    const [gh, rd] = [account("gh", "github"), account("rd", "reddit")];
+    expect([nodeTitle(gh), nodeTitle(rd)]).toEqual(["@ana_exemplo (GitHub)", "@ana_exemplo (Reddit)"]);
+    expect(nodeTitle(person("ana"))).toBe("ANA");
+
+    const all = data({ nodes: [gh, rd, person("ana")], relations: [relation("r1", "ana", "rd")] });
+    expect(entityNames(all)("rd")).toBe("@ana_exemplo (Reddit)");
+    const { nodes, edges } = buildView(all);
+    expect(nodes[1].ariaLabel).toBe("Conta: @ana_exemplo (Reddit), 1 relação");
+    expect(edges[0].ariaLabel).toBe("ANA possui a conta @ana_exemplo (Reddit), Alegação");
+  });
+
+  it("keeps the platform of an account apart, so a long handle never cuts it off", () => {
+    const account = (label: string, platform?: string) => {
+      const n = person("a", {}, "account");
+      n.entity = { ...n.entity!, label, data: platform ? { platform } : {} };
+      return n;
+    };
+    expect(nodeTitleParts(account("@ana_exemplo_muito_longa", "github"))).toEqual(["@ana_exemplo_muito_longa", "(GitHub)"]);
+    expect(nodeTitleParts(account("ana no GitHub", "github"))).toEqual(["ana no GitHub", null]);
+    expect(nodeTitleParts(account("@ana"))).toEqual(["@ana", null]);
+    expect(nodeTitleParts(person("ana"))).toEqual(["ANA", null]);
   });
 
   it("hides the children of a collapsed group and shows how many there are", () => {

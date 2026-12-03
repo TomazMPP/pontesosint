@@ -13,6 +13,7 @@ import {
   getPair,
   listCandidatePairs,
   listJudgements,
+  mergePreview,
   proposeMatch,
   resolvedGroup,
   signalStrength,
@@ -522,6 +523,36 @@ describe("decisions", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toMatchObject({ tier: "possible", decided_by: "user", rationale: "Conferi as contas" });
     expect([links[0].a.label, links[0].b.label].sort()).toEqual(["A", "B"]);
+  });
+});
+
+describe("account names", () => {
+  it("gives each end of a pair the platform its name needs", async () => {
+    const gh = await account("github", "ana_exemplo");
+    const rd = (await createEntity(agent, { type: "account", data: { platform: "reddit", handle: "ana_exemplo" } }))
+      .entity;
+    await proposeMatch(agent, { aId: gh.id, bId: rd.id });
+    const platforms = (e: { label: string; data?: unknown }) => [e.label, e.data];
+    const ends = [
+      ["@ana_exemplo", { platform: "github" }],
+      ["@ana_exemplo", { platform: "reddit" }],
+    ];
+
+    const [pair] = await listCandidatePairs(db);
+    expect([pair.a, pair.b].map(platforms).sort()).toEqual(ends);
+    const [judgement] = await listJudgements(db);
+    expect([judgement.a, judgement.b].map(platforms).sort()).toEqual(ends);
+    expect((await mergePreview(db, gh.id, rd.id)).root.data).toEqual({ platform: "github" });
+  });
+
+  it("names accounts with their platform when a merge is refused", async () => {
+    const gh = await account("github", "ana_exemplo");
+    const rd = await account("reddit", "ana_exemplo");
+    const mt = await account("mastodon", "anaexemplo");
+    await different(gh, rd);
+    await same(gh, mt);
+    expect((await resolvedGroup(db, gh.id)).members.map((m) => m.data)).toEqual([{ platform: "mastodon" }]);
+    await expect(same(mt, rd)).rejects.toThrow("@ana_exemplo (GitHub) e @ana_exemplo (Reddit)");
   });
 });
 

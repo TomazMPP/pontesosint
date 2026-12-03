@@ -39,6 +39,7 @@ const relation = (id: string, type: string, direction: "in" | "out", other_type:
     other_id: "o",
     other_label: "Outro",
     other_type,
+    other_platform: null,
   };
   return ofRelation(row);
 };

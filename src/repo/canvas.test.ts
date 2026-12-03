@@ -230,6 +230,27 @@ describe("view state", () => {
   });
 });
 
+describe("account names", () => {
+  const account = async (platform: string) =>
+    (await createEntity(user, { type: "account", data: { platform, handle: "ana_exemplo" } })).entity.id;
+
+  it("gives cards and neighbours the platform their name needs", async () => {
+    const [gh, rd, ana] = [await account("github"), await account("reddit"), await entity("Ana")];
+    await relate(ana, rd, { type: "owns_account" });
+    await place(entities(gh, ana));
+
+    const data = (await loadCanvas(db, canvasId))!;
+    const by = (id: string) => data.nodes.find((n) => n.ref_id === id)!;
+    expect(by(gh).entity).toMatchObject({ label: "@ana_exemplo", data: { platform: "github" } });
+    // The platform travels in `data` only, as the card type says.
+    expect(by(gh).entity).not.toHaveProperty("platform");
+    expect(by(ana).entity!.data).toEqual({});
+    expect((await canvasNeighbors(db, canvasId, ana)).map((f) => [f.label, f.data])).toEqual([
+      ["@ana_exemplo", { platform: "reddit" }],
+    ]);
+  });
+});
+
 describe("canvasNeighbors", () => {
   it("offers what is not on the canvas, by relation type", async () => {
     const [a, b, c, d] = [await entity("A"), await entity("B"), await entity("C"), await entity("D")];

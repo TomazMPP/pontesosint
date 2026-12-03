@@ -1,7 +1,7 @@
 import { useAction, useDb } from "@/app/query";
 import { investigationHref } from "@/app/links";
 import type { SqlDriver } from "@/lib/db/driver";
-import { INVESTIGATION_STATUS_LABEL, MEMBER_ROLE_LABEL } from "@/domain/model";
+import { entityName, INVESTIGATION_STATUS_LABEL, MEMBER_ROLE_LABEL } from "@/domain/model";
 import {
   getInvestigationSummary,
   INVESTIGATION_SUMMARY_TABLES,
@@ -32,7 +32,7 @@ function RoleGroup({ role, total, members }: RoleMembers) {
       <ul className="-ml-1 flex flex-col py-1">
         {members.map((m) => (
           <li key={m.id} className="flex min-w-0">
-            <EntityChip id={m.id} type={m.type} label={m.label} />
+            <EntityChip id={m.id} type={m.type} label={entityName(m)} />
           </li>
         ))}
       </ul>

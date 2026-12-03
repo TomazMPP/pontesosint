@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { EXPAND_LIMIT, type NodeRef } from "@/domain/canvas";
 import type { CanvasNeighbor } from "@/repo/canvas";
-import { relationLabel } from "@/domain/model";
+import { entityName, relationLabel } from "@/domain/model";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -68,7 +68,9 @@ export function ExpandDialog({
                 <div className="pl-5">
                   {items.map((n) => (
                     <CheckRow key={n.id} checked={picked.has(n.id)} onChange={(on) => toggle([n.id], on)}>
-                      <span className="min-w-0 flex-1 truncate">{n.label || "Nota sem título"}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {n.kind === "entity" ? entityName(n) : n.label || "Nota sem título"}
+                      </span>
                     </CheckRow>
                   ))}
                 </div>

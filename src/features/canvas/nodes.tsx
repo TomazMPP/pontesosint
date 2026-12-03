@@ -16,7 +16,7 @@ import { ENTITY_ICON } from "@/components/domain/entity-icon";
 import { OriginBadge, ReviewBadge } from "@/components/domain/status";
 import { ExportingContext, useLod, useNodeActions } from "./context";
 import { DOT_RADIUS } from "./geometry";
-import { colorVar, isDeleted, isPending, nodeColor, nodeKindLabel, nodeTitle, type FlowNode } from "./view";
+import { colorVar, isDeleted, isPending, nodeColor, nodeKindLabel, nodeTitle, nodeTitleParts, type FlowNode } from "./view";
 
 type Props = NodeProps<FlowNode>;
 
@@ -68,12 +68,27 @@ function Dot({ selected, mark }: { selected?: boolean; mark: boolean }) {
   );
 }
 
+/**
+ * The name of a node: a long name is cut short before the platform of an
+ * account is. A platform outside the known list can be long, so it keeps at
+ * most three quarters of the line and the name stays in sight.
+ */
+function Title({ view, className }: { view: CanvasNodeView; className: string }) {
+  const [name, platform] = nodeTitleParts(view);
+  return (
+    <p className={cn("flex min-w-0 gap-1", className)}>
+      <span className="truncate">{name}</span>
+      {platform && <span className="max-w-[75%] shrink-0 truncate">{platform}</span>}
+    </p>
+  );
+}
+
 function Chip({ view, selected, mark }: { view: CanvasNodeView; selected?: boolean; mark: boolean }) {
   const Icon = iconOf(view);
   return (
     <div className={cn(surface(selected, mark), "flex items-center gap-2 border-l-4 border-(--node) px-3")}>
       <Icon aria-hidden className="size-5 shrink-0 text-(--node)" />
-      <span className="truncate text-lg font-medium">{nodeTitle(view)}</span>
+      <Title view={view} className="text-lg font-medium" />
     </div>
   );
 }
@@ -142,7 +157,7 @@ function EntityCardView({ id, data, selected }: Pick<Props, "id" | "data" | "sel
       <div className={cn(surface(selected, data.mark), "flex items-center gap-2 border-l-3 border-(--node) pr-2 pl-2.5")}>
         <Icon aria-hidden className="size-4 shrink-0 text-(--node)" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{nodeTitle(view)}</p>
+          <Title view={view} className="text-sm font-medium" />
           <p className="truncate text-2xs text-muted-foreground">
             {deleted ? "Entidade excluída" : nodeKindLabel(view)}
             {view.entity && !view.entity.member && !deleted && " · fora da investigação"}

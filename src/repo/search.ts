@@ -6,9 +6,9 @@
  * as dedupe keys and hashes: searchable, never shown).
  */
 import type { SqlDriver, SqlParam } from "@/lib/db/driver";
-import type { EntityType, Status } from "@/domain/model";
+import { entityName, type EntityType, type Status } from "@/domain/model";
 import { normalizeText } from "@/domain/normalize";
-import type { Origin, ReviewState } from "./core";
+import { nameData, platformSql, type NameData, type Origin, type ReviewState } from "./core";
 
 /** Snippet highlight markers. Control characters never occur in user text. */
 export const HL_START = "\u0002";
@@ -277,9 +277,18 @@ export interface DuplicateGroup {
   reason: "same_label" | "same_attribute" | "same_selector";
   /** Attribute property, or type of the relation to the shared record. */
   prop: string | null;
+  /** The shared name or value; for a selector, the on-screen name of the shared record. */
   value: string;
-  entities: { id: string; label: string; type: EntityType }[];
+  /** `data` is what the on-screen name needs (entityName): the platform of an account. */
+  entities: { id: string; label: string; type: EntityType; data: NameData }[];
 }
+
+type GroupEntity = DuplicateGroup["entities"][number];
+const GROUP_ENTITY_COLUMNS = `id, label, type, ${platformSql("entity")} AS platform`;
+const groupEntity = ({ platform, ...e }: Omit<GroupEntity, "data"> & { platform: unknown }): GroupEntity => ({
+  ...e,
+  data: nameData(platform),
+});
 
 /** Props whose equal values across entities are worth a human look. */
 const IDENTIFYING_PROPS = ["full_name", "username", "alias", "platform_id", "avatar_hash", "website", "display_name"];
@@ -292,11 +301,13 @@ const SELECTOR_RELATIONS = ["owns_account", "uses_email", "uses_phone", "owns_do
  * equal names or usernames never prove two records are the same person.
  */
 export async function findDuplicateCandidates(db: SqlDriver, limit = 200): Promise<DuplicateGroup[]> {
-  const named = await db.select<{ id: string; label: string; type: EntityType }>(
-    `SELECT id, label, type FROM entity
-     WHERE deleted_at IS NULL AND dedupe_key IS NULL AND review_state <> 'rejected'
-       AND type IN ('person', 'organization') ORDER BY label`,
-  );
+  const named = (
+    await db.select<Omit<GroupEntity, "data"> & { platform: unknown }>(
+      `SELECT ${GROUP_ENTITY_COLUMNS} FROM entity
+       WHERE deleted_at IS NULL AND dedupe_key IS NULL AND review_state <> 'rejected'
+         AND type IN ('person', 'organization') ORDER BY label`,
+    )
+  ).map(groupEntity);
   // Grouped here: SQLite's lower() folds only ASCII and keeps accents.
   const byName = new Map<string, DuplicateGroup>();
   for (const e of named) {
@@ -314,8 +325,15 @@ export async function findDuplicateCandidates(db: SqlDriver, limit = 200): Promi
      GROUP BY a.prop, a.value_norm HAVING count(DISTINCT e.id) > 1 LIMIT ?`,
     [...IDENTIFYING_PROPS, limit],
   );
-  const selectorRows = await db.select<{ prop: string; value: string; ids: string }>(
-    `SELECT r.type AS prop, t.label AS value, group_concat(DISTINCT s.id) AS ids
+  const selectorRows = await db.select<{
+    prop: string;
+    value: string;
+    value_type: EntityType;
+    value_platform: unknown;
+    ids: string;
+  }>(
+    `SELECT r.type AS prop, t.label AS value, t.type AS value_type, ${platformSql("t")} AS value_platform,
+            group_concat(DISTINCT s.id) AS ids
      FROM relation r JOIN entity s ON s.id = r.source_id JOIN entity t ON t.id = r.target_id
      WHERE r.retracted_at IS NULL AND r.review_state <> 'rejected'
        AND s.deleted_at IS NULL AND s.review_state <> 'rejected'
@@ -327,15 +345,19 @@ export async function findDuplicateCandidates(db: SqlDriver, limit = 200): Promi
   const groups = [...byName.values()].filter((g) => g.entities.length > 1).slice(0, limit);
   const found = [
     ...attrRows.map((r) => ({ ...r, reason: "same_attribute" as const })),
-    ...selectorRows.map((r) => ({ ...r, reason: "same_selector" as const })),
+    ...selectorRows.map(({ value_type, value_platform, ...r }) => ({
+      ...r,
+      value: entityName({ type: value_type, label: r.value, data: { platform: value_platform } }),
+      reason: "same_selector" as const,
+    })),
   ];
   for (const { reason, prop, value, ids: list } of found) {
     const ids = list.split(",");
-    const entities = await db.select<{ id: string; label: string; type: EntityType }>(
-      `SELECT id, label, type FROM entity WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY label`,
+    const entities = await db.select<Omit<GroupEntity, "data"> & { platform: unknown }>(
+      `SELECT ${GROUP_ENTITY_COLUMNS} FROM entity WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY label`,
       ids,
     );
-    groups.push({ reason, prop, value, entities });
+    groups.push({ reason, prop, value, entities: entities.map(groupEntity) });
   }
   return groups;
 }

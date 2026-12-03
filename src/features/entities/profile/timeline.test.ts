@@ -42,6 +42,7 @@ const relation = (id: string, patch: Partial<RelationView>): RelationView => ({
   other_id: "o",
   other_label: "Empresa",
   other_type: "organization",
+  other_platform: null,
   ...patch,
 });
 

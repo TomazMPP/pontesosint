@@ -178,11 +178,30 @@ describe("findDuplicateCandidates", () => {
         reason: "same_selector",
         prop: "uses_email",
         value: "ana@exemplo.com",
-        entities: [a, b].map(({ id, label, type }) => ({ id, label, type })),
+        entities: [a, b].map(({ id, label, type }) => ({ id, label, type, data: {} })),
       },
     ]);
     await deleteEntity(user, email.id);
     expect(await findDuplicateCandidates(db)).toEqual([]);
+  });
+
+  it("names a shared account with its platform", async () => {
+    const [a, b] = [await person("Ana"), await person("Bia")];
+    const gh = (await createEntity(user, { type: "account", data: { platform: "github", handle: "ana_exemplo" } }))
+      .entity;
+    for (const owner of [a, b]) await addRelation(user, { sourceId: owner.id, targetId: gh.id, type: "owns_account" });
+    const mt = (await createEntity(user, { type: "account", data: { platform: "mastodon", handle: "anaexemplo" } }))
+      .entity;
+    await addAttribute(user, { entityId: mt.id, prop: "display_name", value: "Ana Exemplo" });
+    await addAttribute(user, { entityId: gh.id, prop: "display_name", value: "Ana Exemplo" });
+
+    const groups = await findDuplicateCandidates(db);
+    expect(groups.find((g) => g.reason === "same_selector")?.value).toBe("@ana_exemplo (GitHub)");
+    const names = groups.find((g) => g.reason === "same_attribute")?.entities.map((e) => [e.label, e.data]);
+    expect(names?.sort()).toEqual([
+      ["@ana_exemplo", { platform: "github" }],
+      ["@anaexemplo", { platform: "mastodon" }],
+    ]);
   });
 
   it("keeps types apart and ignores rejected records", async () => {

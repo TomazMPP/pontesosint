@@ -8,6 +8,7 @@ import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { normalizeHandle, normalizePlatform, normalizeText, normalizeUrl } from "@/domain/normalize";
 import {
+  entityName,
   MATCH_TIERS,
   platformLabel,
   type Attribute,
@@ -26,13 +27,16 @@ import {
   insertStmt,
   isMachine,
   mustGet,
+  nameData,
   newId,
   one,
   parseJson,
   PermissionError,
+  platformSql,
   updateStmt,
   type Actor,
   type Ctx,
+  type NameData,
   type Values,
 } from "./core";
 import { parseEntity } from "./entities";
@@ -475,9 +479,16 @@ export interface PairEnd {
   id: string;
   label: string;
   type: EntityType;
+  /** What the on-screen name needs (entityName): the platform of an account. */
+  data?: NameData;
   /** Only where deleted records are asked for. */
   deleted?: boolean;
 }
+
+/** The columns of a pair end, read from `entity`; `toEnd` turns a row into one. */
+const END_COLUMNS = `id, label, type, ${platformSql("entity")} AS platform`;
+type EndRow = Pick<PairEnd, "id" | "label" | "type"> & { platform: unknown };
+const toEnd = ({ platform, ...end }: EndRow): PairEnd => ({ ...end, data: nameData(platform) });
 
 export interface JudgementView extends MatchJudgement {
   a: PairEnd;
@@ -558,21 +569,25 @@ export async function listJudgements(db: SqlDriver, f: JudgementFilter = {}): Pr
     where.push("(m.a_id = ? OR m.b_id = ?)");
     params.push(f.entityId, f.entityId);
   }
-  type End = { label: string; type: EntityType; deleted: number };
+  type End = { label: string; type: EntityType; platform: unknown; deleted: number };
   type Row = MatchJudgement & { [K in keyof End as `a_${K}` | `b_${K}`]: End[K] };
   const rows = await db.select<Row>(
-    `SELECT m.*, a.label AS a_label, a.type AS a_type, a.deleted_at IS NOT NULL AS a_deleted,
-            b.label AS b_label, b.type AS b_type, b.deleted_at IS NOT NULL AS b_deleted
+    `SELECT m.*, a.label AS a_label, a.type AS a_type, ${platformSql("a")} AS a_platform,
+            a.deleted_at IS NOT NULL AS a_deleted,
+            b.label AS b_label, b.type AS b_type, ${platformSql("b")} AS b_platform,
+            b.deleted_at IS NOT NULL AS b_deleted
      FROM match_judgement m JOIN entity a ON a.id = m.a_id JOIN entity b ON b.id = m.b_id
      WHERE ${where.join(" AND ")} ORDER BY coalesce(m.decided_at, m.created_at) DESC, m.id DESC`,
     params,
   );
-  const end = (id: string, label: string, type: EntityType, deleted: number): PairEnd =>
-    deleted ? { id, label, type, deleted: true } : { id, label, type };
-  return rows.map(({ a_label, a_type, a_deleted, b_label, b_type, b_deleted, ...m }) => ({
+  const end = (id: string, { label, type, platform, deleted }: End): PairEnd => {
+    const found = toEnd({ id, label, type, platform });
+    return deleted ? { ...found, deleted: true } : found;
+  };
+  return rows.map(({ a_label, a_type, a_platform, a_deleted, b_label, b_type, b_platform, b_deleted, ...m }) => ({
     ...m,
-    a: end(m.a_id, a_label, a_type, a_deleted),
-    b: end(m.b_id, b_label, b_type, b_deleted),
+    a: end(m.a_id, { label: a_label, type: a_type, platform: a_platform, deleted: a_deleted }),
+    b: end(m.b_id, { label: b_label, type: b_type, platform: b_platform, deleted: b_deleted }),
   }));
 }
 
@@ -602,10 +617,11 @@ export function connected(start: string, edges: Edge[]): Set<string> {
 async function endsOf(db: SqlDriver, ids: Iterable<string>): Promise<PairEnd[]> {
   const list = [...ids];
   if (list.length === 0) return [];
-  return db.select<PairEnd>(
-    `SELECT id, label, type FROM entity WHERE id IN (${marks(list)}) AND deleted_at IS NULL ORDER BY created_at, id`,
+  const rows = await db.select<EndRow>(
+    `SELECT ${END_COLUMNS} FROM entity WHERE id IN (${marks(list)}) AND deleted_at IS NULL ORDER BY created_at, id`,
     list,
   );
+  return rows.map(toEnd);
 }
 
 /**
@@ -644,11 +660,11 @@ async function regroup(db: SqlDriver, a: string, b: string, positive: boolean) {
 }
 
 async function labelPair(db: SqlDriver, e: Edge): Promise<string> {
-  const ends = await db.select<{ label: string; deleted: number }>(
-    "SELECT label, deleted_at IS NOT NULL AS deleted FROM entity WHERE id IN (?, ?) ORDER BY created_at, id",
+  const ends = await db.select<EndRow & { deleted: number }>(
+    `SELECT ${END_COLUMNS}, deleted_at IS NOT NULL AS deleted FROM entity WHERE id IN (?, ?) ORDER BY created_at, id`,
     [e.a_id, e.b_id],
   );
-  return ends.map((x) => (x.deleted ? `${x.label} (excluído)` : x.label)).join(" e ");
+  return ends.map((x) => `${entityName(toEnd(x))}${x.deleted ? " (excluído)" : ""}`).join(" e ");
 }
 
 /** Refuses a decision that contradicts what was decided about other pairs. */
@@ -1047,15 +1063,12 @@ export async function listCandidatePairs(db: SqlDriver): Promise<CandidatePair[]
     findDuplicateCandidates(db),
     listJudgements(db, { includeDeleted: true }),
   ]);
-  const ids = [...new Set(groups.flatMap((g) => g.entities.filter((e) => e.type === "account").map((e) => e.id)))];
-  const rows = ids.length
-    ? await db.select<{ id: string; platform: string | null }>(
-        `SELECT id, json_extract(data, '$.platform') AS platform FROM entity WHERE id IN (${marks(ids)})`,
-        ids,
-      )
-    : [];
   const platforms = new Map(
-    rows.flatMap((r) => (r.platform ? [[r.id, normalizePlatform(r.platform)] as [string, string]] : [])),
+    groups.flatMap((g) =>
+      g.entities.flatMap((e) =>
+        e.type === "account" && e.data.platform ? [[e.id, normalizePlatform(e.data.platform)] as [string, string]] : [],
+      ),
+    ),
   );
   return candidatePairs(groups, judgements, platforms);
 }
@@ -1077,10 +1090,12 @@ export async function mergePreview(db: SqlDriver, aId: string, bId: string): Pro
   const { after } = await regroup(db, a, b, true);
   const group = [...connected(a, after)];
   // The same choice as `canonicalStmts`: the oldest record of the group.
-  const [root] = await db.select<PairEnd>(
-    `SELECT id, label, type FROM entity WHERE id IN (${marks(group)}) ORDER BY created_at, id LIMIT 1`,
-    group,
-  );
+  const [root] = (
+    await db.select<EndRow>(
+      `SELECT ${END_COLUMNS} FROM entity WHERE id IN (${marks(group)}) ORDER BY created_at, id LIMIT 1`,
+      group,
+    )
+  ).map(toEnd);
   let conflict: string | null = null;
   try {
     await assertCoherent(db, a, b, "positive", after);

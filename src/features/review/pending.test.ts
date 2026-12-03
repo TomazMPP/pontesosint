@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { PendingItem, PendingRef } from "@/repo/review";
 import { citationText, decisionText, refWarnings, sentenceText, withoutDecided } from "./pending";
 
-const ana: PendingRef = { id: "e1", label: "Ana", type: "person", reviewState: "accepted" };
-const conta: PendingRef = { id: "e2", label: "@anadev", type: "account", reviewState: "pending" };
+const ana: PendingRef = { id: "e1", label: "Ana", type: "person", data: {}, reviewState: "accepted" };
+const conta: PendingRef = {
+  id: "e2",
+  label: "@anadev",
+  type: "account",
+  data: { platform: "github" },
+  reviewState: "pending",
+};
 
 const item = (over: Partial<PendingItem>): PendingItem => ({
   kind: "attribute",
@@ -29,14 +35,29 @@ describe("sentenceText", () => {
   it("reads each kind of proposal", () => {
     expect(sentenceText(item({}))).toBe("Ocupação de Ana: Jornalista");
     expect(sentenceText(item({ kind: "relation", prop: "owns_account", value: null, object: conta }))).toBe(
-      "Ana possui a conta @anadev",
+      "Ana possui a conta @anadev (GitHub)",
     );
-    expect(sentenceText(item({ kind: "entity", subject: conta, prop: null, value: null }))).toBe("Cadastrar conta @anadev");
+    expect(sentenceText(item({ kind: "entity", subject: conta, prop: null, value: null }))).toBe(
+      "Cadastrar conta @anadev (GitHub)",
+    );
     expect(sentenceText(item({ kind: "entity", subject: { ...conta, type: "url" } }))).toBe("Cadastrar URL @anadev");
     expect(sentenceText(item({ kind: "note", subject: null, noteKind: "hypothesis", value: "Uma só" }))).toBe(
       "Hipótese: Uma só",
     );
     expect(sentenceText(item({ kind: "note", subject: null, noteKind: "note", value: null }))).toBe("Nota: sem título");
+  });
+
+  it("tells apart two accounts with one handle", () => {
+    const reddit = { ...conta, id: "e3", data: { platform: "reddit" } };
+    expect(sentenceText(item({ kind: "entity", subject: reddit, prop: null, value: null }))).toBe(
+      "Cadastrar conta @anadev (Reddit)",
+    );
+    expect(sentenceText(item({ subject: reddit, prop: "display_name", value: "Ana" }))).toBe(
+      "Nome de exibição de @anadev (Reddit): Ana",
+    );
+    expect(sentenceText(item({ kind: "entity", subject: { ...conta, data: {} }, prop: null, value: null }))).toBe(
+      "Cadastrar conta @anadev",
+    );
   });
 
   it("writes dates the way people read them", () => {
@@ -47,7 +68,9 @@ describe("sentenceText", () => {
 describe("refWarnings", () => {
   it("says when a statement refers to a record that is not accepted", () => {
     expect(refWarnings(item({}))).toEqual([]);
-    expect(refWarnings(item({ kind: "relation", object: conta }))).toEqual(["O registro @anadev também aguarda revisão"]);
+    expect(refWarnings(item({ kind: "relation", object: conta }))).toEqual([
+      "O registro @anadev (GitHub) também aguarda revisão",
+    ]);
     expect(refWarnings(item({ subject: { ...ana, reviewState: "rejected" } }))).toEqual(["O registro Ana foi rejeitado na revisão"]);
     expect(refWarnings(item({ kind: "entity", subject: conta }))).toEqual([]);
   });

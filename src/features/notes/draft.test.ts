@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { NoteWithEntities } from "@/repo/notes";
-import { draftErrors, draftOf, emptyDraft, noteValues, sameDraft, type EntityLabels } from "./draft";
+import {
+  draftErrors,
+  draftOf,
+  emptyDraft,
+  noteValues,
+  pickedEntities,
+  sameDraft,
+  type EntityLabels,
+} from "./draft";
 
 const labels: EntityLabels = new Map([
   ["a", { label: "Ana", type: "person" }],
-  ["b", { label: "@ana", type: "account" }],
+  ["b", { label: "@ana", type: "account", data: { platform: "github" } }],
 ]);
 
 const note: NoteWithEntities = {
@@ -26,6 +34,13 @@ const note: NoteWithEntities = {
 };
 
 describe("note drafts", () => {
+  it("keeps on a linked account the platform that tells equal handles apart", () => {
+    expect(pickedEntities(["b", "a", "gone"], labels)).toEqual([
+      { id: "b", label: "@ana", type: "account", data: { platform: "github" }, hint: "GitHub" },
+      { id: "a", label: "Ana", type: "person", data: {}, hint: undefined },
+    ]);
+  });
+
   it("tells edited drafts from untouched ones, ignoring the order of the entities", () => {
     const base = draftOf(note, labels);
     expect(sameDraft(base, { ...base, entities: [...base.entities].reverse() })).toBe(true);
