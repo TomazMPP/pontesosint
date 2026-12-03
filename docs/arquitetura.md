@@ -11,8 +11,8 @@ de pesquisa que embasaram a stack estão em [pesquisa/](pesquisa/README.md).
 
 ## 1. Visão geral
 
-Status: parcial (o MVP está no código; criptografia e empacotamento ficam
-para o M9).
+Status: parcial (o MVP e os instaladores estão no código; o app não cifra o
+banco nem o cofre e o SQLCipher foi adiado, ver ADR-006).
 
 Pontes OSINT é um app desktop local para um único usuário. Ele transforma
 informação pública dispersa em perfis de pessoas, relações e relatórios, e
@@ -26,8 +26,10 @@ repositórios com testes, a busca, o cofre, o keychain, o shell e as telas
 (investigações, entidades, canvas, evidências, notas, busca, revisão,
 ferramentas, relatórios, agente e Configurações). O núcleo Rust também faz a
 rede do checador de usernames e do agente, gera o PDF dos relatórios, faz
-backup, restauração e exportação de uma investigação. Criptografia do banco e
-instalador estão planejados (M9).
+backup, restauração e exportação de uma investigação. Os instaladores do
+Windows (MSI e NSIS) saem de `pnpm tauri build`. O app não cifra o banco nem o
+cofre: a proteção é a criptografia do disco, como o BitLocker (ADR-006 em
+[decisoes.md](decisoes.md)).
 
 ## 2. Avaliação da stack pedida
 
@@ -114,8 +116,7 @@ Status: implementado.
           v                v                  v                v
   app_data_dir/      app_data_dir/vault/   keychain do SO   rede, só pelo
   pontesosint.db     ab/cd/<sha256>        serviço          Rust e com
-  (WAL, texto claro  (texto claro          com.pontes.osint registro
-   até M9)            até M9)
+  (WAL, texto puro)  (texto puro)          com.pontes.osint registro
 ```
 
 Regras da fronteira:
@@ -125,16 +126,45 @@ Regras da fronteira:
   `vault_export`, `export_save`, `report_export_pdf`, `report_save_file`,
   `backup_create`, `backup_restore`, `investigation_export`). Os arquivos
   salvos passam todos por `save.rs`: o webview só sugere um nome e uma das
-  extensões conhecidas ou, no `vault_export`, o nome com que o arquivo entrou.
-  `safe_name` tira do nome sugerido separadores de caminho, caracteres de
-  controle e reservados, e também os invisíveis: controles de direção do
+  extensões conhecidas ou, no `vault_export`, um nome para o arquivo do
+  cofre. `safe_name` tira do nome sugerido separadores de caminho, caracteres
+  de controle e reservados, e também os invisíveis: controles de direção do
   texto (bidi), caracteres de largura zero, de preenchimento e de tag, e os
   outros que o Unicode manda desenhar como nada. Assim `foto<RLO>gpj.exe`
-  não aparece como `fotoexe.jpg` no diálogo nem no disco.
+  não aparece como `fotoexe.jpg` no diálogo nem no disco. Também junta cada
+  sequência de espaços num espaço só, para que `fatura.pdf      .hta` não
+  esconda o `.hta` no fim da caixa do diálogo; a cela braile vazia (U+2800)
+  e a nota nula (U+1D159) contam como espaço, porque são desenhadas como um
+  vão sem serem espaço para o Unicode. E tira pontos e espaços das
+  pontas (os do fim o Windows tiraria ao salvar).
+  No `vault_export` o nome pode vir de texto de fora (título de página, URL,
+  nome de usuário). O Rust lê as linhas de `evidence` daquele arquivo,
+  inclusive as removidas (`save::stored`), e confere a extensão do nome com o
+  mime gravado. Se não combinar, ou se for uma extensão que o Windows executa
+  (`.exe`, `.hta`, `.lnk`, `.js`, Office com macro e as outras da lista
+  `EXECUTABLE`), acrescenta a extensão do mime (`vault::extension_for`) ou
+  `.bin`: uma página HTML com título `fatura.hta` sai como
+  `fatura.hta.html`. Bytes de tipo desconhecido (sem mime, ou
+  `application/octet-stream`) só combinam com `.bin`, porque a lista do que o
+  Windows executa nunca é completa: `acesso.rdp` sai como `acesso.rdp.bin`.
+  A exceção é o arquivo que a pessoa importou (soltou na
+  janela ou escolheu no diálogo, linha com `origin = 'user'`) com aquele
+  nome e sem mime que diga outra coisa: ele sai com o nome com que entrou,
+  mesmo executável, porque o mime dele veio do próprio nome. No webview,
+  `exportName` (`src/features/evidence/view.ts`) já sugere a extensão do mime
+  para o que não tem nome de arquivo; o Rust confere de novo.
   Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
   `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
   ele só quantos chegaram e chama `vault_import_dropped`. Status:
   implementado.
+- `native_confirm` faz a pergunta num diálogo nativo. O texto pode trazer o
+  que veio de fora (título de evidência, trecho de uma afirmação do agente,
+  nome de entidade, título de fonte), então o Rust escreve cada caractere de
+  controle ou invisível como `[U+XXXX]` antes de cortar no tamanho máximo:
+  um controle bidi não reordena a frase e nada some da vista. Quebras de
+  linha e tabulação ficam. Título, texto e botão passam por isso; a
+  restauração de backup faz o mesmo com a data e a versão lidas do
+  manifesto. Status: implementado.
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
@@ -206,7 +236,8 @@ src-tauri/
                            comandos; testes que conferem comandos e capability
     commands.rs            comandos IPC
     db.rs                  conexão, PRAGMAs, migrações, authorizer, testes
-    vault.rs               cofre endereçado por conteúdo, testes
+    vault.rs               cofre endereçado por conteúdo, mime e extensão,
+                           testes
     secrets.rs             keychain
     egress.rs              saída do agente: execução em andamento, orçamento,
                            só-local por investigação, log em agent_egress,
@@ -223,7 +254,8 @@ src-tauri/
                            agent_egress
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
     save.rs                diálogo de salvar comum a export_save, vault_export
-                           e relatórios
+                           e relatórios; limpa o nome e confere a extensão
+                           de um arquivo do cofre com o mime gravado
     export.rs              uma investigação como pasta aberta, com SHA256SUMS
     backup.rs              backup e restauração do banco e do cofre
     testing.rs             só nos testes: pasta de dados e servidores locais
@@ -583,10 +615,12 @@ fechou.
 6. **O authorizer só existe no Rust.** Os drivers de teste (better-sqlite3) e
    da pré-visualização (WASM) aplicam os triggers, mas não o authorizer. As
    regras do authorizer são testadas só em `cargo test`.
-7. **Banco e cofre em texto claro até o M9.** Ficam em `app_data_dir`
+7. **Banco e cofre em texto puro.** Ficam em `app_data_dir`
    (provavelmente `%APPDATA%\com.pontes.osint` no Windows; não conferido; o
-   caminho real aparece em Configurações). Até lá, use a criptografia de
-   disco do SO (BitLocker, FileVault, LUKS).
+   caminho real aparece em Configurações). O app não cifra nenhum dos dois, e
+   backups e exportações também saem em texto puro. O SQLCipher foi adiado
+   porque o build no Windows exige o Strawberry Perl (ADR-006). Use a
+   criptografia de disco do SO (BitLocker, FileVault, LUKS).
 8. **Uma conexão atrás de um `Mutex`.** Leituras longas bloqueiam escritas.
    Suficiente para um usuário; reavaliar se o checador (M6) escrever muito em
    paralelo.

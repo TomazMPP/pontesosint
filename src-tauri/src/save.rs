@@ -1,17 +1,19 @@
 //! Saves what the webview exported (a canvas, a report) or a file of the
 //! vault where the user chooses. The webview suggests a name and one of the
-//! known extensions, or the name the file came with; the path only ever comes
-//! from the native dialog. `export_save`, the report commands and
-//! `vault_export` all go through `save`, so names are cleaned and files
-//! written in one way.
+//! known extensions, or, for a file of the vault, a name whose extension is
+//! checked against what the file is; the path only ever comes from the
+//! native dialog. `export_save`, the report commands and `vault_export` all
+//! go through `save`, so names are cleaned and files written in one way.
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::Connection;
 use tauri::AppHandle;
 use tauri::ipc::{InvokeBody, Request};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, AppResult};
+use crate::vault::{essence, extension_for, mime_from_name};
 
 /// Extensions the app exports, with the name the dialog shows.
 const KINDS: [(&str, &str); 6] = [
@@ -27,13 +29,66 @@ const MAX_NAME: usize = 120;
 
 const TITLE: &str = "Exportar: o arquivo contém dados da investigação";
 
+/// Extensions that Windows runs, installs, mounts or follows as a shortcut
+/// or a setting when the file is opened, Office files that carry macros, and
+/// the scripts and packages other systems run. A file of the vault ends in
+/// one only when the person imported it under that name.
+const EXECUTABLE: &[&str] = &[
+    "ade", "adp", "app", "appimage", "appinstaller", "application", "appref-ms", "appx", "appxbundle", "asp", "aspx",
+    "asx", "bas", "bat", "bgi", "cab", "cer", "chm", "cmd", "cnt", "com", "command", "cpl", "crt", "csh", "deb", "der",
+    "desktop", "diagcab", "dll", "dmg", "docm", "dotm", "exe", "fxp", "gadget", "grp", "hlp", "hpj", "hta", "htc", "img",
+    "inf", "ins", "iso", "isp", "its", "jar", "jnlp", "js", "jse", "ksh", "library-ms", "lnk", "mad", "maf", "mag", "mam",
+    "maq", "mar", "mas", "mat", "mau", "mav", "maw", "mcf", "mda", "mdb", "mde", "mdt", "mdw", "mdz", "msc", "msh",
+    "msh1", "msh1xml", "msh2", "msh2xml", "mshxml", "msi", "msix", "msixbundle", "msp", "mst", "msu", "ocx", "ops",
+    "osd", "pcd", "pif", "pkg", "pl", "plg", "potm", "ppam", "ppsm", "pptm", "prf", "prg", "printerexport", "ps1",
+    "ps1xml", "ps2", "ps2xml", "psc1", "psc2", "psd1", "psdm1", "psm1", "py", "pyc", "pyo", "pyw", "pyz", "pyzw", "reg",
+    "rpm", "scf", "scr", "sct", "search-ms", "searchconnector-ms", "settingcontent-ms", "sh", "shb", "shs", "sldm", "sys",
+    "theme", "themepack", "url", "vb", "vbe", "vbp", "vbs", "vhd", "vhdx", "vsmacros", "vsw", "webpnp", "website", "ws",
+    "wsb", "wsc", "wsf", "wsh", "xbap", "xlam", "xll", "xlsm", "xltm", "xnk",
+];
+
+/// What one evidence row says about a file of the vault.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stored {
+    pub mime: Option<String>,
+    pub filename: Option<String>,
+    /// `user`, `agent`, `tool` or `import`: who wrote the row.
+    pub origin: String,
+}
+
+impl Stored {
+    /// Whether the person imported the file under `name` (a drop or the
+    /// import dialog) and the row does not say the bytes are something else.
+    /// Imports take their mime from the name, so a program the person brought
+    /// in keeps its name.
+    fn imported_as(&self, name: &str, fallback: &str) -> bool {
+        let Some(filename) = self.filename.as_deref() else {
+            return false;
+        };
+        self.origin == "user"
+            && vault_name(filename, fallback) == name
+            && self.mime.as_deref().is_none_or(|mime| essence(mime) == mime_from_name(name) || fits(&extension_of(name), mime))
+    }
+}
+
+/// What bytes are when no row says what they are.
+const UNKNOWN: &str = "application/octet-stream";
+
+/// The evidence rows of the file `sha256`, removed ones too, oldest first.
+pub fn stored(conn: &Connection, sha256: &str) -> AppResult<Vec<Stored>> {
+    let mut stmt =
+        conn.prepare("SELECT mime, filename, origin FROM evidence WHERE sha256 = ?1 ORDER BY created_at, id")?;
+    let rows = stmt.query_map([sha256], |r| Ok(Stored { mime: r.get(0)?, filename: r.get(1)?, origin: r.get(2)? }))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// What is saved: a name without path and, for what the app made, a known
 /// extension with the name the dialog shows for it.
 #[derive(Debug, PartialEq)]
 pub struct Export {
     name: String,
     /// The extension and its name in the dialog. A file of the vault has none:
-    /// its name keeps the extension it came with, and nothing is added.
+    /// its name already ends in an extension that fits it.
     format: Option<(&'static str, &'static str)>,
 }
 
@@ -47,16 +102,30 @@ impl Export {
         Ok(Self { name: safe_name(name, fallback), format: Some(format) })
     }
 
-    /// A file of the vault under the name it came with. Its extension stays
-    /// when it is a plain one (letters and digits); the rest of the name is
-    /// cleaned like any other, so a long name does not lose its extension.
-    pub fn file(filename: &str, fallback: &str) -> Self {
-        let plain = |ext: &str| (1..=16).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric());
-        let name = match filename.rsplit_once('.') {
-            Some((stem, ext)) if plain(ext) => format!("{}.{ext}", safe_name(stem, fallback)),
-            _ => safe_name(filename, fallback),
-        };
-        Self { name, format: None }
+    /// A file of the vault under the name the webview asks for, given the
+    /// evidence rows of the file (`stored`). The name may come from untrusted
+    /// text, such as a page title, a URL or a username, so its extension must
+    /// fit what the rows say the bytes are. When it does not, or Windows would
+    /// run the file, the fitting extension is added: an HTML page titled
+    /// `fatura.hta` is saved as `fatura.hta.html`. Bytes of unknown type (no
+    /// mime, or `application/octet-stream`) fit only `.bin`, so `acesso.rdp`
+    /// becomes `acesso.rdp.bin`: the list of what Windows runs cannot be
+    /// complete. A name the person imported keeps its extension, even one
+    /// Windows runs, unless its row says the bytes are something else.
+    pub fn file(filename: &str, fallback: &str, stored: &[Stored]) -> Self {
+        let name = vault_name(filename, fallback);
+        let extension = extension_of(&name);
+        let mut mimes: Vec<&str> = stored.iter().filter_map(|row| row.mime.as_deref()).collect();
+        if mimes.is_empty() {
+            mimes.push(UNKNOWN);
+        }
+        let kept = stored.iter().any(|row| row.imported_as(&name, fallback))
+            || (!EXECUTABLE.contains(&extension.as_str()) && mimes.iter().any(|mime| fits(&extension, mime)));
+        if kept {
+            return Self { name, format: None };
+        }
+        let fitting = mimes.into_iter().map(extension_for).find(|ext| *ext != "bin").unwrap_or("bin");
+        Self { name: format!("{name}.{fitting}"), format: None }
     }
 
     /// The name the dialog suggests.
@@ -88,15 +157,51 @@ fn parse(header: &str) -> AppResult<Export> {
     Export::new(&field("name"), &field("extension"), "exportacao")
 }
 
-/// A file name without path, control, reserved or invisible characters.
+/// The name of a file of the vault, cleaned like any other. A plain
+/// extension (letters and digits) is kept apart, so a long name does not
+/// lose it.
+fn vault_name(filename: &str, fallback: &str) -> String {
+    let plain = |ext: &str| (1..=16).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric());
+    match filename.rsplit_once('.') {
+        Some((stem, ext)) if plain(ext) => format!("{}.{ext}", safe_name(stem, fallback)),
+        _ => safe_name(filename, fallback),
+    }
+}
+
+/// What follows the last dot of a name, in lowercase: the extension Windows
+/// goes by, whatever characters it has (`appref-ms`).
+fn extension_of(name: &str) -> String {
+    name.rsplit_once('.').map(|(_, ext)| ext.to_lowercase()).unwrap_or_default()
+}
+
+/// Whether a file ending in `extension` opens as what `mime` says it is.
+/// Bytes of unknown type fit only `bin`: an extension the app has no type
+/// for may still be one a program runs or follows (`.rdp`, `.one`, `.iqy`).
+fn fits(extension: &str, mime: &str) -> bool {
+    let mime = essence(mime);
+    extension_for(&mime) == extension || (mime != UNKNOWN && mime_from_name(&format!("a.{extension}")) == mime)
+}
+
+/// A file name without path, control, reserved or invisible characters, at
+/// most `MAX_NAME` characters, with no dot or space at either end: Windows
+/// drops them at the end anyway, so what is suggested is what gets saved.
 fn safe_name(name: &str, fallback: &str) -> String {
+    let cut: String = clean(name).chars().take(MAX_NAME).collect();
+    let trimmed = cut.trim_matches(['.', ' ']);
+    if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
+}
+
+/// Drops path, control, reserved and invisible characters and makes each
+/// run of spaces one space, so a wide gap cannot push the real extension out
+/// of sight (`fatura.pdf      .hta`). Blanks that Unicode does not call
+/// whitespace (the blank braille cell, the null notehead) count as spaces.
+fn clean(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| !c.is_control() && !invisible(*c) && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .take(MAX_NAME)
+        .map(|c| if matches!(c, '\u{2800}' | '\u{1D159}') { ' ' } else { c })
         .collect();
-    let trimmed = kept.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Characters drawn as nothing, which change how a name reads without
@@ -106,7 +211,7 @@ fn safe_name(name: &str, fallback: &str) -> String {
 /// default ignorable code points (bidi controls, zero-width characters, the
 /// byte order mark, the soft hyphen, fillers, variation selectors and tags)
 /// and the interlinear annotation marks.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
@@ -193,6 +298,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::db::Db;
     use crate::vault::Vault;
 
     fn export(name: &str, extension: &str) -> Export {
@@ -226,7 +332,7 @@ mod tests {
     fn a_name_cannot_hide_what_it_is() {
         // Shown as "fotoexe.jpg" when the override is kept.
         assert_eq!(safe_name("foto\u{202E}gpj.exe", "x"), "fotogpj.exe");
-        assert_eq!(Export::file("foto\u{202E}gpj.exe", "evidencia").file_name(), "fotogpj.exe");
+        assert_eq!(Export::file("foto\u{202E}gpj.exe", "evidencia", &[]).file_name(), "fotogpj.exe.bin");
         assert_eq!(export("relatorio\u{202E}fdp", "html").file_name(), "relatoriofdp.html");
         let hidden = [
             '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
@@ -260,6 +366,33 @@ mod tests {
     }
 
     #[test]
+    fn a_name_cannot_push_its_extension_out_of_sight() {
+        assert_eq!(safe_name("fatura.pdf      .hta", "x"), "fatura.pdf .hta");
+        assert_eq!(safe_name("a \t\u{3000}\u{00A0} b", "x"), "a b");
+        assert_eq!(safe_name("  a  .. ", "x"), "a");
+        assert_eq!(safe_name(&format!("a{}b", " ".repeat(500)), "x"), "a b");
+        assert_eq!(Export::file("fatura.pdf      .appref-ms", "evidencia", &[]).file_name(), "fatura.pdf .appref-ms.bin");
+        let photo = [row(Some("image/jpeg"), None, "tool")];
+        assert_eq!(Export::file("foto   final.jpg", "evidencia", &photo).file_name(), "foto final.jpg");
+        assert_eq!(export("Caso    Ana", "pdf").file_name(), "Caso Ana.pdf");
+    }
+
+    #[test]
+    fn a_blank_that_is_not_a_space_is_one() {
+        // The blank braille cell and the null notehead are drawn as a gap
+        // but are not whitespace, so they could push `.html` out of sight.
+        let gap = "\u{2800}".repeat(40);
+        assert_eq!(safe_name(&format!("fatura.pdf{gap}.html"), "x"), "fatura.pdf .html");
+        assert_eq!(safe_name("a\u{2800} \u{1D159}\u{1D159}b", "x"), "a b");
+        assert_eq!(safe_name("\u{2800}a\u{1D159}", "x"), "a");
+        assert_eq!(safe_name("\u{2800}", "x"), "x");
+        assert_eq!(safe_name("⠓⠑⠇⠇⠕⠀⠺⠕⠗⠇⠙", "x"), "⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙", "braille text stays");
+        let page = [row(Some("text/html"), None, "agent")];
+        assert_eq!(vault_file(&format!("fatura.pdf{gap}.html"), &page), "fatura.pdf.html");
+        assert_eq!(export(&format!("fatura.pdf{gap}"), "html").file_name(), "fatura.pdf.html");
+    }
+
+    #[test]
     fn report_names_hold_no_path() {
         assert_eq!(export("Perfil-Ana-v1", "pdf").file_name(), "Perfil-Ana-v1.pdf");
         assert_eq!(export("../..\\C:a\n", "md").file_name(), "Ca.md");
@@ -269,7 +402,8 @@ mod tests {
 
     #[test]
     fn a_vault_file_keeps_its_name_and_extension() {
-        let file = |name: &str| Export::file(name, "evidencia").file_name();
+        // Files the person imported, whose rows take the mime from the name.
+        let file = |name: &str| vault_file(name, &[row(Some(mime_from_name(name)), Some(name), "user")]);
         assert_eq!(file("foto.JPG"), "foto.JPG");
         assert_eq!(file("captura.de.tela.png"), "captura.de.tela.png");
         assert_eq!(file("LEIAME"), "LEIAME");
@@ -287,12 +421,124 @@ mod tests {
     #[test]
     fn a_vault_file_is_written_where_the_dialog_said() {
         let dir = tempfile::tempdir().unwrap();
-        let photo = Export::file("foto.jpg", "evidencia");
+        let photo = Export::file("foto.jpg", "evidencia", &[]);
         for name in ["foto.jpg", "sem extensao", "outra.png"] {
             write(&dir.path().join(name), &photo, b"jpg", || Ok(())).unwrap();
             assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), b"jpg");
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    fn row(mime: Option<&str>, filename: Option<&str>, origin: &str) -> Stored {
+        Stored { mime: mime.map(Into::into), filename: filename.map(Into::into), origin: origin.into() }
+    }
+
+    fn vault_file(requested: &str, stored: &[Stored]) -> String {
+        Export::file(requested, "evidencia", stored).file_name()
+    }
+
+    #[test]
+    fn a_title_cannot_choose_the_extension() {
+        let page = [row(Some("text/html"), None, "agent")];
+        assert_eq!(vault_file("fatura.hta", &page), "fatura.hta.html");
+        assert_eq!(vault_file("fatura.HTA", &page), "fatura.HTA.html");
+        assert_eq!(vault_file("fatura.pdf", &page), "fatura.pdf.html");
+        assert_eq!(vault_file("fatura.hta.html", &page), "fatura.hta.html");
+        assert_eq!(vault_file("pagina.htm", &page), "pagina.htm");
+        // A URL is the title of a capture that is not a page.
+        let download = [row(Some("application/octet-stream"), None, "agent")];
+        assert_eq!(vault_file("https://evil.example/fatura.scr", &download), "httpsevil.examplefatura.scr.bin");
+        assert_eq!(vault_file("foto.png", &download), "foto.png.bin");
+        assert_eq!(vault_file("dados.xyz", &download), "dados.xyz.bin");
+        assert_eq!(vault_file("dados.bin", &download), "dados.bin");
+        let photo = [row(Some("IMAGE/PNG"), None, "tool")];
+        assert_eq!(vault_file("perfil.exe", &photo), "perfil.exe.png");
+        assert_eq!(vault_file("perfil.png", &photo), "perfil.png");
+        // The first type the app knows names what is added.
+        let both = [row(Some("application/x-unknown"), None, "tool"), row(Some("application/json"), None, "tool")];
+        assert_eq!(vault_file("resposta.js", &both), "resposta.js.json");
+        assert_eq!(vault_file("resposta.json", &both), "resposta.json");
+    }
+
+    #[test]
+    fn a_name_never_ends_in_what_windows_runs() {
+        // Windows drops dots and spaces at the end, which would expose `.hta`.
+        assert_eq!(vault_file("a.hta.", &[]), "a.hta.bin");
+        assert_eq!(vault_file("a.hta . .", &[]), "a.hta.bin");
+        assert_eq!(vault_file("a.Exe", &[]), "a.Exe.bin");
+        let pdf = [row(Some("application/pdf"), None, "tool")];
+        assert_eq!(vault_file("fatura.pdf      .hta", &pdf), "fatura.pdf.hta.pdf");
+        // Extensions with a dash, and one made by cutting a long name.
+        assert_eq!(vault_file("x.appref-ms", &[]), "x.appref-ms.bin");
+        assert_eq!(vault_file("x.settingcontent-ms", &pdf), "x.settingcontent-ms.pdf");
+        let stem = "x".repeat(MAX_NAME - 4);
+        assert_eq!(vault_file(&format!("{stem}.hta-{}", "y".repeat(10)), &[]), format!("{stem}.hta.bin"));
+        for ext in ["exe", "scr", "bat", "cmd", "com", "js", "vbs", "wsf", "ps1", "msi", "lnk", "url", "jar", "chm"] {
+            assert_eq!(vault_file(&format!("a.{ext}"), &[]), format!("a.{ext}.bin"), "{ext}");
+        }
+        // A tool or the agent never names a file that Windows runs.
+        let named_by_a_tool = [row(Some("application/octet-stream"), Some("setup.exe"), "tool")];
+        assert_eq!(vault_file("setup.exe", &named_by_a_tool), "setup.exe.bin");
+        assert!(EXECUTABLE.iter().all(|ext| *ext == ext.to_lowercase()));
+    }
+
+    #[test]
+    fn bytes_of_unknown_type_take_no_extension_from_the_name() {
+        // None of these is on the list, and each opens as more than data: a
+        // remote desktop connection, a OneNote notebook, an Excel web query.
+        let unknown = [row(Some("application/octet-stream"), None, "agent")];
+        let untyped = [row(None, None, "tool")];
+        for stored in [&unknown[..], &untyped[..], &[]] {
+            for ext in ["rdp", "one", "iqy", "slk", "xyz"] {
+                assert_eq!(vault_file(&format!("acesso.{ext}"), stored), format!("acesso.{ext}.bin"), "{ext}");
+            }
+            assert_eq!(vault_file("acesso.bin", stored), "acesso.bin");
+            assert_eq!(vault_file("LEIAME", stored), "LEIAME.bin");
+        }
+        // The person's own file keeps the name it came with.
+        let own = [row(Some("application/octet-stream"), Some("acesso.rdp"), "user")];
+        assert_eq!(vault_file("acesso.rdp", &own), "acesso.rdp");
+        assert_eq!(vault_file("LEIAME", &[row(Some("application/octet-stream"), Some("LEIAME"), "user")]), "LEIAME");
+    }
+
+    #[test]
+    fn a_file_the_person_imported_keeps_its_name() {
+        let setup = [row(Some("application/octet-stream"), Some("setup.exe"), "user")];
+        assert_eq!(vault_file("setup.exe", &setup), "setup.exe");
+        assert_eq!(vault_file("outro.exe", &setup), "outro.exe.bin");
+        assert_eq!(vault_file("script.js", &[row(None, Some("script.js"), "user")]), "script.js");
+        assert_eq!(vault_file("foto.JPG", &[row(Some("image/jpeg"), Some("foto.JPG"), "user")]), "foto.JPG");
+        let sheet = [row(Some("application/octet-stream"), Some("planilha.ods"), "user")];
+        assert_eq!(vault_file("planilha.ods", &sheet), "planilha.ods");
+        // Its row says the bytes are a picture.
+        assert_eq!(vault_file("foto.exe", &[row(Some("image/png"), Some("foto.exe"), "user")]), "foto.exe.png");
+        // The same bytes, also captured as a page.
+        let both = [row(Some("text/html"), None, "agent"), row(Some("application/octet-stream"), Some("p.exe"), "user")];
+        assert_eq!(vault_file("p.exe", &both), "p.exe");
+        assert_eq!(vault_file("p.hta", &both), "p.hta.html");
+    }
+
+    #[test]
+    fn reads_what_the_rows_of_a_file_say() {
+        let db = Db::open_in_memory().unwrap();
+        db.migrate().unwrap();
+        let (sha, other) = ("a".repeat(64), "b".repeat(64));
+        let sql = format!(
+            "INSERT INTO evidence (id, kind, title, collected_at, sha256, mime, filename, origin, created_at, updated_at, deleted_at)
+             VALUES ('e2', 'other', 'B', '2026', '{sha}', 'application/octet-stream', 'setup.exe', 'user', '2026-02', '2026-02', '2026-03'),
+                    ('e1', 'webpage', 'A', '2026', '{sha}', 'text/html', NULL, 'agent', '2026-01', '2026-01', NULL),
+                    ('e3', 'image', 'C', '2026', '{other}', 'image/png', NULL, 'tool', '2026-01', '2026-01', NULL);"
+        );
+        db.with_conn(|c| Ok(c.execute_batch(&sql)?)).unwrap();
+        let rows = db.with_conn(|c| stored(c, &sha)).unwrap();
+        assert_eq!(
+            rows,
+            [
+                row(Some("text/html"), None, "agent"),
+                row(Some("application/octet-stream"), Some("setup.exe"), "user"),
+            ]
+        );
+        assert!(db.with_conn(|c| stored(c, &"c".repeat(64))).unwrap().is_empty());
     }
 
     #[test]

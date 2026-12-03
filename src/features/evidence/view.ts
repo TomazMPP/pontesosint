@@ -60,9 +60,57 @@ export function vaultMessage(error: unknown): string {
   return VAULT_MESSAGES.find(([part]) => text.includes(part))?.[1] ?? text;
 }
 
+const EXTENSIONS = new Map<string, string>([
+  ["text/html", "html"],
+  ["application/xhtml+xml", "html"],
+  ["text/plain", "txt"],
+  ["text/markdown", "md"],
+  ["text/csv", "csv"],
+  ["image/svg+xml", "svg"],
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+  ["image/bmp", "bmp"],
+  ["image/tiff", "tif"],
+  ["image/heic", "heic"],
+  ["application/pdf", "pdf"],
+  ["multipart/related", "mhtml"],
+  ["message/rfc822", "eml"],
+  ["application/warc", "warc"],
+  ["application/msword", "doc"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["video/mp4", "mp4"],
+  ["video/webm", "webm"],
+  ["audio/mpeg", "mp3"],
+  ["application/zip", "zip"],
+  ["application/json", "json"],
+  ["application/xml", "xml"],
+  ["text/xml", "xml"],
+]);
+
+/**
+ * The extension for what a mime type says the bytes are; `bin` when none fits. Markup gets its own,
+ * a script never does: other text is `txt`. Mirrors `extension_for` in src-tauri/src/vault.rs.
+ */
+export function extensionFor(mime: string | null): string {
+  const type = (mime ?? "").split(";")[0].trim().toLowerCase();
+  const known = EXTENSIONS.get(type);
+  if (known) return known;
+  if (type.endsWith("+json")) return "json";
+  if (type.endsWith("+xml")) return "xml";
+  return type.startsWith("text/") ? "txt" : "bin";
+}
+
+/**
+ * The name an exported file is offered under. A file that came with a name keeps it; anything
+ * else is named after its title, which may come from a page, a URL or a username, so the
+ * extension comes from the mime and never from the title. The app checks the name again.
+ */
 export function exportName(e: { filename: string | null; title: string; mime: string | null }): string {
   if (e.filename) return e.filename;
-  return viewerKind(e.mime) === "text" ? `${e.title}.txt` : e.title;
+  return `${e.title}.${extensionFor(e.mime)}`;
 }
 
 // ----------------------------------------------------------------------- form

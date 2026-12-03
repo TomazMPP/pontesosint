@@ -71,6 +71,50 @@ pub fn mime_from_name(name: &str) -> &'static str {
     }
 }
 
+/// The extension for what a mime type says the bytes are, the other way of
+/// `mime_from_name`; `bin` when no extension fits. Markup gets its own
+/// extension, a script never does: other text is `txt`. Mirrors
+/// `extensionFor` in src/features/evidence/view.ts.
+pub fn extension_for(mime: &str) -> &'static str {
+    match essence(mime).as_str() {
+        "text/html" | "application/xhtml+xml" => "html",
+        "text/plain" => "txt",
+        "text/markdown" => "md",
+        "text/csv" => "csv",
+        "image/svg+xml" => "svg",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "image/tiff" => "tif",
+        "image/heic" => "heic",
+        "application/pdf" => "pdf",
+        "multipart/related" => "mhtml",
+        "message/rfc822" => "eml",
+        "application/warc" => "warc",
+        "application/msword" => "doc",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "audio/mpeg" => "mp3",
+        "application/zip" => "zip",
+        "application/json" => "json",
+        "application/xml" | "text/xml" => "xml",
+        m if m.ends_with("+json") => "json",
+        m if m.ends_with("+xml") => "xml",
+        m if m.starts_with("text/") => "txt",
+        _ => "bin",
+    }
+}
+
+/// A mime type without its parameters, in lowercase: `text/html` of
+/// `Text/HTML; charset=utf-8`.
+pub fn essence(mime: &str) -> String {
+    mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
+}
+
 fn valid_hash(h: &str) -> bool {
     h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
@@ -233,6 +277,39 @@ mod tests {
     use std::sync::Barrier;
 
     use super::*;
+
+    #[test]
+    fn a_mime_type_gives_the_extension_that_fits() {
+        let cases = [
+            ("text/html", "html"),
+            ("text/html; charset=UTF-8", "html"),
+            ("application/xhtml+xml", "html"),
+            ("TEXT/PLAIN", "txt"),
+            ("text/javascript", "txt"),
+            ("text/x-script.python", "txt"),
+            ("application/json", "json"),
+            ("application/ld+json", "json"),
+            ("application/xml", "xml"),
+            ("application/rss+xml", "xml"),
+            ("image/svg+xml", "svg"),
+            ("image/jpeg", "jpg"),
+            ("application/pdf", "pdf"),
+            ("multipart/related", "mhtml"),
+            ("application/javascript", "bin"),
+            ("application/x-msdownload", "bin"),
+            ("application/hta", "bin"),
+            ("application/octet-stream", "bin"),
+            ("", "bin"),
+        ];
+        for (mime, ext) in cases {
+            assert_eq!(extension_for(mime), ext, "{mime}");
+        }
+        // Every mime the app gives a file name maps back to an extension of it.
+        for name in ["a.png", "a.jpeg", "a.tiff", "a.svg", "a.log", "a.htm", "a.mht", "a.docx", "a.mp3", "a.zip"] {
+            let mime = mime_from_name(name);
+            assert_eq!(mime_from_name(&format!("a.{}", extension_for(mime))), mime, "{name}");
+        }
+    }
 
     #[test]
     fn put_is_idempotent_and_read_verifies() {
