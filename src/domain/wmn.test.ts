@@ -18,6 +18,13 @@ describe("account of a WhatsMyName entry", () => {
     expect(account("Arch Linux GitLab")?.platform).toBe("arch-linux-gitlab");
   });
 
+  it("drops accents from Latin letters only", () => {
+    expect(account("Fórum Exemplo")?.platform).toBe("forum-exemplo");
+    expect(account("Música & Vídeo")?.platform).toBe("musica-video");
+    expect(account("Военное обозрение")?.platform).toBe("военное-обозрение");
+    expect(account("Мой Сайт")?.platform).toBe("мой-сайт");
+  });
+
   it("puts the server in the handle of a federated account", () => {
     expect(account("Fosstodon.org (Mastodon Instance)", "https://fosstodon.org/@ana")).toMatchObject({
       platform: "mastodon",

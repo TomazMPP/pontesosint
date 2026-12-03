@@ -65,9 +65,16 @@ const PLATFORM: Record<string, string> = {
   X: "x",
 };
 
-/** Letters of any script stay: an ASCII slug of a Cyrillic name would be empty. */
+/**
+ * Letters of any script stay, since an ASCII slug of a Cyrillic name would be
+ * empty. Accents come off Latin letters only ("Fórum" -> "forum"): in other
+ * scripts a mark can make a different letter (й is not и).
+ */
 function slug(name: string): string {
   return name
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-|-$/g, "");
