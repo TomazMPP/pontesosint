@@ -585,8 +585,10 @@ ferramentas.
   começar (seção 6, "Alvo da sessão"). O código manda como `baseVersion` a
   versão que o agente viu por último, na última chamada `canvas_read` ou
   `canvas_apply` da sessão que deu certo, e executa o lote de forma atômica;
-  conflito de versão devolve o canvas atual ao agente. `highlight` e `focus`
-  não mudam a versão vista.
+  conflito de versão devolve o canvas atual ao agente. Só conta o que o modelo
+  já recebeu: uma leitura ou um conflito da mesma resposta não, porque ele
+  escreveu o lote antes de vê-los; um lote dele que passou, sim. `highlight` e
+  `focus` não mudam a versão vista.
 - `connect` cria relação pendente (`hypothesis`, `inference` ou `claim`),
   nunca `fact`.
 - O agente não remove nós, não esconde nem retrata relações, não move nós

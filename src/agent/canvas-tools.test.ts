@@ -124,6 +124,40 @@ describe("a canvas session", () => {
     expect((await listNodes(h.db, canvasId)).length).toBe(2);
   });
 
+  describe("counts as seen only what the model got back before it asked", () => {
+    /** The person adds a record, and then the model answers with these calls. */
+    const meanwhile =
+      (id: () => string, ...turn: [string, unknown][]): Turn =>
+      async (req, onEvent) => {
+        await canvasBus(h.db, canvasId).run("Pôr", [addNodes(id()) as never]);
+        return calls(turn)(req, onEvent);
+      };
+
+    it("refuses every batch of an answer written before the canvas changed", async () => {
+      const cris = await member("Cris");
+      const turn = meanwhile(() => bia, apply(addNodes(ana)), apply(addNodes(cris)));
+      const runId = await organize(calls([read]), turn, says("Pronto."));
+      const [, first, second] = await parsed(runId);
+      expect(first).toMatchObject({ ok: false, error: "version_conflict" });
+      expect(second).toMatchObject({ ok: false, error: "version_conflict" });
+      expect((await listNodes(h.db, canvasId)).map((n) => n.ref_id)).toEqual([bia]);
+    });
+
+    it("does not count a read of the same answer", async () => {
+      const runId = await organize(calls([read]), meanwhile(() => bia, read, apply(addNodes(ana))), says("Pronto."));
+      const [, again, batch] = await parsed(runId);
+      expect(again).toMatchObject({ canvas: { nodes: [{ refId: bia }] } });
+      expect(batch).toMatchObject({ ok: false, error: "version_conflict" });
+    });
+
+    it("lets its own batches of one answer follow one another", async () => {
+      const runId = await organize(calls([read]), calls([apply(addNodes(ana)), apply(addNodes(bia))]), says("Pronto."));
+      const [, one, two] = await parsed(runId);
+      expect(one).toMatchObject({ ok: true, version: 1 });
+      expect(two).toMatchObject({ ok: true, version: 2 });
+    });
+  });
+
   it("drops highlight and focus when nobody has the canvas open, and shows them when somebody does", async () => {
     await canvasBus(h.db, canvasId).run("Pôr Ana", [addNodes(ana) as never]);
     const [node] = await listNodes(h.db, canvasId);

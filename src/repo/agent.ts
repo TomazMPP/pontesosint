@@ -500,15 +500,24 @@ export async function listToolCalls(db: SqlDriver, runId: string): Promise<Agent
   return rows.map(parseCall);
 }
 
-/** The latest call of these tools that ended well, in any run of the session. */
-export async function lastOkCall(db: SqlDriver, sessionId: string, tools: string[]): Promise<AgentToolCall | null> {
+/**
+ * The latest call of these tools that ended well, in any run of the session.
+ * `skip` leaves out the calls of one step, such as the answer being carried out.
+ */
+export async function lastOkCall(
+  db: SqlDriver,
+  sessionId: string,
+  tools: string[],
+  skip?: { runId: string; step: number },
+): Promise<AgentToolCall | null> {
   if (tools.length === 0) return null;
   const row = await one<ToolCallRow>(
     db,
     `SELECT c.* FROM agent_tool_call c JOIN agent_run r ON r.id = c.run_id
      WHERE r.session_id = ? AND c.status = 'ok' AND c.tool IN (${tools.map(() => "?").join(", ")})
+       AND NOT (c.run_id = ? AND c.step = ?)
      ORDER BY c.finished_at DESC, c.id DESC LIMIT 1`,
-    [sessionId, ...tools],
+    [sessionId, ...tools, skip?.runId ?? "", skip?.step ?? -1],
   );
   return row && parseCall(row);
 }

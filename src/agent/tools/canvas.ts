@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import type { SqlDriver } from "@/lib/db/driver";
-import { anyNotByPerson, anyTouchedByMachine, lastOkCall } from "@/repo/agent";
+import { anyNotByPerson, anyTouchedByMachine, lastOkCall, listToolCalls, type AgentToolCall } from "@/repo/agent";
 import { agentCanvasRequest, applyAgentCanvas, readCanvasForAgent, type AgentCanvasView } from "@/repo/canvas-agent";
 import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
 import { sessionCanvas } from "./scope";
@@ -48,16 +48,31 @@ function forModel(view: AgentCanvasView, extra: Record<string, unknown> = {}): s
   });
 }
 
-/** The version the agent saw last in this session, by its own reads and writes. */
-async function seenVersion(ctx: ToolCtx): Promise<number | undefined> {
-  const call = await lastOkCall(ctx.db, ctx.sessionId, CANVAS_TOOL_NAMES);
-  if (!call?.output) return undefined;
+/** What a canvas call gave the model, as far as the version goes. */
+function outputOf(call: AgentToolCall): { ok?: unknown; version?: unknown } {
   try {
-    const { version } = JSON.parse(call.output.text) as { version?: unknown };
-    return typeof version === "number" ? version : undefined;
+    return call.output ? (JSON.parse(call.output.text) as { ok?: unknown; version?: unknown }) : {};
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+/**
+ * The version the agent saw last in this session, by its own reads and writes.
+ * The other results of the answer being carried out reach the model only after
+ * it, so they do not count; its own batches that went through do, since the
+ * next one was written to follow them.
+ */
+async function seenVersion(ctx: ToolCtx): Promise<number | undefined> {
+  const own = await listToolCalls(ctx.db, ctx.runId);
+  const step = own.find((c) => c.id === ctx.toolCallId)?.step;
+  if (step === undefined) throw new Error("Chamada sem registro no run.");
+  const applied = own
+    .filter((c) => c.step === step && c.tool === "canvas_apply" && c.status === "ok" && outputOf(c).ok === true)
+    .at(-1);
+  const call = applied ?? (await lastOkCall(ctx.db, ctx.sessionId, CANVAS_TOOL_NAMES, { runId: ctx.runId, step }));
+  const version = call ? outputOf(call).version : undefined;
+  return typeof version === "number" ? version : undefined;
 }
 
 const canvasRead = agentTool({
