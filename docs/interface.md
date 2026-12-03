@@ -316,7 +316,11 @@ quando ele fecha (`panel-store.ts`).
   linha do grupo começa por "Nome de usuário" e diz quantos pedidos, quantos
   sites, quantos responderam, como terminaram (por exemplo "HTTP 404" ou "sem
   resposta", com a contagem de cada), os bytes enviados e recebidos e a data.
-  Um pedido sem resposta registrada diz "aguardando resposta".
+  Um pedido sem resposta registrada diz "aguardando resposta" só enquanto a
+  execução está rodando. Em qualquer outro status, inclusive esperando
+  aprovação, diz "resposta não registrada": a linha ficou de uma queda ou de
+  um encerramento forçado, e nada mais vai chegar (`egressStatus` em
+  `src/features/agent/format.ts`).
 - **Links** do modelo mostram o domínio completo e só abrem por clique.
 
 Restaurar um backup (Configurações) espera o agente. Com uma execução rodando ou um
@@ -576,9 +580,15 @@ Afirmações (`StatementSection.tsx`, `StatementMenu.tsx`):
 - Menu da linha: Aceitar, Rejeitar, Editar, "Promover a fato" (só numa
   afirmação aceita que ainda não é fato), "Retratar…" e "Excluir…". Uma
   retratada tem Restaurar.
-- Promover mostra as evidências a favor e contra e lembra: "Um fato é
-  verificado por você com evidência. A decisão fica no histórico." Só o
-  usuário promove; o audit grava `promote`.
+- Promover pede confirmação no diálogo nativo (`factReminder` em
+  `statement.ts`). O lembrete vem primeiro: "Um fato é verificado por você
+  com evidência. A decisão fica no histórico." Depois, numa linha em branco,
+  a afirmação entre aspas ("Afirmação: “…”"), as evidências contra e por
+  fim as evidências a favor. Cada linha diz quantas são e cita até cinco
+  títulos entre aspas, cada um cortado em 150 caracteres, com "e mais N"
+  para o resto, ou diz "nenhuma". Assim uma afirmação ou um título longo
+  não tira do diálogo as evidências contra. Só o usuário promove; o audit
+  grava `promote`.
 - Retratar exige motivo: "Informe o motivo. Ele fica no histórico."
 - Nos formulários, Ctrl/⌘+Enter salva (`FormBody.tsx`).
 - O histórico vem do `audit_log` (`entityHistory`).
@@ -651,7 +661,15 @@ Ver e citar:
   confiabilidade, coleta, publicação, ferramenta, origem, arquivo, formato e
   SHA-256) e as entidades ligadas, com "Desligar".
 - "Verificar e exportar" confere o hash e salva uma cópia: "Arquivo exportado.
-  O hash confere."
+  O hash confere." O diálogo sugere o nome do arquivo, ou o título mais a
+  extensão do tipo (`exportName` em `view.ts`). Página, XML, SVG, página
+  salva e e-mail saem como `.txt`, para abrir como texto: uma página com
+  título `perfil.html` é oferecida como `perfil.html.txt`. O arquivo que a
+  pessoa importou mantém o nome com que entrou. No Windows, o arquivo cujos
+  bytes vieram de fora (capturado pelo agente ou por uma ferramenta) ganha a
+  marca de origem, como um download do navegador; o Office o abre no Modo
+  de Exibição Protegido. A tela não mostra a marca, e uma falha ao gravá-la
+  não impede a exportação ([decisoes.md](decisoes.md), ADR-015).
 - O visualizador (`EvidenceViewer.tsx`) mostra imagem por `blobUrl` e texto ou
   marcação como texto puro. Outro tipo diz que não abre aqui e pede para
   exportar.
@@ -727,7 +745,14 @@ similares ([agente.md](agente.md), seção 7).
    botão torna ativa a investigação dela (ou a base global, se a sessão não tem
    investigação), e a dica diz isso. Só uma investigação aberta pode ser a
    ativa: para uma sessão de investigação encerrada, arquivada ou excluída, o
-   bloco diz isso no lugar do botão, e o pedido só pode ser rejeitado ali. O
+   bloco diz isso no lugar do botão, e o pedido só pode ser rejeitado ali.
+   Como a fila pode ser mais velha que uma mudança feita em outra tela, o
+   botão relê a investigação antes de abrir. Se ela já não está aberta, ou
+   não existe mais, nada muda (nem a investigação ativa, nem o painel) e um
+   aviso diz "A sessão não abriu no painel", com a mesma nota do bloco
+   (por exemplo "Investigação encerrada: reabra-a para aprovar, ou rejeite o
+   pedido aqui."). Se a leitura falha, o aviso é "Não foi possível abrir a
+   sessão". O
    cartão mostra a mesma nota ao lado de um Aprovar desligado e esconde
    Editar: a nota diz reabrir a investigação (ou restaurá-la, se foi
    excluída) para aprovar. Desligado, o Aprovar continua na ordem de
@@ -763,6 +788,25 @@ Regra do escopo, citada como está:
 
 Confirmações destrutivas usam o diálogo nativo do sistema (`ipc.confirm`,
 comando `native_confirm`), que o conteúdo do webview não consegue imitar.
+O valor que veio de fora (nome de entidade, título de evidência ou de
+investigação, texto de uma afirmação) entra entre aspas curvas e passa por
+`quote` (`src/lib/confirm.ts`): numa linha só, com o que ninguém vê escrito
+como `[U+202E]` e cortado em 400 caracteres com "…", sem partir um marcador.
+A frase diz o que vai acontecer antes do valor, e o aviso vem depois:
+
+- "Excluir “Ana Souza”? O registro sai das listas e da busca, e você pode
+  restaurá-lo depois." (entidade);
+- "Excluir “…”? A exclusão apaga a afirmação e não pode ser desfeita. Para
+  corrigir e manter o registro, retrate." (afirmação);
+- "Remover a citação de “…”? A evidência continua guardada e a remoção fica
+  no histórico.";
+- "A evidência “…” sai das listas e da busca. … O arquivo fica no cofre e a
+  exclusão pode ser desfeita.";
+- "Excluir “…”? Você pode restaurá-la depois. As entidades continuam na base
+  global." (investigação).
+
+O diálogo nativo ainda corta o texto inteiro em 4.000 caracteres, guardando o
+começo e o fim (ver [arquitetura.md](arquitetura.md), seção 3).
 
 ### 3.5 Decidir duplicata e merge
 
@@ -1004,6 +1048,9 @@ Implementado em `src/components/domain/data-table.tsx`:
   alterna, Ctrl+A seleciona tudo, Esc limpa.
 - `BatchBar` aparece com duas linhas ou mais e anuncia a contagem por
   `aria-live`.
+- Tamanhos de arquivo (`formatBytes` em `src/lib/utils.ts`), nesta e nas
+  outras telas, usam a vírgula decimal: "2,0 KB", "10 KB", "1023 KB". Abaixo
+  de 10 levam uma casa decimal, e não há separador de milhar.
 - Sem virtualização: as listas vêm limitadas do repositório
   (`listEntities` limita a 500 por padrão; Evidências mostra até 1000).
 - Ações em lote existentes: Aceitar e Rejeitar (Revisão); Excluir,
@@ -1072,6 +1119,10 @@ Implementado:
 - Atalhos têm caminho alternativo pela paleta e pelos botões.
 - `Field` liga rótulo, dica e erro ao controle (`aria-describedby`,
   `aria-invalid`).
+- O seletor de entidade (`entity-picker.tsx`), com uma entidade escolhida e
+  um rótulo (de `Field` ou `aria-label`), junta os dois no nome do botão
+  (`aria-labelledby`): o leitor de tela lê "Outra entidade @ana GitHub". Sem
+  escolha, o nome é só o rótulo; sem rótulo, o que o botão mostra.
 
 Planejado:
 

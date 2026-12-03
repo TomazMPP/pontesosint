@@ -472,19 +472,41 @@ Nome de um arquivo exportado do cofre (`vault_export`). O nome vem de
 página, URL, nome de usuário). Por isso a extensão segue `mime`, não o título:
 
 - `exportName` (`src/features/evidence/view.ts`) sugere `filename` como
-  está, ou `title` mais a extensão do `mime` (`extensionFor`; `bin` quando
-  nenhuma serve).
-- O Rust confere de novo. `save::stored` lê `mime`, `filename` e `origin` de
-  todas as linhas de `evidence` com aquele `sha256`, inclusive as removidas.
-  Se a extensão do nome não combina com nenhum `mime`, ou se é uma que o
-  Windows executa (lista `EXECUTABLE` em `src-tauri/src/save.rs`), o Rust
-  acrescenta a extensão do `mime` ou `.bin`: uma página HTML com título
-  `fatura.hta` sai como `fatura.hta.html`.
+  está, ou `title` mais a extensão de `exportExtension`: a do `mime`
+  (`extensionFor`; `bin` quando nenhuma serve), mas `txt` para conteúdo
+  ativo (`isActive`): `text/html`, `application/xml`, `text/xml`, todo tipo
+  terminado em `+xml` (XHTML, SVG, RSS), `multipart/related` (MHTML) e
+  `message/rfc822` (EML). Assim uma página abre como texto e não roda nada.
+- O Rust confere de novo, com as mesmas regras (`save::active` e
+  `save::export_extension`). `save::stored` lê `mime`, `filename` e `origin`
+  de todas as linhas de `evidence` com aquele `sha256`, inclusive as
+  removidas. Se a extensão do nome não combina com nenhum `mime`, ou se é
+  uma que o Windows executa (lista `EXECUTABLE` em `src-tauri/src/save.rs`),
+  o Rust acrescenta a extensão que cabe (`save::fitting_extension`) ou
+  `.bin`: uma página HTML com título `fatura.hta` sai como `fatura.hta.txt`,
+  e uma com título `perfil.html` como `perfil.html.txt`.
 - Sem `mime`, ou com `application/octet-stream`, só `.bin` combina:
   `acesso.rdp` sai como `acesso.rdp.bin`.
 - Exceção: uma linha com `origin = 'user'` e o mesmo `filename` (o arquivo que
-  a pessoa importou) mantém o nome, mesmo executável, desde que o `mime` não
-  diga outra coisa. O `mime` dela veio do próprio nome.
+  a pessoa importou) mantém o nome, mesmo executável ou de conteúdo ativo
+  (`pagina.html`), desde que o `mime` não diga outra coisa. O `mime` dela
+  veio do próprio nome.
+- Marca de origem: no Windows, o arquivo exportado ganha o fluxo
+  `Zone.Identifier` com `ZoneId=3`, sem URL, quando alguma linha com aquele
+  `sha256` tem `origin` diferente de `user` (`agent`, `tool` ou `import`),
+  ou quando nenhuma linha fala dele (`save::from_outside`). Linhas removidas
+  e de outras investigações contam. O arquivo da própria pessoa, sem linha
+  de fora, sai sem marca.
+
+A exportação da investigação (`src-tauri/src/export.rs`) segue a mesma regra
+de outro jeito: cada evidência sai como `arquivos/<sha256>.<ext>`, com
+`fitting_extension` sobre o `mime` de todas as linhas, sem olhar `filename`.
+Uma página que a pessoa importou sai ali como `.txt`. A marca de origem vale
+para as evidências. Um relatório exportado ou uma imagem de relatório só a
+ganha quando uma linha de evidência com o mesmo `sha256` veio de fora (um
+PNG capturado que o relatório mostra), mesmo removida ou de outra
+investigação. A imagem do canvas, `investigacao.json` e `SHA256SUMS` saem
+sem marca. Decisão no ADR-015 de [decisoes.md](decisoes.md).
 
 Antes disso, `safe_name` limpa o nome: tira separadores de caminho,
 caracteres de controle, reservados e invisíveis, junta cada sequência de
@@ -626,7 +648,11 @@ pedido, com o `tool_call_id` da chamada:
   larga ao parar também é preenchido, com o que chegou até ali. Se o site não
   respondeu, `http_status` fica nulo e `bytes_in = 0` ("sem resposta" no
   registro da sessão). Com `bytes_in` ainda nulo, a tela diz "aguardando
-  resposta".
+  resposta" só enquanto a execução está `running`. Em qualquer outro status,
+  inclusive esperando aprovação, diz "resposta não registrada": o Rust só
+  grava um pedido com a execução em andamento, e uma linha assim ficou de
+  uma queda ou de um encerramento forçado (`egressStatus` em
+  `src/features/agent/format.ts`, a mesma regra para todo `kind`).
 - No orçamento, a busca inteira conta como uma chamada de rede, por mais sites
   que consulte. `network_calls` sobe só no primeiro pedido da chamada, e a
   conta do limite soma cada `search` e `fetch` mais as chamadas distintas de
@@ -909,11 +935,15 @@ de `match_judgement` em `audit_log`). Um leitor só faz essa leitura:
 A Revisão e o relatório inicial (`src/repo/report-initial.ts`) usam o mesmo.
 O nome do sinal também tem um lugar só: `signalName` em
 `src/domain/signals.ts`. O sinal de uma máquina aparece como relatado, sem
-verificação: "Mesmo avatar, relatado pelo agente", ou "Relatado pelo agente"
-quando não tem tipo. Um tipo que só a comparação calcula (por exemplo
+verificação. Um tipo que só a comparação calcula (por exemplo
 `same_username` ou `location_conflict`), quando relatado, é gravado como
-`manual`. Testes: "names who wrote each signal down, from the audit" em
-`src/repo/matches.test.ts` e `src/domain/signals.test.ts`.
+`manual` (`signalFrom` em `src/repo/matches.ts`), e o sinal `manual` de uma
+máquina se chama "Relatado pelo agente" ou "Relatado por uma ferramenta".
+Um tipo fora dessa lista levaria o nome antes ("other city, relatado por
+uma ferramenta"), mas nenhuma máquina relata um hoje: o agente só manda
+`same_username` ou um sinal sem tipo. Testes: "names who wrote each signal
+down, from the audit" em `src/repo/matches.test.ts` e
+`src/domain/signals.test.ts`.
 
 ### Como funciona
 

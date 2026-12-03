@@ -1,6 +1,6 @@
 # Agente de IA
 
-Especificação do M7. Estado em 2026-12-02: existem a parte do Rust (proxy do
+Especificação do M7. Estado em 2026-12-03: existem a parte do Rust (proxy do
 modelo, busca web, leitura de URL, registro de saída, orçamento de rede e
 taint), o runtime em TypeScript (loop, provedores, ferramentas, política e fila
 de aprovação, em `src/agent/`) e as telas em `src/features/agent/` (painel,
@@ -418,7 +418,7 @@ interface ToolOutput {
 interface ApprovalSpec {
   kind: ApprovalKind;
   title: string; // montado pelo nosso código, nunca pelo modelo
-  why: "class" | "taint" | "budget" | "policy";
+  why: "class" | "taint" | "policy";
   critical: boolean; // true: também pede native_confirm
   diff?: { before: unknown; after: unknown };
   egress?: { recipient: string; payload: string }; // exatamente o que sai, e para quem
@@ -433,6 +433,10 @@ type ApprovalDecision =
 
 `ToolCtx.target` traz o canvas e o relatório da sessão, e `RequestScope` a
 investigação dela. Os dois são montados pelo nosso código, nunca pelo modelo.
+
+O motivo de um pedido (`why`) é a classe, o taint ou a política. Orçamento não
+vira pedido: o run que estoura um limite termina como `limit_reached`
+(seção 10).
 
 Para a tela, o ponto de entrada é `agentRunner` (`src/agent/index.ts`): `start`,
 `continueSession`, `resume`, `cancel`, `decide`, `editPlan`, `recover`,
@@ -510,9 +514,11 @@ para o que as leituras entregam ao modelo (o título de um resultado de
 `list_relations`, as entidades e as citações em `get_evidence`, os rótulos dos
 nós em `canvas_read`), para a linha de cada chamada no painel e para os cartões
 de pedido. Os leitores do repositório já trazem o que o nome pede (o tipo e a
-plataforma, em `data` ou numa coluna `<prefixo>_platform`); só quando a linha
-traz apenas ids, como o atributo ou a relação de um pedido, os nomes vêm de
-`entityLabels` (`src/repo/entities.ts`).
+plataforma, em `data` ou numa coluna `<prefixo>_platform`). Em `kb_search`,
+cada resultado já traz o rótulo, o tipo e, se for conta, a plataforma da
+entidade a que pertence (`parentPlatform`, de `search` em `src/repo/search.ts`),
+sem outra consulta. Só quando a linha traz apenas ids, como o atributo ou a
+relação de um pedido, os nomes vêm de `entityLabels` (`src/repo/entities.ts`).
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
 `citation.quote` (também no histórico) e qualquer linha com `origin` igual a
@@ -725,7 +731,14 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
 3. O usuário aprova, rejeita ou edita os campos seguros da entrada. Nos pedidos
    críticos, `ipc.confirm()` abre também o diálogo nativo (`native_confirm`:
    título até 120 caracteres, mensagem até 4.000, rótulo até 40, tipo Warning,
-   botões de confirmar e "Cancelar").
+   botões de confirmar e "Cancelar"). Os limites contam o texto como aparece:
+   um caractere invisível escrito como `[U+202E]` conta inteiro e nunca é
+   partido. O título e o rótulo guardam o começo. Uma mensagem longa guarda o
+   começo e o fim, com "[…]" no meio. Antes disso, `src/agent/decide.ts` já
+   corta: título até 120, mensagem até 3.900 e cada valor do antes e depois
+   até 300. A mensagem ou o valor cortado ali termina em "… (continua no
+   painel)". Esse corte conta como o JavaScript conta e pode partir um
+   `[U+202E]` (limite aberto).
 4. Aprovado: executa com `userCtx` e o motivo `aprovação <id>`. Rejeitado: o
    modelo recebe um `tool_result` com `is_error: true` e o texto "rejeitado pelo
    usuário".
@@ -748,6 +761,13 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
      mostram isso antes: Aprovar fica desligado, com o motivo à vista
      (`approveBlock` em `src/features/agent/session.ts` e `closedNote` em
      `src/features/review/approvals.ts`), e Rejeitar continua valendo.
+     Desligado, Aprovar continua no Tab: fica marcado `aria-disabled`, não faz
+     nada com clique nem tecla, e o motivo é ligado a ele por
+     `aria-describedby`, para o leitor de tela dizer por que está desligado
+     (`focusableWhenDisabled` em `src/components/ui/button.tsx`). Editar some.
+     Na aba Revisão, "Abrir no painel" relê a investigação antes de abrir a
+     sessão: se ela não está aberta ou não existe, nada muda e um aviso diz
+     por quê.
    - Rejeitar sempre vale. O "não" fica registrado, mas o run não segue e o modelo
      não recebe nada até a investigação voltar a ser ativa ou pausada e a pessoa
      retomar o run no painel.
@@ -804,9 +824,12 @@ usuário igual não prova que é a mesma pessoa. Os registros têm o nome de tel
 uma conta vai com a plataforma. Cada sinal diz quem o relatou, como na tela de
 Revisão (`signalName` em `src/features/review/identity.ts`): um sinal escrito
 pelo agente aparece como "Relatado pelo agente", o de uma ferramenta como
-"Relatado por uma ferramenta", o da pessoa como "Registrado à mão", e um sinal
-calculado que uma máquina relatou leva o nome do sinal seguido de "relatado pelo
-agente" ou "relatado por uma ferramenta". Um cartão feito antes de os sinais
+"Relatado por uma ferramenta" e o da pessoa como "Registrado à mão". Hoje, todo
+sinal que uma máquina relata é gravado como `manual`: o agente só manda "nome
+de usuário" ou "outro", e `signalFrom` (`src/repo/matches.ts`) troca um tipo
+calculado, como `same_username`, por `manual`. Por isso o nome nunca é o de um
+sinal calculado. Um tipo fora dessa lista apareceria como "<nome>, relatado
+pelo agente", mas nenhuma máquina manda um. Um cartão feito antes de os sinais
 trazerem o relator mostra o sinal escrito só como "Registrado", sem dizer quem.
 Quando o agente propôs o par, o cartão diz também que parte do texto dos sinais
 pode ser dele. O antes e depois do diálogo nativo fica num bloco que abre.
@@ -993,7 +1016,12 @@ Regras:
   `UPDATE` e `DELETE` nela (implementado).
 - `http_status` nulo com `bytes_in` 0 é um pedido sem resposta: falha de rede,
   cancelamento, endereço barrado, chave ausente ou pedido de varredura cortado.
-  Com `bytes_in` nulo, a resposta ainda não foi anotada.
+  Com `bytes_in` nulo, a resposta ainda não foi anotada. A tela só diz
+  "aguardando resposta" enquanto o run está `running`. Fora disso diz "resposta
+  não registrada": a linha ficou de uma queda ou de um encerramento forçado
+  (`egressStatus` em `src/features/agent/format.ts`). Limite: um run retomado
+  volta a `running`, e as linhas que uma queda deixou antes voltam a dizer
+  "aguardando resposta".
 - O corpo vai para o cofre, endereçado por SHA-256; a linha guarda o hash. Cada
   passo reenvia o prefixo da conversa, então o volume cresce rápido. Ainda não
   há retenção: o app não apaga essas linhas nem os corpos.
