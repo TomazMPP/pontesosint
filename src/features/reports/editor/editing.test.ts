@@ -88,6 +88,24 @@ describe("suggestions", () => {
     expect(captions("networks")).toEqual(["três"]);
     expect(captions("summary")).toEqual(["paragraph:texto", "quatro"]);
   });
+
+  it("a canvas picture keeps a line that cites evidence", () => {
+    const start = editorState({ graph: [para(words(`${NOTHING_TO_REPORT} `), cites("e1"))] });
+    const { doc } = start.apply(
+      appendBlocks(start, [
+        {
+          section: "graph",
+          node: {
+            type: "graphImage",
+            attrs: { canvasId: "c1", viewport: { x: 0, y: 0, zoom: 1 }, assetSha256: "a".repeat(64), caption: "um" },
+          },
+        },
+      ]),
+    );
+    doc.check();
+    expect(shape(doc, "graph")).toEqual([`paragraph:${NOTHING_TO_REPORT} `, "graphImage:"]);
+    expect(find(doc, (n) => n.type.name === "citation")).toBeGreaterThan(0);
+  });
 });
 
 describe("blocks", () => {

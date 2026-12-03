@@ -10,11 +10,16 @@ import {
   type SuggestionNode,
 } from "./doc";
 
-/** A section that says nothing yet: no block, or one paragraph that is empty or says "Nada a relatar.". */
+/**
+ * A section that says nothing yet: no block, or one paragraph that is empty
+ * or says "Nada a relatar.". A citation is something said: `inlineText` has
+ * no text for it, and the paragraph would be lost with it.
+ */
 export function saysNothing(content: readonly (BlockNode | SuggestionNode)[]): boolean {
   if (content.length === 0) return true;
   const [only] = content;
   if (content.length > 1 || only.type !== "paragraph") return false;
+  if (only.content?.some((n) => n.type === "citation")) return false;
   const text = inlineText(only.content).trim();
   return text === "" || text === NOTHING_TO_REPORT;
 }

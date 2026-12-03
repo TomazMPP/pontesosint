@@ -343,7 +343,8 @@ gerada pelo webview.
 - Uma seção que só diz "Nada a relatar." (ou está vazia) perde essa frase
   quando a imagem entra (`appendBlock` e `saysNothing` em
   `src/domain/report/insert.ts`). Texto do usuário fica, e a imagem vai depois
-  dele.
+  dele. Uma linha com citação também fica, mesmo que o texto dela seja só
+  "Nada a relatar.".
 - `canvasId` é o canvas aberto. `viewport` é a transformação que levou o
   canvas à imagem (`getViewportForBounds`), não a vista da tela; com o tamanho
   do PNG, ela diz que parte do canvas a imagem mostra.

@@ -25,6 +25,15 @@ function doc(sections: [SectionKey, BlockNode[]][]): ReportDoc {
   };
 }
 
+/** A paragraph that only cites, with or without "Nada a relatar." before the citation. */
+const cites = (text?: string): BlockNode => ({
+  type: "paragraph",
+  content: [
+    ...(text === undefined ? [] : [{ type: "text" as const, text }]),
+    { type: "citation", attrs: { evidenceId: "e1", evidenceSha256: null } },
+  ],
+});
+
 const graphOf = (d: ReportDoc) => d.content.content.find((s) => s.attrs.key === "graph")?.content;
 
 describe("a section that says nothing", () => {
@@ -32,7 +41,14 @@ describe("a section that says nothing", () => {
     for (const content of [[], [para()], [para("  ")], [para(NOTHING_TO_REPORT)], [para(` ${NOTHING_TO_REPORT} `)]]) {
       expect(saysNothing(content)).toBe(true);
     }
-    for (const content of [[para("Um grafo")], [para(), para()], [picture], [para(NOTHING_TO_REPORT), picture]]) {
+    for (const content of [
+      [para("Um grafo")],
+      [para(), para()],
+      [picture],
+      [para(NOTHING_TO_REPORT), picture],
+      [cites()],
+      [cites(`${NOTHING_TO_REPORT} `)],
+    ]) {
       expect(saysNothing(content)).toBe(false);
     }
   });
@@ -55,6 +71,13 @@ describe("appending a block", () => {
   it("keeps what the section already says", () => {
     const next = appendBlock(doc([["graph", [para("Antes da imagem")]]]), "graph", picture);
     expect(graphOf(next)).toEqual([para("Antes da imagem"), picture]);
+  });
+
+  it("keeps a paragraph that cites evidence, even when it says there is nothing to report", () => {
+    for (const said of [cites(), cites(`${NOTHING_TO_REPORT} `)]) {
+      const next = appendBlock(doc([["graph", [said]]]), "graph", picture);
+      expect(graphOf(next)).toEqual([said, picture]);
+    }
   });
 
   it("adds a missing section in its place", () => {
