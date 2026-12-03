@@ -514,10 +514,11 @@ similares ([agente.md](agente.md), seção 7).
    onde aprovar falharia. Se a investigação nem existe mais, a nota só diz
    para rejeitar.
 4. Uma decisão por pedido, somando o painel e esta aba: o mesmo pedido pode
-   estar aberto nos dois. Repetir a mesma decisão enquanto ela corre (clique
-   duplo, Enter, o mesmo botão na outra tela) se junta à que está em curso,
-   sem um segundo diálogo nativo; uma decisão diferente é recusada com "Este
-   pedido já está sendo decidido.".
+   estar aberto nos dois. Repetir a mesma decisão, com a mesma nota e a mesma
+   edição, enquanto ela corre (clique duplo, Enter, o mesmo botão na outra
+   tela) se junta à que está em curso, sem um segundo diálogo nativo; uma
+   decisão diferente, ou a mesma com outra nota ou outra edição, é recusada
+   com "Este pedido já está sendo decidido.".
 5. Teclado e foco: os botões dos cartões seguem a ordem de tabulação, sem
    atalhos de uma tecla, porque aprovar pode enviar dados para fora da
    máquina. Decidido um pedido aqui, o foco vai para o cartão seguinte (o
