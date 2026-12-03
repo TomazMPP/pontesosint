@@ -133,7 +133,9 @@ Regras da fronteira:
   outros que o Unicode manda desenhar como nada. Assim `foto<RLO>gpj.exe`
   não aparece como `fotoexe.jpg` no diálogo nem no disco. Também junta cada
   sequência de espaços num espaço só, para que `fatura.pdf      .hta` não
-  esconda o `.hta` no fim da caixa do diálogo, e tira pontos e espaços das
+  esconda o `.hta` no fim da caixa do diálogo; a cela braile vazia (U+2800)
+  e a nota nula (U+1D159) contam como espaço, porque são desenhadas como um
+  vão sem serem espaço para o Unicode. E tira pontos e espaços das
   pontas (os do fim o Windows tiraria ao salvar).
   No `vault_export` o nome pode vir de texto de fora (título de página, URL,
   nome de usuário). O Rust lê as linhas de `evidence` daquele arquivo,

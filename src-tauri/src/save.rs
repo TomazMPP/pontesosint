@@ -193,11 +193,13 @@ fn safe_name(name: &str, fallback: &str) -> String {
 
 /// Drops path, control, reserved and invisible characters and makes each
 /// run of spaces one space, so a wide gap cannot push the real extension out
-/// of sight (`fatura.pdf      .hta`).
+/// of sight (`fatura.pdf      .hta`). Blanks that Unicode does not call
+/// whitespace (the blank braille cell, the null notehead) count as spaces.
 fn clean(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| !c.is_control() && !invisible(*c) && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .map(|c| if matches!(c, '\u{2800}' | '\u{1D159}') { ' ' } else { c })
         .collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -373,6 +375,21 @@ mod tests {
         let photo = [row(Some("image/jpeg"), None, "tool")];
         assert_eq!(Export::file("foto   final.jpg", "evidencia", &photo).file_name(), "foto final.jpg");
         assert_eq!(export("Caso    Ana", "pdf").file_name(), "Caso Ana.pdf");
+    }
+
+    #[test]
+    fn a_blank_that_is_not_a_space_is_one() {
+        // The blank braille cell and the null notehead are drawn as a gap
+        // but are not whitespace, so they could push `.html` out of sight.
+        let gap = "\u{2800}".repeat(40);
+        assert_eq!(safe_name(&format!("fatura.pdf{gap}.html"), "x"), "fatura.pdf .html");
+        assert_eq!(safe_name("a\u{2800} \u{1D159}\u{1D159}b", "x"), "a b");
+        assert_eq!(safe_name("\u{2800}a\u{1D159}", "x"), "a");
+        assert_eq!(safe_name("\u{2800}", "x"), "x");
+        assert_eq!(safe_name("⠓⠑⠇⠇⠕⠀⠺⠕⠗⠇⠙", "x"), "⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙", "braille text stays");
+        let page = [row(Some("text/html"), None, "agent")];
+        assert_eq!(vault_file(&format!("fatura.pdf{gap}.html"), &page), "fatura.pdf.html");
+        assert_eq!(export(&format!("fatura.pdf{gap}"), "html").file_name(), "fatura.pdf.html");
     }
 
     #[test]
