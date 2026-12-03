@@ -5,7 +5,8 @@
 //! native dialog. `export_save`, the report commands and `vault_export` all
 //! go through `save`, so names are cleaned and files written in one way.
 //! The investigation export (`export.rs`) names the files of the vault with
-//! the same rule (`fitting_extension`).
+//! the same rule (`fitting_extension`) and marks the same ones as from the
+//! internet (`from_outside`).
 
 use std::path::{Path, PathBuf};
 
@@ -110,6 +111,17 @@ pub fn fitting_extension(stored: &[Stored]) -> &'static str {
         .unwrap_or("bin")
 }
 
+/// Whether the bytes of a file came from outside, so an export of it gets
+/// the Mark of the Web (`zone::mark`): some row of the file was not written
+/// by the person (origin `agent`, `tool` or `import`), or no row speaks for
+/// it at all. Only `user` rows are the person's own: a file they imported
+/// or text they pasted, whatever URL they typed beside it. One outside row
+/// is enough, removed ones and those of other cases included, since the
+/// bytes are the same.
+pub fn from_outside(stored: &[Stored]) -> bool {
+    stored.is_empty() || stored.iter().any(|row| row.origin != "user")
+}
+
 /// The evidence rows of the file `sha256`, removed ones too, oldest first.
 pub fn stored(conn: &Connection, sha256: &str) -> AppResult<Vec<Stored>> {
     let mut stmt =
@@ -126,6 +138,9 @@ pub struct Export {
     /// The extension and its name in the dialog. A file of the vault has none:
     /// its name already ends in an extension that fits it.
     format: Option<(&'static str, &'static str)>,
+    /// Whether the bytes came from outside, so the file gets the Mark of the
+    /// Web (`from_outside`).
+    mark: bool,
 }
 
 impl Export {
@@ -135,7 +150,7 @@ impl Export {
             .into_iter()
             .find(|(ext, _)| *ext == extension)
             .ok_or_else(|| AppError::msg("Formato de exportação desconhecido"))?;
-        Ok(Self { name: safe_name(name, fallback), format: Some(format) })
+        Ok(Self { name: safe_name(name, fallback), format: Some(format), mark: false })
     }
 
     /// A file of the vault under the name the webview asks for, given the
@@ -160,10 +175,11 @@ impl Export {
         }
         let kept = stored.iter().any(|row| row.imported_as(&name, fallback))
             || (!EXECUTABLE.contains(&extension.as_str()) && mimes.iter().any(|mime| fits(&extension, mime)));
+        let mark = from_outside(stored);
         if kept {
-            return Self { name, format: None };
+            return Self { name, format: None, mark };
         }
-        Self { name: format!("{name}.{}", fitting_extension(stored)), format: None }
+        Self { name: format!("{name}.{}", fitting_extension(stored)), format: None, mark }
     }
 
     /// The name the dialog suggests.
@@ -287,6 +303,8 @@ fn with_extension(path: &Path, extension: &str) -> PathBuf {
 
 /// Writes `bytes` at the chosen path, after `keep`. `keep` runs only once the
 /// path is known to be usable, and the file is written only if `keep` worked.
+/// A file from outside is then marked as from the internet; a mark that
+/// cannot be written does not undo the file.
 fn write<T>(chosen: &Path, export: &Export, bytes: &[u8], keep: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
     let path = export.path(chosen);
     // The dialog asked about replacing the path it returned, not this one.
@@ -294,7 +312,10 @@ fn write<T>(chosen: &Path, export: &Export, bytes: &[u8], keep: impl FnOnce() ->
         return Err(AppError::msg("Já existe um arquivo com este nome e esta extensão"));
     }
     let kept = keep()?;
-    std::fs::write(path, bytes)?;
+    std::fs::write(&path, bytes)?;
+    if export.mark {
+        crate::zone::mark(&path);
+    }
     Ok(kept)
 }
 
@@ -348,7 +369,7 @@ mod tests {
     #[test]
     fn reads_a_percent_encoded_name() {
         let export = parse("name=Caso+Jo%C3%A3o+%2B+1&extension=png").unwrap();
-        assert_eq!(export, Export { name: "Caso João + 1".into(), format: Some(("png", "Imagem PNG")) });
+        assert_eq!(export, Export { name: "Caso João + 1".into(), format: Some(("png", "Imagem PNG")), mark: false });
     }
 
     #[test]
@@ -632,6 +653,51 @@ mod tests {
         // Text stays text; other types keep the extension that fits.
         assert_eq!(vault_file("notas.log", &[row(Some("text/plain"), None, "tool")]), "notas.log");
         assert_eq!(vault_file("tabela.csv", &[row(Some("text/csv"), None, "tool")]), "tabela.csv");
+    }
+
+    #[test]
+    fn bytes_the_person_did_not_bring_in_are_from_outside() {
+        let (user, agent, tool, import) =
+            (row(Some("image/png"), Some("foto.png"), "user"), row(None, None, "agent"), row(None, None, "tool"), row(None, None, "import"));
+        // Imported or pasted by the person, and nothing else.
+        assert!(!from_outside(std::slice::from_ref(&user)));
+        assert!(!from_outside(&[user.clone(), row(Some("text/plain"), None, "user")]));
+        // Captured by the agent or a tool, or brought in by the app.
+        for other in [&agent, &tool, &import] {
+            assert!(from_outside(std::slice::from_ref(other)), "{other:?}");
+            // One such row is enough, whatever the person did with the same bytes.
+            assert!(from_outside(&[user.clone(), other.clone()]), "{other:?}");
+            assert!(from_outside(&[other.clone(), user.clone()]), "{other:?}");
+        }
+        // Bytes no row speaks for came from somewhere no one recorded.
+        assert!(from_outside(&[]));
+    }
+
+    #[test]
+    fn only_a_file_from_outside_is_marked() {
+        assert!(!export("r", "html").mark, "what the app made");
+        let own = [row(Some("text/html"), Some("pagina.html"), "user")];
+        assert!(!Export::file("pagina.html", "evidencia", &own).mark);
+        let captured = [row(Some("text/html"), None, "agent")];
+        assert!(Export::file("Perfil.txt", "evidencia", &captured).mark);
+        let both = [own[0].clone(), captured[0].clone()];
+        assert!(Export::file("pagina.html", "evidencia", &both).mark);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_from_outside_is_written_with_the_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let captured = Export::file("Perfil.txt", "evidencia", &[row(Some("text/html"), None, "agent")]);
+        let own = Export::file("foto.png", "evidencia", &[row(Some("image/png"), Some("foto.png"), "user")]);
+        let (page, photo, report) = (dir.path().join("Perfil.txt"), dir.path().join("foto.png"), dir.path().join("r.md"));
+        write(&page, &captured, b"<html>", || Ok(())).unwrap();
+        write(&photo, &own, b"png", || Ok(())).unwrap();
+        write(&report, &export("r", "md"), b"# R", || Ok(())).unwrap();
+        assert_eq!(crate::zone::read(&page).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"));
+        assert_eq!(std::fs::read(&page).unwrap(), b"<html>");
+        assert_eq!(crate::zone::read(&photo), None);
+        assert_eq!(crate::zone::read(&report), None);
     }
 
     #[test]

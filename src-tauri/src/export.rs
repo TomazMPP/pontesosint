@@ -6,7 +6,10 @@
 //!   canvas pictures the reports show. An evidence file takes its extension
 //!   from what its rows say it is, by the rule `vault_export` follows
 //!   (`save::fitting_extension`): pages, drawings, XML, saved pages and
-//!   e-mails go out as `.txt`;
+//!   e-mails go out as `.txt`. On Windows, one whose bytes came from outside
+//!   (`save::from_outside`) is marked as from the internet (`zone::mark`),
+//!   as `vault_export` marks it. Reports, pictures, `investigacao.json` and
+//!   `SHA256SUMS` are the app's and are not marked;
 //! - `SHA256SUMS`: the hash of every file, as `sha256sum -c` reads it.
 //!
 //! Conversations with the agent, credentials and what other investigations
@@ -213,34 +216,52 @@ fn read(conn: &mut Connection, id: &str) -> AppResult<Case> {
     Ok(Case { tables: out, pictures, rows })
 }
 
-fn write(vault: &Vault, case: &Case, dir: &Path, now: &str, app_version: &str) -> AppResult<(usize, usize, String)> {
-    let tables = &case.tables;
-    // A file cited twice is written once, under the first name found.
+/// How a file of the vault goes out: its extension, and whether it gets the
+/// Mark of the Web.
+struct Entry {
+    ext: &'static str,
+    mark: bool,
+}
+
+/// The files of the vault the case takes, by hash. A file cited twice is
+/// written once, under the first name found. Only evidence can be marked:
+/// the reports and the pictures are what the app made.
+fn entries(case: &Case) -> BTreeMap<&str, Entry> {
     let mut wanted = BTreeMap::new();
-    for row in &tables["evidence"] {
+    for row in &case.tables["evidence"] {
         if let Some(sha) = row["sha256"].as_str() {
-            wanted.entry(sha).or_insert_with(|| case.rows.get(sha).map_or("bin", |rows| save::fitting_extension(rows)));
+            wanted.entry(sha).or_insert_with(|| {
+                let rows = case.rows.get(sha).map_or(&[][..], Vec::as_slice);
+                Entry { ext: save::fitting_extension(rows), mark: save::from_outside(rows) }
+            });
         }
     }
-    for row in &tables["report_export"] {
+    for row in &case.tables["report_export"] {
         if let Some(sha) = row["sha256"].as_str() {
-            wanted.entry(sha).or_insert_with(|| report_extension(row["format"].as_str().unwrap_or_default()));
+            let ext = report_extension(row["format"].as_str().unwrap_or_default());
+            wanted.entry(sha).or_insert(Entry { ext, mark: false });
         }
     }
     // The app makes these itself, as PNG.
     for sha in &case.pictures {
-        wanted.entry(sha).or_insert("png");
+        wanted.entry(sha).or_insert(Entry { ext: "png", mark: false });
     }
+    wanted
+}
 
+fn write(vault: &Vault, case: &Case, dir: &Path, now: &str, app_version: &str) -> AppResult<(usize, usize, String)> {
     let mut sums = String::new();
     let (mut files, mut missing) = (Vec::new(), Vec::new());
-    for (sha, ext) in wanted {
+    for (sha, Entry { ext, mark }) in entries(case) {
         let source = vault.blob_path(sha)?;
         let name = format!("{FILES}/{sha}.{ext}");
         let copy = dir.join(&name);
         let copied = if source.exists() { Some(copy_hashed(&source, &copy)?) } else { None };
         match copied {
             Some(FileRef { sha256, size }) if sha256 == sha => {
+                if mark {
+                    crate::zone::mark(&copy);
+                }
                 let _ = writeln!(sums, "{sha}  {name}");
                 files.push(json!({ "sha256": sha, "size": size, "path": name }));
             }
@@ -259,7 +280,7 @@ fn write(vault: &Vault, case: &Case, dir: &Path, now: &str, app_version: &str) -
         "appVersion": app_version,
         "exportedAt": now,
         "schema": MIGRATIONS.last().map(|(name, _)| name),
-        "tables": tables,
+        "tables": case.tables,
         "files": files,
         "missing": missing,
     }))?;
@@ -501,6 +522,57 @@ mod tests {
         assert_eq!(made.files, shas.len());
         for sha in shas {
             assert!(Path::new(&made.path).join(FILES).join(format!("{sha}.txt")).is_file(), "{sha}");
+        }
+    }
+
+    /// As `vault_export` does, evidence the person did not bring in goes out
+    /// marked as from the internet; the person's own files, the reports, the
+    /// pictures and the data of the case do not.
+    #[test]
+    fn files_from_outside_carry_the_mark() {
+        let base = base();
+        let page = base.captured("e1", None, "text/html", "agent", b"<html>");
+        let scan = base.captured("e2", Some("wmn-1.json"), "application/json", "tool", b"{}");
+        let own = base.evidence("e3", "foto.png", b"png");
+        // The person imported these bytes, and the agent captured them in
+        // another case.
+        let both = base.evidence("e4", "pagina.html", b"<html>de novo</html>");
+        base.captured("e5", None, "text/html", "agent", b"<html>de novo</html>");
+        let report = base.vault.put(b"# Relatorio").unwrap().sha256;
+        let picture = base.vault.put(b"png do grafo").unwrap().sha256;
+        let doc = json!({ "type": "doc", "content": [{ "type": "graphImage", "attrs": { "assetSha256": picture } }] });
+        base.run(&format!(
+            "INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at) VALUES
+               ('i1', 'e1', 'n'), ('i1', 'e2', 'n'), ('i1', 'e3', 'n'), ('i1', 'e4', 'n'), ('i2', 'e5', 'n');
+             INSERT INTO report (id, investigation_id, title, doc, created_at, updated_at) VALUES ('r1', 'i1', 'R', '{doc}', 'n', 'n');
+             INSERT INTO report_export (id, report_id, version, format, sha256, created_at) VALUES ('x1', 'r1', 0, 'md', '{report}', 'n');"
+        ));
+
+        let case = base.db.with_conn(|c| read(c, "i1")).unwrap();
+        let wanted = entries(&case);
+        assert_eq!(wanted.len(), 6);
+        for sha in [&page, &scan, &both] {
+            assert!(wanted[sha.as_str()].mark, "{sha}");
+        }
+        for sha in [&own, &report, &picture] {
+            assert!(!wanted[sha.as_str()].mark, "{sha}");
+        }
+
+        let (made, _) = base.export();
+        assert_eq!(made.files, 6);
+        #[cfg(windows)]
+        {
+            let dir = Path::new(&made.path);
+            let file = |sha: &str, ext: &str| dir.join(FILES).join(format!("{sha}.{ext}"));
+            for path in [file(&page, "txt"), file(&scan, "json"), file(&both, "txt")] {
+                assert_eq!(crate::zone::read(&path).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"), "{path:?}");
+            }
+            for path in [file(&own, "png"), file(&report, "md"), file(&picture, "png"), dir.join(DATA), dir.join(SUMS)] {
+                assert!(path.is_file(), "{path:?}");
+                assert_eq!(crate::zone::read(&path), None, "{path:?}");
+            }
+            // The mark is beside the bytes, not in them.
+            assert_eq!(fs::read(file(&page, "txt")).unwrap(), b"<html>");
         }
     }
 

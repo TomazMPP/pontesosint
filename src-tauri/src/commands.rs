@@ -224,9 +224,10 @@ pub async fn vault_read(state: State<'_, AppState>, sha256: String) -> AppResult
 /// under the name the webview suggests. That name may come from untrusted
 /// text (a page title, a URL), so its extension is checked against what the
 /// evidence rows of the blob say it is (`save::Export::file`); a captured
-/// page, drawing or XML gets `.txt`, as in the investigation export. The
-/// hash is checked before the dialog opens. `false` when the user closes the
-/// dialog.
+/// page, drawing or XML gets `.txt`, as in the investigation export. On
+/// Windows, a file whose bytes came from outside (`save::from_outside`) is
+/// marked as from the internet. The hash is checked before the dialog opens.
+/// `false` when the user closes the dialog.
 #[tauri::command]
 pub async fn vault_export(app: AppHandle, sha256: String, filename: String) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || {
