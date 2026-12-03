@@ -172,13 +172,24 @@ fn copy_database(src: &Connection, dest: &mut Connection) -> AppResult<()> {
     Ok(())
 }
 
-/// Writes a copy of the live database as one closed file, without a WAL.
+/// Writes a copy of the live database as one closed file, without a WAL. A
+/// copy cut short is removed: kept beside the others, it would pass for one.
 fn snapshot(live: &Connection, dest: &Path) -> AppResult<()> {
-    let mut copy = Connection::open(dest)?;
-    copy_database(live, &mut copy)?;
-    copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
-    copy.close().map_err(|(_, e)| e)?;
-    Ok(())
+    let copied = (|| -> AppResult<()> {
+        let mut copy = Connection::open(dest)?;
+        copy_database(live, &mut copy)?;
+        copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+        copy.close().map_err(|(_, e)| e)?;
+        Ok(())
+    })();
+    if copied.is_err() {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let mut path = dest.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = fs::remove_file(path);
+        }
+    }
+    copied
 }
 
 fn references(conn: &Connection) -> AppResult<Vec<String>> {
@@ -661,6 +672,17 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join(MANIFEST)).unwrap();
         assert!(error(verify(folder.path())).contains("não é um backup"));
+    }
+
+    #[test]
+    fn a_copy_cut_short_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("estragado.db");
+        fs::write(&broken, "isto não é um banco de dados, só texto para a cópia falhar no meio".repeat(20)).unwrap();
+        let live = Connection::open(&broken).unwrap();
+        let dest = dir.path().join("antes-da-restauracao.db");
+        assert!(snapshot(&live, &dest).is_err());
+        assert!(!dest.exists(), "a copy cut short is no copy of the base");
     }
 
     /// A link to a device would be read forever.
