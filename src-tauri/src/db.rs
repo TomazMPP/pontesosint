@@ -504,6 +504,13 @@ mod tests {
         });
         exec(&db, "PRAGMA user_version = 1").unwrap();
 
+        // Nor does a flag the unwinding did not turn off: the lock does.
+        panics_under_the_lock(&db, |_| {
+            db.bridge.store(true, Ordering::SeqCst);
+            panic!("a bug with the bridge flag on");
+        });
+        exec(&db, "PRAGMA user_version = 2").unwrap();
+
         db.bridge_execute(&st(insert, vec![])).unwrap();
         assert_eq!(tags().unwrap(), 1);
     }
