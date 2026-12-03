@@ -90,17 +90,43 @@ const EXTENSIONS = new Map<string, string>([
   ["text/xml", "xml"],
 ]);
 
+/** A mime type without its parameters, in lowercase. */
+function essence(mime: string | null): string {
+  return (mime ?? "").split(";")[0].trim().toLowerCase();
+}
+
 /**
  * The extension for what a mime type says the bytes are; `bin` when none fits. Markup gets its own,
  * a script never does: other text is `txt`. Mirrors `extension_for` in src-tauri/src/vault.rs.
  */
 export function extensionFor(mime: string | null): string {
-  const type = (mime ?? "").split(";")[0].trim().toLowerCase();
+  const type = essence(mime);
   const known = EXTENSIONS.get(type);
   if (known) return known;
   if (type.endsWith("+json")) return "json";
   if (type.endsWith("+xml")) return "xml";
   return type.startsWith("text/") ? "txt" : "bin";
+}
+
+const ACTIVE = new Set(["text/html", "application/xml", "text/xml", "multipart/related", "message/rfc822"]);
+
+/**
+ * Whether a browser, Windows or a mail program runs scripts or loads from the network when it opens
+ * bytes of this type: a page, a drawing (SVG), XML (a stylesheet can make it a page), a saved page
+ * (MHTML) or an e-mail. Mirrors `active` in src-tauri/src/save.rs.
+ */
+export function isActive(mime: string | null): boolean {
+  const type = essence(mime);
+  return ACTIVE.has(type) || type.endsWith("+xml");
+}
+
+/**
+ * The extension a file is exported with when nobody vouches for its name: the one that fits its
+ * mime, but `txt` for active content, so it opens as text and runs nothing. Mirrors
+ * `export_extension` in src-tauri/src/save.rs.
+ */
+export function exportExtension(mime: string | null): string {
+  return isActive(mime) ? "txt" : extensionFor(mime);
 }
 
 /**
@@ -110,7 +136,7 @@ export function extensionFor(mime: string | null): string {
  */
 export function exportName(e: { filename: string | null; title: string; mime: string | null }): string {
   if (e.filename) return e.filename;
-  return `${e.title}.${extensionFor(e.mime)}`;
+  return `${e.title}.${exportExtension(e.mime)}`;
 }
 
 // ----------------------------------------------------------------------- form

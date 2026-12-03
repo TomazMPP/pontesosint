@@ -12,6 +12,7 @@ mod secrets;
 mod testing;
 mod tools;
 mod vault;
+mod zone;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 

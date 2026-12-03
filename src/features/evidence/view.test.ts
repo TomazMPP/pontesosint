@@ -3,6 +3,7 @@ import type { CitationUse, EvidenceView } from "@/repo/evidence";
 import {
   capText,
   citedTarget,
+  exportExtension,
   exportName,
   extensionFor,
   guessKind,
@@ -76,13 +77,24 @@ describe("defaults from a file", () => {
 
   it("names the exported file", () => {
     expect(exportName({ filename: "a.pdf", title: "A", mime: "application/pdf" })).toBe("a.pdf");
+    expect(exportName({ filename: "pagina.html", title: "A", mime: "text/html" })).toBe("pagina.html");
     expect(exportName({ filename: null, title: "Recado", mime: "text/plain" })).toBe("Recado.txt");
     expect(exportName({ filename: null, title: "Recado", mime: null })).toBe("Recado.bin");
   });
 
+  it("offers a captured page, drawing or XML as text, so opening it runs nothing", () => {
+    const named = (title: string, mime: string | null) => exportName({ filename: null, title, mime });
+    expect(named("Perfil", "text/html; charset=utf-8")).toBe("Perfil.txt");
+    expect(named("Perfil", "application/xhtml+xml")).toBe("Perfil.txt");
+    expect(named("logo", "image/svg+xml")).toBe("logo.txt");
+    expect(named("feed", "application/rss+xml")).toBe("feed.txt");
+    expect(named("pagina salva", "multipart/related")).toBe("pagina salva.txt");
+    expect(named("recado", "message/rfc822")).toBe("recado.txt");
+  });
+
   it("takes the extension of a title-named file from its mime, never from the title", () => {
     const named = (title: string, mime: string | null) => exportName({ filename: null, title, mime });
-    expect(named("fatura.hta", "text/html")).toBe("fatura.hta.html");
+    expect(named("fatura.hta", "text/html")).toBe("fatura.hta.txt");
     expect(named("https://evil.example/fatura.scr", "application/octet-stream")).toBe(
       "https://evil.example/fatura.scr.bin",
     );
@@ -119,6 +131,49 @@ describe("extensionFor", () => {
       [null, "bin"],
     ];
     for (const [mime, ext] of cases) expect(extensionFor(mime), String(mime)).toBe(ext);
+  });
+});
+
+describe("exportExtension", () => {
+  // The same table as EXPORT_EXTENSIONS in src-tauri/src/save.rs: change both together.
+  const EXPORT_EXTENSIONS: [string, string][] = [
+    ["text/html", "txt"],
+    ["Text/HTML; charset=utf-8", "txt"],
+    ["application/xhtml+xml", "txt"],
+    ["image/svg+xml", "txt"],
+    ["application/xml", "txt"],
+    ["text/xml", "txt"],
+    ["application/rss+xml", "txt"],
+    ["application/atom+xml", "txt"],
+    ["application/xslt+xml", "txt"],
+    ["application/vnd.ms-excel.sheet+xml", "txt"],
+    ["multipart/related", "txt"],
+    ["message/rfc822", "txt"],
+    ["text/plain", "txt"],
+    ["text/javascript", "txt"],
+    ["text/x-component", "txt"],
+    ["text/markdown", "md"],
+    ["text/csv", "csv"],
+    ["application/json", "json"],
+    ["application/ld+json", "json"],
+    ["image/png", "png"],
+    ["image/jpeg", "jpg"],
+    ["application/pdf", "pdf"],
+    ["application/msword", "doc"],
+    ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+    ["application/zip", "zip"],
+    ["video/mp4", "mp4"],
+    ["application/javascript", "bin"],
+    ["application/x-msdownload", "bin"],
+    ["application/hta", "bin"],
+    ["application/octet-stream", "bin"],
+    ["", "bin"],
+  ];
+
+  it("gives active content the text extension and anything else the one that fits", () => {
+    for (const [mime, ext] of EXPORT_EXTENSIONS) expect(exportExtension(mime), mime).toBe(ext);
+    expect(exportExtension(null)).toBe("bin");
+    expect(exportExtension("constructor")).toBe("bin");
   });
 });
 

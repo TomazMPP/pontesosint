@@ -74,7 +74,8 @@ pub fn mime_from_name(name: &str) -> &'static str {
 /// The extension for what a mime type says the bytes are, the other way of
 /// `mime_from_name`; `bin` when no extension fits. Markup gets its own
 /// extension, a script never does: other text is `txt`. Mirrors
-/// `extensionFor` in src/features/evidence/view.ts.
+/// `extensionFor` in src/features/evidence/view.ts. Exports name files by
+/// `save::export_extension`, which gives active content `txt` instead.
 pub fn extension_for(mime: &str) -> &'static str {
     match essence(mime).as_str() {
         "text/html" | "application/xhtml+xml" => "html",
