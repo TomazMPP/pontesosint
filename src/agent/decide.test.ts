@@ -5,7 +5,14 @@ import { getApproval, listRunApprovals, pendingApprovals, type Approval } from "
 import { createEntity } from "@/repo/entities";
 import { cite, createEvidence, deleteEvidence } from "@/repo/evidence";
 import { createNote } from "@/repo/notes";
-import { addAttribute, addRelation, deleteAttribute, updateAttribute } from "@/repo/statements";
+import {
+  addAttribute,
+  addRelation,
+  deleteAttribute,
+  retractAttribute,
+  reviewAttribute,
+  updateAttribute,
+} from "@/repo/statements";
 import { decideRequest } from "./decide";
 import { createRegistry, TOOLS } from "./registry";
 import { calls, Harness, says } from "./testing";
@@ -200,6 +207,25 @@ describe("the dialog of a request to make a fact", () => {
     expect(message).toMatch(/\n\nDepois\n(.+\n){3}Status: Fato\nConfiança: não informada$/);
     expect(length(message)).toBeLessThanOrEqual(3900);
     expect(wholeMarkers(message)).toBe(true);
+  });
+
+  it("asks nothing for a statement rejected or retracted since the request, which stays open", async () => {
+    await expect(dialogFor("attribute", attributeId, () => reviewAttribute(h.user, attributeId, "rejected"))).rejects.toThrow(
+      "Esta afirmação foi rejeitada na revisão depois do pedido. Aceite-a de novo para aprová-lo, ou rejeite o pedido.",
+    );
+    const [rejected] = await pendingApprovals(h.db);
+    // Accepted again, the same request can be approved.
+    await reviewAttribute(h.user, attributeId, "accepted");
+    h.answer = false;
+    expect(await h.runner.decide(rejected!.id, { status: "approved" })).toBe(false);
+    expect(h.dialogs).toHaveLength(1);
+
+    await retractAttribute(h.user, attributeId, "Errado.");
+    await expect(h.runner.decide(rejected!.id, { status: "approved" })).rejects.toThrow(
+      "Esta afirmação foi retratada depois do pedido. Restaure-a para aprová-lo, ou rejeite o pedido.",
+    );
+    expect(h.dialogs).toHaveLength(1);
+    expect((await getApproval(h.db, rejected!.id))?.status).toBe("pending");
   });
 
   it("asks nothing for a statement that no longer exists, and the request can still be rejected", async () => {

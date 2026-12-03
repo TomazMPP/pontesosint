@@ -8,7 +8,7 @@ import { cite, createEvidence, linkEvidenceEntity } from "@/repo/evidence";
 import { createInvestigation, removeFromInvestigation } from "@/repo/investigations";
 import { proposeMatch } from "@/repo/matches";
 import { createNote } from "@/repo/notes";
-import { addAttribute, addRelation, retractAttribute } from "@/repo/statements";
+import { addAttribute, addRelation, retractAttribute, reviewAttribute, reviewRelation } from "@/repo/statements";
 import { calls, Harness, says } from "./testing";
 import { REQUEST_TOOLS } from "./tools/requests";
 import type { RequestTool } from "./types";
@@ -166,6 +166,24 @@ describe("an approved request", () => {
       isError: true,
       content: `O atributo ${city.id} não existe ou não é desta investigação.`,
     });
+  });
+});
+
+describe("a request to make a fact", () => {
+  it("names only a statement the person accepted, since a proposal is accepted before it is promoted", async () => {
+    const agent: Ctx = { db, actor: "agent:r1" };
+    const city = (await addAttribute(agent, { entityId: r.ana!, prop: "city", value: "Olinda" })).id;
+    const knows = (await addRelation(agent, { sourceId: r.ana!, targetId: r.bia!, type: "works_with" })).id;
+    const fact = (id: string, targetType = "attribute") => ask("request_fact", { targetType, id });
+
+    await expect(fact(city)).rejects.toThrow("Esta afirmação ainda espera revisão");
+    await expect(fact(knows, "relation")).rejects.toThrow("Esta afirmação ainda espera revisão");
+    await reviewAttribute(user, city, "rejected");
+    await expect(fact(city)).rejects.toThrow("Esta afirmação foi rejeitada na revisão.");
+    await reviewAttribute(user, city, "accepted");
+    await reviewRelation(user, knows, "accepted");
+    await expect(fact(city)).resolves.toMatchObject({ kind: "promote_fact" });
+    await expect(fact(knows, "relation")).resolves.toMatchObject({ kind: "promote_fact" });
   });
 });
 

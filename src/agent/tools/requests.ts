@@ -94,15 +94,29 @@ async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowI
  * the trash does not count, as on the screen.
  */
 async function factNotice(db: SqlDriver, type: "attribute" | "relation", rowId: string): Promise<string> {
-  const { words } = await statementCard(db, type, rowId).catch((error: unknown) => {
+  const { row, words } = await statementCard(db, type, rowId).catch((error: unknown) => {
     if (error instanceof NotFoundError) throw new ConflictError(GONE);
     throw error;
   });
+  // A statement rejected or retracted since the model asked does not become a fact. The request stays open.
+  if (row.status !== "fact") {
+    if (row.retracted_at) throw new ConflictError(RETRACTED_SINCE);
+    if (row.review_state !== "accepted") throw new ConflictError(REJECTED_SINCE);
+  }
   const citations = await citationsFor(db, type, [rowId]);
   return factReminder(words, citations.filter((c) => !c.evidence_deleted_at));
 }
 
 const GONE = "Esta afirmação não existe mais. O pedido só pode ser rejeitado.";
+const RETRACTED_SINCE = "Esta afirmação foi retratada depois do pedido. Restaure-a para aprová-lo, ou rejeite o pedido.";
+const REJECTED_SINCE =
+  "Esta afirmação foi rejeitada na revisão depois do pedido. Aceite-a de novo para aprová-lo, ou rejeite o pedido.";
+
+/** A proposal becomes a fact in two decisions, as on the screen: accepting it, then promoting it. */
+const NOT_ACCEPTED: Record<"pending" | "rejected", string> = {
+  pending: "Esta afirmação ainda espera revisão: o usuário precisa aceitá-la antes de promovê-la a fato.",
+  rejected: "Esta afirmação foi rejeitada na revisão.",
+};
 
 const statusOf = (row: { status: Status; confidence: number | null }): Card => ({
   Status: STATUS_LABEL[row.status],
@@ -148,6 +162,7 @@ const requestFact = requestTool({
     const { row, card } = await statementCard(db, input.targetType, input.id);
     if (row.retracted_at) throw new Error("Esta afirmação foi retratada.");
     if (row.status === "fact") throw new Error("Esta afirmação já é fato.");
+    if (row.review_state !== "accepted") throw new Error(NOT_ACCEPTED[row.review_state]);
     const before = { ...card, ...statusOf(row) };
     return {
       kind: "promote_fact",
