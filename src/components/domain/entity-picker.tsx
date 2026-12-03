@@ -2,7 +2,7 @@
  * Pick entities from the global base by name or selector. Reads only; what
  * happens with the choice belongs to the caller.
  */
-import { useDeferredValue, useState, type ReactNode } from "react";
+import { useDeferredValue, useId, useState, type ReactNode } from "react";
 import { Command } from "cmdk";
 import { ChevronsUpDown, X } from "lucide-react";
 import { useDb } from "@/app/query";
@@ -121,11 +121,26 @@ export function EntityPicker({
 }) {
   const [open, setOpen] = useState(false);
   const field = useFieldProps({});
+  const auto = useId();
+  const id = field.id ?? auto;
+  const valueId = `${id}-value`;
+  // A label names a button instead of what it shows: the label of a Field
+  // (`for`) or an aria-label would hide the entity picked. The name joins
+  // both, the button first, which names itself by that label. Without one,
+  // what it shows names it already; pointing at itself would read it twice.
+  const labelledBy = value && (field.id || ariaLabel) ? `${id} ${valueId}` : undefined;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger {...field} aria-label={ariaLabel} disabled={disabled} className={cn(pickerTrigger, className)}>
+      <PopoverTrigger
+        {...field}
+        id={id}
+        aria-label={ariaLabel}
+        aria-labelledby={labelledBy}
+        disabled={disabled}
+        className={cn(pickerTrigger, className)}
+      >
         {value ? (
-          <span className="flex min-w-0 items-center gap-2">
+          <span id={valueId} className="flex min-w-0 items-center gap-2">
             <EntityIcon type={value.type} />
             <span className="truncate">{value.label}</span>
             {value.hint && (
