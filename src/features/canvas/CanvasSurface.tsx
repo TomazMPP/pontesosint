@@ -20,6 +20,7 @@ import { CanvasMenu, type MenuTarget } from "./CanvasMenu";
 import { focusCanvas, type CanvasCommands, type CanvasDialog } from "./commands";
 import { NodeActionsContext } from "./context";
 import { edgeTypes } from "./edges";
+import { FIT_PADDING } from "./framing";
 import { onCanvasKey } from "./keyboard";
 import { nodeTypes } from "./nodes";
 import { SelectionBar } from "./SelectionBar";
@@ -126,7 +127,7 @@ export function CanvasSurface({
             onMoveEnd={(_, viewport) => session.viewport.set("viewport", viewport)}
             defaultViewport={{ x: canvas.viewport_x, y: canvas.viewport_y, zoom: canvas.zoom }}
             fitView={untouched}
-            fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+            fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1 }}
             minZoom={0.1}
             maxZoom={2}
             zoomOnDoubleClick={false}

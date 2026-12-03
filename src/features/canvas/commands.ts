@@ -18,7 +18,7 @@ import { restoreEntity } from "@/repo/entities";
 import { listNotes, setNoteEntities } from "@/repo/notes";
 import { db, userCtx } from "@/lib/db";
 import { toast } from "@/components/ui/toast";
-import { placed, placesOf, type Place } from "./framing";
+import { FIT_PADDING, FOCUS_PADDING, placed, placesOf, type Place } from "./framing";
 import { openSpots } from "./geometry";
 import type { CanvasSession } from "./session";
 import { nodeTitle, type FlowEdge, type FlowNode } from "./view";
@@ -80,8 +80,8 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
     const clearSelection = () => store.optionsStore.getState().resetSelectedElements();
 
     const focusNodes = (ids: string[]) =>
-      void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, maxZoom: 1, ...glide() });
-    const fit = () => void rf.fitView({ padding: 0.15, maxZoom: 1, ...glide() });
+      void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: FOCUS_PADDING, maxZoom: 1, ...glide() });
+    const fit = () => void rf.fitView({ padding: FIT_PADDING, maxZoom: 1, ...glide() });
     const frame = (nodeIds?: string[]) => (nodeIds ? focusNodes(nodeIds) : fit());
 
     /** Runs a framing with places once React Flow shows every node there; when late, with what is there. */

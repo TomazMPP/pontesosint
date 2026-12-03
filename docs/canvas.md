@@ -126,8 +126,9 @@ instalar):
 - Stores separados (`useNodesStore`, `useViewportStore`) e hooks `useNode` e
   `useEdge`, que evitam rerender global ao arrastar.
 - `changeParent()` para mover um nó entre grupos.
-- `onConnectEnd` informa coordenadas do fluxo; o padding de `fitView` é em
-  pixels.
+- `onConnectEnd` informa coordenadas do fluxo; um padding de `fitView` em
+  número é lido em pixels. O app usa porcentagem (`FIT_PADDING` e
+  `FOCUS_PADDING`, em `framing.ts`).
 - Os estilos ficam em `@layer xyflow`. `canvas.css` os importa dentro da camada
   `components` do Tailwind, para as classes utilitárias vencerem. Conferido no CSS
   do build, não na tela.

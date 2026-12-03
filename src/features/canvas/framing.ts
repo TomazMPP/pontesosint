@@ -16,6 +16,15 @@ export interface Placed {
   internals: { positionAbsolute: XYPosition };
 }
 
+/**
+ * Margin left around what a framing shows, on each side, as a share of the
+ * pane. React Flow 13 reads a bare number as pixels, so a fraction such as
+ * 0.15 leaves no margin at all. A focus on a few nodes keeps more of what is
+ * around them in view.
+ */
+export const FIT_PADDING = "6%";
+export const FOCUS_PADDING = "12%";
+
 /** Rounding between the data and the store. */
 const TOLERANCE = 0.5;
 
