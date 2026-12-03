@@ -95,6 +95,25 @@ Regras de identidade, que valem para a seção 3 e para o agente:
 - Só uma pessoa consolida identidades, e a consolidação é reversível. O
   relatório mostra o estado atual, não decide nada.
 
+Como o documento inicial nomeia:
+
+- Uma conta sai com a plataforma, como nas telas (`entityName` em
+  `src/domain/model.ts`): "@ana (GitHub)", porque duas contas muitas vezes
+  têm o mesmo nome de usuário. Rótulo que já cita a plataforma, ou plataforma
+  `other`, fica como está; pessoas e contas sem plataforma saem pelo rótulo.
+  O mesmo nome vale fora do documento inicial: no texto das afirmações
+  (apêndice de fontes, linha do tempo, citações no editor), no título do
+  cartão de entidade, nos eventos da linha do tempo e no aviso do WhatsMyName
+  no validador.
+- Cada sinal de uma comparação de identidade sai com o tipo e, se uma máquina
+  o relatou, com quem relatou, como na Revisão: "relatado pelo agente" ou
+  "relatado por uma ferramenta". Um sinal com tipo leva o tipo antes
+  ("Contra, other city, relatado pelo agente: …"); o sinal sem tipo, guardado
+  como `manual`, diz só quem relatou ("A favor, relatado pelo agente: …").
+  Quem relatou vem do `audit_log` do julgamento, não do sinal. O sinal
+  registrado por uma pessoa sai pelo tipo, como antes ("A favor, manual:
+  …").
+
 Partes extras, sugeridas pela pesquisa ([pesquisa/reports-editor.md](pesquisa/reports-editor.md)):
 
 | Parte | Conteúdo | Status |
@@ -369,13 +388,19 @@ apêndice de fontes, e poderia ser citada como se provasse algo. Uma tabela
 nova pediria migração. O nó guarda `canvasId`, `viewport` e o SHA-256 do PNG
 no cofre, e o validador segue sem conferir o PNG (seção 6). Custos:
 
-- O PNG só é achado pelo documento do relatório. O backup
-  (`src-tauri/src/backup.rs`) e a exportação da investigação
-  (`src-tauri/src/export.rs`) copiam só os arquivos de evidência e de
-  exportação (e, no backup, os corpos enviados ao provedor). Hoje a imagem do
-  canvas fica fora dos dois; restaurado o backup em outro computador, exportar
-  o relatório falha porque o PNG falta. Proposta: incluir os `assetSha256` de
-  `report.doc` e `report_version.doc` nas duas listas (planejado).
+- O PNG só é achado pelo documento do relatório, pelos `assetSha256` de
+  `report.doc` e `report_version.doc` (lidos com `json_tree`). O backup
+  (`src-tauri/src/backup.rs`) sempre copiou o cofre inteiro, imagens
+  incluídas, e o manifesto agora lista em `missing` uma imagem que o banco
+  cita e o cofre perdeu. A restauração não exige as imagens no manifesto:
+  backups anteriores não as listavam, e uma imagem não vale recusar a base
+  inteira. Restaurado o backup em outro computador, o relatório exporta com a
+  imagem, desde que o PNG estivesse no cofre quando o backup foi feito.
+- A exportação da investigação (`src-tauri/src/export.rs`) copia as imagens
+  dos relatórios não excluídos do caso e das versões deles como
+  `arquivos/<sha256>.png`, e lista em `missing` de `investigacao.json` uma
+  que o cofre perdeu. Relatórios de outras investigações e excluídos ficam
+  fora.
 - Se a gravação falhar depois de guardar o PNG, o arquivo fica no cofre sem
   referência. O cofre não apaga arquivos soltos.
 - A imagem sai com as cores do tema da tela (`render` em
