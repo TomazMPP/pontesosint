@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MergeCard } from "@/agent/types";
-import { machineProposed, mergeRows, signalLine, tierOptions } from "./merge";
+import { machineProposed, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
 
 const card: MergeCard = {
   a: "Ana Souza",
@@ -35,6 +35,16 @@ describe("mergeRows", () => {
     const rows = mergeRows({ ...card, alsoJoins: ["Cris", "Davi"], proposedBy: null }, "probable");
     expect(rows.find((r) => r.label === "Também entram")?.value).toBe("Cris, Davi");
     expect(rows.find((r) => r.label === "Proposta de")?.value).toBe("Ninguém");
+  });
+});
+
+describe("shownTier", () => {
+  it("follows the edit while pending and what was approved after", () => {
+    expect(shownTier(card, null, null)).toBe("probable");
+    expect(shownTier(card, { tier: "possible", reason: "x" }, null)).toBe("possible");
+    // Decided with an edit: the card no longer holds the edit, the approval does.
+    expect(shownTier(card, null, { aId: "a", bId: "b", tier: "possible", reason: "x" })).toBe("possible");
+    expect(shownTier(card, null, { aId: "a", bId: "b", reason: "só o motivo" })).toBe("probable");
   });
 });
 

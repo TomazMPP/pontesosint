@@ -16,6 +16,16 @@ export function tierOptions(asked: MergeTier): { value: MergeTier; label: string
   return ASKABLE.slice(Math.max(0, ASKABLE.indexOf(asked))).map((t) => ({ value: t, label: MATCH_TIER_LABEL[t] }));
 }
 
+/**
+ * The tier the card shows: the person's edit while the request is open, then
+ * the tier approved with an edit, then the one asked for.
+ */
+export function shownTier(card: MergeCard, edits: Record<string, string> | null, approved: unknown): string {
+  if (edits?.tier) return edits.tier;
+  const tier = (approved as { tier?: unknown } | null)?.tier;
+  return typeof tier === "string" ? tier : card.tier;
+}
+
 /** What joins what, line by line. `tier` follows the edit of the person. */
 export function mergeRows(card: MergeCard, tier: string): { label: string; value: string }[] {
   const rows = [

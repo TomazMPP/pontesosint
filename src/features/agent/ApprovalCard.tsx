@@ -16,7 +16,7 @@ import type { Approval, ApprovalDecision, ApprovalPayload } from "@/repo/approva
 import { Caption, Disclosure, Verbatim } from "./bits";
 import { diffRows } from "./diff";
 import { APPROVAL_STATUS, editableFields, egressPayload, fieldLabel, pretty, WHY } from "./format";
-import { machineProposed, MERGE_WARNING, mergeRows, signalLine, tierOptions } from "./merge";
+import { machineProposed, MERGE_WARNING, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
 import { loadRunner } from "./runtime";
 import { registry } from "./tools";
 
@@ -55,7 +55,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
         <p className="text-xs text-muted-foreground">{WHY[payload.why]}</p>
       </header>
 
-      <Request payload={payload} edits={edits ?? {}} changed={changed} />
+      <Request payload={payload} edits={edits ?? {}} changed={changed} approved={approval.edited_payload} />
 
       {approval.edited_payload !== null && (
         <Section title="Aprovado com outra entrada">
@@ -119,12 +119,16 @@ function Request({
   payload,
   edits,
   changed,
+  approved,
 }: {
   payload: ApprovalPayload;
   edits: Record<string, string>;
   changed: boolean;
+  /** The input approved with an edit, once decided. */
+  approved: unknown;
 }) {
   const { egress, checks, diff, input, modelRationale, merge } = payload;
+  const tier = merge ? shownTier(merge, edits, approved) : null;
   return (
     <>
       {egress && (
@@ -148,10 +152,17 @@ function Request({
           </ul>
         </Section>
       )}
-      {merge && <Merge card={merge} tier={edits.tier ?? merge.tier} />}
+      {merge && tier && <Merge card={merge} tier={tier} />}
       {diff &&
         (merge ? (
-          <Disclosure summary="Antes e depois, como a confirmação do sistema mostra">
+          // With another tier, the system confirmation shows the edited request, not this one.
+          <Disclosure
+            summary={
+              tier === merge.tier
+                ? "Antes e depois, como a confirmação do sistema mostra"
+                : "Antes e depois do pedido original"
+            }
+          >
             <DiffList before={diff.before} after={diff.after} />
           </Disclosure>
         ) : (
