@@ -74,6 +74,27 @@
   }
 }
 
+/*
+ * Pending and deleted cards fade their frame, not their text, which keeps the
+ * contrast of AA. Outside the layers, so that it wins over bg-card.
+ */
+[data-faded] .canvas-card {
+  background-color: color-mix(in oklab, var(--card) 55%, transparent);
+  border-left-color: color-mix(in oklab, var(--node) 50%, transparent);
+}
+/* A pseudo-element, so that the rings of selection and of the agent stay. */
+[data-faded] .canvas-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--border-strong);
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-faded] .canvas-dot {
+  opacity: 0.5;
+}
+
 @keyframes canvas-fade {
   from {
     opacity: 0;

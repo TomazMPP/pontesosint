@@ -151,9 +151,11 @@ Regras:
 - Rótulos de entidade, evidência e nota são lidos da base e renderizados como
   texto (React escapa). Nada vindo de fora é renderizado como HTML.
 - Entidade com exclusão lógica (`deleted_at`) aparece como "entidade excluída",
-  esmaecida, com ação "Remover do canvas" ou "Restaurar" (`restoreEntity`).
-- Entidade pendente aparece com opacidade reduzida e o selo "Aguardando
-  revisão".
+  com ação "Remover do canvas" ou "Restaurar" (`restoreEntity`).
+- Entidade pendente aparece com o selo "Aguardando revisão".
+- Pendente e excluído esmaecem só a moldura: fundo translúcido, faixa de cor
+  mais fraca e contorno tracejado. Texto e botões ficam com contraste pleno
+  (AA); a opacidade no card inteiro deixava o texto pequeno abaixo de 3:1.
 - Grupos são do canvas, não da base: agrupar três pessoas não cria uma
   organização.
 
@@ -183,8 +185,9 @@ tinta como único acento e a mesma forma do `StatusMark`.
 
 Mais regras:
 
-- Pendente: opacidade reduzida e selo "Aguardando revisão" no rótulo (o matiz
-  de aviso, `--warning`, já usado pelo `ReviewBadge`).
+- Pendente: traço com opacidade reduzida, chip do rótulo translúcido com o
+  texto em contraste pleno e selo "Aguardando revisão" (o matiz de aviso,
+  `--warning`, já usado pelo `ReviewBadge`).
 - Rejeitada: oculta por padrão; retratada nunca aparece.
 - Espessura não codifica confiança. A confiança aparece no rótulo quando o
   filtro "mostrar confiança" está ligado e sempre no inspector.

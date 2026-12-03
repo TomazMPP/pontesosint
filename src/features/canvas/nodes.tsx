@@ -28,12 +28,17 @@ const Ends = memo(function Ends() {
   return <Handle type="source" position={Position.Bottom} />;
 });
 
-/** The colour of the node, the state of the selection and the faded states. */
+/**
+ * The colour of the node, the state of the selection and the faded states.
+ * Pending and deleted fade the frame only (canvas.css): their text and buttons
+ * keep full contrast.
+ */
 function Shell({ data, className, children }: { data: Props["data"]; className?: string; children: ReactNode }) {
-  const faded = data.dim ? "opacity-20" : isDeleted(data.view) ? "opacity-50" : isPending(data.view) ? "opacity-75" : "";
+  const faded = !data.dim && (isDeleted(data.view) || isPending(data.view));
   return (
     <div
-      className={cn("relative size-full", faded, className)}
+      data-faded={faded || undefined}
+      className={cn("relative size-full", data.dim && "opacity-20", className)}
       style={{ "--node": colorVar(nodeColor(data.view)) } as CSSProperties}
     >
       {children}
@@ -43,7 +48,7 @@ function Shell({ data, className, children }: { data: Props["data"]; className?:
 
 const surface = (selected: boolean | undefined, mark: boolean) =>
   cn(
-    "size-full overflow-hidden rounded-lg bg-card",
+    "canvas-card size-full overflow-hidden rounded-lg bg-card",
     selected ? "shadow-[0_0_0_2px_var(--foreground)]" : "shadow-e1",
     mark && "outline-2 outline-offset-4 outline-foreground/50",
   );
@@ -53,7 +58,7 @@ function Dot({ selected, mark }: { selected?: boolean; mark: boolean }) {
     <div className="flex size-full items-center justify-center">
       <span
         className={cn(
-          "rounded-full bg-(--node)",
+          "canvas-dot rounded-full bg-(--node)",
           selected && "outline-4 outline-offset-4 outline-foreground",
           !selected && mark && "outline-4 outline-offset-4 outline-foreground/50",
         )}

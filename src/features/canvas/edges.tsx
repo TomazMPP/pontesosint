@@ -73,7 +73,14 @@ function RelationLabel({ data, selected }: { data: RelationEdgeData; selected: b
   const { relations, status } = data;
   const [first] = relations;
   return (
-    <div className={cn("rounded-md bg-card", selected ? "shadow-[0_0_0_1.5px_var(--foreground)]" : "shadow-e1")}>
+    // Pending fades the chip, not its text.
+    <div
+      className={cn(
+        "rounded-md",
+        data.pending ? "bg-card/60" : "bg-card",
+        selected ? "shadow-[0_0_0_1.5px_var(--foreground)]" : "shadow-e1",
+      )}
+    >
       <div className={cn("flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-2xs", status === "hypothesis" && "hatch")}>
         <StatusMark status={status} />
         {relations.length > 1 ? (
@@ -108,7 +115,7 @@ const RelationEdge = memo(function RelationEdge({ source, target, selected, data
       </g>
       <path className="react-flow__edge-interaction" d={line.path} fill="none" strokeOpacity={0} strokeWidth={20} />
       {(lod === "full" || selected) && (
-        <EdgeLabel line={line} className={data.dim ? "opacity-20" : data.pending ? "opacity-75" : undefined}>
+        <EdgeLabel line={line} className={data.dim ? "opacity-20" : undefined}>
           <RelationLabel data={data} selected={selected} />
         </EdgeLabel>
       )}
