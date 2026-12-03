@@ -260,9 +260,17 @@ ADR-006).
 - Exportar uma evidência dá ao arquivo uma extensão que combina com o tipo
   dela. Uma extensão que não combina, ou que executa, ganha a certa no fim;
   um tipo desconhecido só sai como `.bin`
-  ([`modelo-de-dados.md`](modelo-de-dados.md), seção 5.7).
+  ([`modelo-de-dados.md`](modelo-de-dados.md), seção 5.7). Página, desenho,
+  XML, página salva e e-mail saem como `.txt`, pela mesma regra na evidência
+  sozinha e na pasta da investigação. Exportado sozinho, o arquivo que a
+  própria pessoa importou mantém o nome.
+- No Windows, um arquivo exportado que veio de fora recebe a marca de origem
+  (`Zone.Identifier`), inclusive a imagem de relatório que é o PNG de uma
+  evidência de fora ([`decisoes.md`](decisoes.md), ADR-015).
 - Os diálogos nativos de confirmação escrevem como `[U+202E]` os caracteres
-  que ninguém veria.
+  que ninguém veria, contam o texto como aparece e não partem esse marcador.
+  Uma mensagem longa guarda o começo e o fim. As confirmações destrutivas
+  citam o valor de fora com `quote` (`src/lib/confirm.ts`).
 - Comandos IPC restritos (`AppManifest::commands` em `src-tauri/build.rs` e
   `src-tauri/capabilities/default.json`), sem `core:default`. O webview tem só
   os comandos do app e abrir links `http` e `https`.
@@ -319,14 +327,29 @@ evidências com os mesmos hashes. Teste
   relatou com `propose_match` já dá 0,941 e permite pedir "provável". Quem
   decide a união é sempre uma pessoa, no diálogo nativo
   ([`agente.md`](agente.md)).
-- **Duas regras de extensão na exportação.** A pasta de uma investigação
-  (`export.rs`) grava páginas e desenhos (HTML, SVG, XML) como `.txt`. Exportar
-  uma evidência sozinha mantém `.html` numa página capturada como
-  `text/html`. A diferença não está decidida em nenhum documento.
-- **Arquivos exportados sem marca de origem.** O app não grava o
-  `Zone.Identifier` (Mark of the Web) nos arquivos que exporta. Sem essa
-  marca, o Windows não sabe que uma página capturada veio da internet, e o
-  SmartScreen e o Modo de Exibição Protegido do Office não entram.
+- **Marca de origem só no Windows, e sem garantia.** A marca
+  (`Zone.Identifier`) é gravada só no Windows; no macOS e no Linux o app não
+  grava o atributo de quarentena, e esse caminho não foi conferido. Num disco
+  FAT ou exFAT, ou numa pasta de rede que não guarda a marca, o arquivo sai
+  sem ela, e a pessoa não é avisada ([`decisoes.md`](decisoes.md), ADR-015).
+- **Importação baixada perde a marca.** Um arquivo que a pessoa baixou pelo
+  navegador e importou sai como dela e não recebe marca, mesmo que tivesse uma
+  ao entrar.
+- **Office e PDF dependem da marca.** Documentos do Office e PDFs mantêm a
+  extensão. Sem a marca, o Modo de Exibição Protegido do Office não entra.
+- **Relatório HTML com dois nomes.** Na pasta da investigação, um relatório
+  HTML sai como `.txt`; salvo pelo próprio relatório, sai como `.html`.
+- **Corte antes do diálogo nativo parte um marcador.** Antes do diálogo,
+  `src/agent/decide.ts` corta a mensagem e cada valor pelo tamanho do
+  JavaScript, e pode partir um `[U+202E]` no meio.
+- **Pedido de fato sem evidências no diálogo nativo.** A confirmação de
+  `request_fact` não lista as evidências a favor e contra, como faz o
+  Promover da tela.
+- **Pedido de rede de um run retomado.** Uma linha de `agent_egress` que uma
+  queda deixou sem resposta volta a dizer "aguardando resposta" quando o run
+  é retomado ([`agente.md`](agente.md), seção 11).
+- **Números do limite do run.** A mensagem de limite atingido escreve o custo
+  com ponto decimal e os tokens sem separador de milhar (`src/agent/drive.ts`).
 - **Aviso de segurança numa dependência.** O `pnpm audit --prod` aponta
   GHSA-x3ff-w252-2g7j (moderado, sem versão corrigida) em
   `@stablelib/ed25519`, que chega pelo `@anthropic-ai/sdk` (via
