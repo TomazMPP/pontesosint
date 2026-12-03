@@ -263,13 +263,16 @@ describe("canvasNeighbors", () => {
 
 describe("runTainted", () => {
   it("knows the runs that read content from outside", async () => {
-    const run = { session_id: "s1", started_at: T };
+    const run = { started_at: T };
+    const session = { title: "S", provider: "anthropic", model: "m", created_at: T, updated_at: T };
+    // Two sessions: a later run of a tainted session starts tainted.
     await commit(
       user,
       [
-        insertStmt("agent_session", { id: "s1", title: "S", provider: "anthropic", model: "m", created_at: T, updated_at: T }),
-        insertStmt("agent_run", { ...run, id: "outside", status: "completed", tainted: 1 }),
-        insertStmt("agent_run", { ...run, id: "inside" }),
+        insertStmt("agent_session", { ...session, id: "s1" }),
+        insertStmt("agent_session", { ...session, id: "s2" }),
+        insertStmt("agent_run", { ...run, session_id: "s1", id: "outside", status: "completed", tainted: 1 }),
+        insertStmt("agent_run", { ...run, session_id: "s2", id: "inside" }),
       ],
       ["agent_run"],
     );

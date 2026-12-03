@@ -165,6 +165,8 @@ const GUARD_MESSAGES: [string, string, "conflict"?][] = [
   ["only a person can finalize or reopen a report", "Só uma pessoa pode finalizar ou reabrir um relatório"],
   ["egress log is append-only", "O registro de saída não pode ser editado"],
   ["run taint is permanent", "Uma execução que leu conteúdo de fora continua marcada."],
+  ["run taint is inherited", "Esta sessão já leu conteúdo de fora; uma execução nova nela começa marcada."],
+  ["a session target is immutable", "O canvas e o relatório de uma sessão não mudam depois que ela começa."],
   // The index agent_run_one_open: one open run per session.
   ["UNIQUE constraint failed: agent_run.session_id", "Já existe uma execução em andamento nesta sessão.", "conflict"],
 ];

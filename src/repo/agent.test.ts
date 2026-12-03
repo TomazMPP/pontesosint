@@ -10,7 +10,7 @@ import {
   DEFAULT_BUDGET,
   failInterruptedRuns,
   finishToolCall,
-  getSessionTarget,
+  getSession,
   getToolCall,
   listEgress,
   listMessages,
@@ -21,6 +21,7 @@ import {
   setPlan,
   startToolCall,
   taintRun,
+  targetOfSession,
   type AgentSession,
 } from "./agent";
 import { createCanvas } from "./canvas";
@@ -87,8 +88,22 @@ describe("sessions", () => {
     const base = { investigationId: inv.id, title: "Organizar", provider: "anthropic" as const, model: "m" };
 
     const picked = await createSession(user, { ...base, target: { canvasId: canvas.id, reportId: report.id } });
-    expect(await getSessionTarget(db, picked.id)).toEqual({ canvasId: canvas.id, reportId: report.id });
-    expect(await getSessionTarget(db, session.id)).toEqual({});
+    expect(picked).toMatchObject({ canvas_id: canvas.id, report_id: report.id });
+    expect(targetOfSession(picked)).toEqual({ canvasId: canvas.id, reportId: report.id });
+    expect(await getSession(db, picked.id)).toEqual(picked);
+    expect(targetOfSession(session)).toEqual({});
+    expect(session).toMatchObject({ canvas_id: null, report_id: null });
+    expect(await db.select("SELECT key FROM setting", [])).toEqual([]);
+
+    // Fixed once the session starts, whoever writes.
+    const second = await createCanvas(user, inv.id, "Outro");
+    const move = commit(user, [updateStmt("agent_session", { id: picked.id }, { canvas_id: second.id })], ["agent_session"]);
+    await expect(move).rejects.toThrow("O canvas e o relatório de uma sessão não mudam depois que ela começa.");
+    const drop = commit(user, [updateStmt("agent_session", { id: picked.id }, { report_id: null })], ["agent_session"]);
+    await expect(drop).rejects.toBeInstanceOf(PermissionError);
+    const later = commit(user, [updateStmt("agent_session", { id: session.id }, { canvas_id: second.id })], ["agent_session"]);
+    await expect(later).rejects.toBeInstanceOf(PermissionError);
+    await commit(user, [updateStmt("agent_session", { id: picked.id }, { title: "Outro nome" })], ["agent_session"]);
 
     await expect(createSession(user, { ...base, target: { canvasId: foreign.id } })).rejects.toThrow(
       "não é desta investigação",
@@ -163,7 +178,21 @@ describe("runs", () => {
     expect(run.tainted).toBe(false);
     await taintRun(machine(), run.id);
     await closeRun(machine(), run.id, "completed");
-    expect((await newRun()).tainted).toBe(true);
+    const next = await newRun();
+    expect(next.tainted).toBe(true);
+    await closeRun(machine(), next.id, "completed");
+
+    // A writer that skips createRun meets the schema.
+    const row = { session_id: session.id, status: "completed", started_at: "2026" };
+    for (const tainted of [0, null, 2]) {
+      const insert = commit(user, [insertStmt("agent_run", { ...row, id: newId(), tainted })], ["agent_run"]);
+      await expect(insert, String(tainted)).rejects.toThrow(
+        "Esta sessão já leu conteúdo de fora; uma execução nova nela começa marcada.",
+      );
+    }
+    await commit(user, [insertStmt("agent_run", { ...row, id: newId(), tainted: 1 })], ["agent_run"]);
+    const fresh = await createSession(user, { investigationId: null, title: "Nova", provider: "anthropic", model: "m" });
+    await commit(user, [insertStmt("agent_run", { ...row, session_id: fresh.id, id: newId(), tainted: 0 })], ["agent_run"]);
   });
 
   it("are refused by the schema in words a person reads", async () => {

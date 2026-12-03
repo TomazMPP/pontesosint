@@ -35,6 +35,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0007_agent_log", include_str!("../migrations/0007_agent_log.sql")),
     ("0008_citation_search", include_str!("../migrations/0008_citation_search.sql")),
     ("0009_agent_run_guards", include_str!("../migrations/0009_agent_run_guards.sql")),
+    ("0010_agent_session_rules", include_str!("../migrations/0010_agent_session_rules.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
@@ -480,7 +481,7 @@ mod tests {
                ('a2', 'r2', 'c2', 'merge', 'Unir', '{}', '2026'), ('a3', 'r3', NULL, 'merge', 'Unir', '{}', '2026');",
         )
         .unwrap();
-        assert_eq!(db.migrate().unwrap(), ["0009_agent_run_guards"]);
+        assert_eq!(db.migrate().unwrap()[..1], ["0009_agent_run_guards"]);
 
         let runs = pairs(&db, "SELECT id, status || ' ' || coalesce(error, '-') FROM agent_run ORDER BY id");
         let expected = [

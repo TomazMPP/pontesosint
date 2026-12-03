@@ -13,7 +13,6 @@ import {
   finishStep,
   finishToolCall,
   getSession,
-  getSessionTarget,
   getToolCall,
   listMessages,
   mustGetRun,
@@ -22,6 +21,7 @@ import {
   startStep,
   startToolCall,
   taintRun,
+  targetOfSession,
   type AgentRun,
   type AgentRunStatus,
   type AgentSession,
@@ -115,7 +115,7 @@ export class Drive {
     const session = await getSession(deps.db, run.session_id);
     if (!session) throw new NotFoundError("agent_session", run.session_id);
     const investigation = session.investigation_id ? await getInvestigation(deps.db, session.investigation_id) : null;
-    const target = await getSessionTarget(deps.db, session.id);
+    const target = targetOfSession(session);
     const searchProvider = await getSetting(deps.db, SEARCH_PROVIDER_KEY, DEFAULT_SEARCH_PROVIDER);
     const messages = await listMessages(deps.db, session.id);
     const spentMs = await activeMs(deps.db, runId);

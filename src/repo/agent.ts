@@ -38,6 +38,9 @@ export interface AgentSession {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  /** Written once, with the session: the schema refuses a change. */
+  canvas_id: string | null;
+  report_id: string | null;
 }
 
 /**
@@ -48,9 +51,6 @@ export interface SessionTarget {
   canvasId?: string;
   reportId?: string;
 }
-
-/** Kept in `setting` until `agent_session` has columns for it. Written once, with the session. */
-export const sessionTargetKey = (sessionId: string) => `agent.session.${sessionId}`;
 
 export interface NewSession {
   investigationId: string | null;
@@ -91,16 +91,14 @@ export async function createSession(ctx: Ctx, input: NewSession): Promise<AgentS
     created_at: now,
     updated_at: now,
     deleted_at: null,
+    canvas_id: target.canvasId ?? null,
+    report_id: target.reportId ?? null,
   };
-  const stmts = [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)];
-  if (target.canvasId || target.reportId) {
-    const key = sessionTargetKey(row.id);
-    stmts.push(
-      insertStmt("setting", { key, value: JSON.stringify(target) }),
-      auditStmt(ctx, "create", "setting", key, null, target),
-    );
-  }
-  await commit(ctx, stmts, ["agent_session", "setting"]);
+  await commit(
+    ctx,
+    [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)],
+    ["agent_session"],
+  );
   return row;
 }
 
@@ -109,11 +107,8 @@ export function getSession(db: SqlDriver, id: string): Promise<AgentSession | nu
 }
 
 /** The canvas and the report of a session; empty when the person picked none. */
-export async function getSessionTarget(db: SqlDriver, sessionId: string): Promise<SessionTarget> {
-  const row = await one<{ value: string }>(db, "SELECT value FROM setting WHERE key = ?", [sessionTargetKey(sessionId)]);
-  const value = parseJson<Record<string, unknown> | null>(row?.value, null) ?? {};
-  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-  const [canvasId, reportId] = [text(value.canvasId), text(value.reportId)];
+export function targetOfSession(session: Pick<AgentSession, "canvas_id" | "report_id">): SessionTarget {
+  const { canvas_id: canvasId, report_id: reportId } = session;
   return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
 }
 
@@ -241,7 +236,10 @@ export async function listRuns(db: SqlDriver, sessionId: string): Promise<AgentR
 const OPEN = "'running', 'waiting_approval'";
 const isOpen = (run: AgentRun) => run.status === "running" || run.status === "waiting_approval";
 
-/** A run inherits the taint of its session: the same history goes back to the model. */
+/**
+ * A run inherits the taint of its session: the same history goes back to the
+ * model. The schema refuses an untainted run in a tainted session too.
+ */
 export async function createRun(
   ctx: Ctx,
   input: { sessionId: string; task: string; budget: Budget },
@@ -251,7 +249,7 @@ export async function createRun(
   const row = { id: newId(), session_id: sessionId, status: "running", task, budget: JSON.stringify(input.budget) };
   const insert: Statement = {
     sql: `INSERT INTO agent_run (id, session_id, status, task, budget, started_at, tainted)
-          SELECT ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(tainted), 0) FROM agent_run WHERE session_id = ?)
+          SELECT ?, ?, ?, ?, ?, ?, EXISTS (SELECT 1 FROM agent_run WHERE session_id = ? AND tainted IS NOT 0)
           WHERE NOT EXISTS (SELECT 1 FROM agent_run WHERE session_id = ? AND status IN (${OPEN}))`,
     params: [...Object.values(row), nowIso(), sessionId, sessionId],
   };

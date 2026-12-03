@@ -472,8 +472,9 @@ ferramentas dela, no máximo 20 (`src/agent/registry.test.ts`).
 sessão, a pessoa escolhe um canvas da investigação ou um relatório dela ainda em
 rascunho; se só existe um, ele já vem escolhido, e sem escolha a sessão não
 começa. `createSession` confere que o alvo é da investigação (e que o relatório é
-rascunho) e o grava em `setting`, chave `agent.session.<id>`, até
-`agent_session` ter colunas para isso. Cada chamada lê o alvo de novo e recusa
+rascunho) e o grava em `agent_session.canvas_id` e `report_id`. As colunas só
+são escritas junto com a sessão: o trigger `agent_session_target_immutable`
+recusa qualquer mudança depois. Cada chamada lê o alvo de novo e recusa
 se ele foi excluído, não é da investigação ou, no relatório, foi finalizado. Uma
 tarefa que trabalha dentro de uma investigação não começa sem uma, nem no
 formulário nem em `runner.start`.
@@ -827,7 +828,8 @@ Ferramentas, e a tela diz isso. Uma recusa do modelo fica como run `failed` com 
 
 Já existe:
 
-- `agent_session`: investigação, provedor, modelo;
+- `agent_session`: investigação, provedor, modelo, alvo (`canvas_id`,
+  `report_id`, da migração `0010`);
 - `agent_message`: `seq` único por sessão, `role` (`user`, `assistant`,
   `tool`), `content` JSON;
 - `agent_run`: `status`, `steps`, `input_tokens`, `output_tokens`, `tainted`,
@@ -849,6 +851,23 @@ Da migração `0007_agent_log.sql`:
   `network_calls`, `cost_micro_usd`;
 - `agent_tool_call.result_sha256`.
 
+Da migração `0009_agent_run_guards.sql`:
+
+- o índice único parcial `agent_run_one_open`: uma execução aberta
+  (`running` ou `waiting_approval`) por sessão;
+- o trigger `agent_run_taint_stays`: o taint de uma execução só muda de 0 para 1.
+
+Da migração `0010_agent_session_rules.sql`:
+
+- `agent_session.canvas_id` e `report_id`, com FK para `canvas` e `report` e
+  sem ação no `DELETE` (os dois são excluídos de forma lógica). Os valores que
+  estavam em `setting`, chave `agent.session.<id>`, passaram para as colunas
+  quando o canvas ou o relatório existe e é da investigação da sessão; as linhas
+  `agent.session.*` foram apagadas, com registro no `audit_log` (ator `system`).
+  O trigger `agent_session_target_immutable` recusa mudar o alvo depois;
+- o trigger `agent_run_taint_inherited`: uma execução nova de uma sessão que já
+  tem uma execução marcada nasce com `tainted = 1`, ou a gravação é recusada.
+
 Da migração `0003_human_decisions.sql`:
 
 - `approval`: `decided_by`, `decision_note`, `edited_payload`. Triggers: todo
@@ -856,7 +875,8 @@ Da migração `0003_human_decisions.sql`:
   não muda e a decisão é única;
 - `match_judgement`: `positive` e `negative` só com `decided_by = 'user'`.
 
-Testes em `src/repo/schema-guards.test.ts` e `src-tauri/src/db.rs`.
+Testes em `src/repo/schema-guards.test.ts`, `src/repo/migration-0009.test.ts`,
+`src/repo/migration-0010.test.ts` e `src-tauri/src/db.rs`.
 
 Regras:
 
@@ -884,7 +904,14 @@ runtime, não na abertura do app. Não há exclusão de sessão.
   curso. O run fica `cancelled` e as aprovações pendentes, `expired`. Enquanto isso
   nada o retoma, e uma ação já aprovada que não começou não começa.
 - **Uma execução aberta por sessão.** `createRun` e `reopenRun` conferem isso na
-  própria gravação, e `createRun` lê o taint da sessão no mesmo comando.
+  própria gravação, e o índice `agent_run_one_open` segura qualquer outra. Quem
+  chega a ele recebe "Já existe uma execução em andamento nesta sessão.", como
+  conflito.
+- **Taint herdado.** `createRun` lê o taint da sessão no mesmo comando: se uma
+  execução anterior da sessão leu conteúdo de fora, a nova já nasce marcada. O
+  trigger `agent_run_taint_inherited` recusa uma execução sem marca numa sessão
+  marcada, e `agent_run_taint_stays` recusa tirar a marca ("Uma execução que leu
+  conteúdo de fora continua marcada.").
 - **Histórico.** Sessões por investigação (`agent_session.investigation_id`).
   Cada run lista passos, chamadas, aprovações, o que saiu e o custo.
 - **Plano visível e editável.** O agente escreve o plano com `update_plan` no
