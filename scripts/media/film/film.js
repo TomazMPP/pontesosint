@@ -320,11 +320,9 @@
       section: "Ferramentas",
       title: "Busca por nome de usuário.",
       sub: "Bloqueios viram resultado, nunca são contornados.",
-      // The footer of this screen credits an outside data source: every
-      // framing, exits included, stays above it (y 658). The establishing
-      // shot starts past the sidebar; then the tabs and the first results,
-      // and a pan of ~27% of the view height (26 frames) down to the
-      // limited, blocked and captcha rows.
+      // The establishing shot starts past the sidebar; then the tabs and
+      // the first results, and a pan of ~27% of the view height (26 frames)
+      // down to the limited, blocked and captcha rows.
       anchor: [0.3, 0.5],
       cam: beats(box(252, 1600, 0), [
         [PUSH_AT, box(252, 1155, 95), PUSH],
