@@ -253,6 +253,11 @@ export interface AgentTool<S extends z.ZodType = z.ZodType> extends ToolBase<S> 
 export interface RequestTool<S extends z.ZodType = z.ZodType> extends ToolBase<S> {
   permission: "W2";
   request(input: z.output<S>, db: SqlDriver, scope: RequestScope): Promise<ApprovalSpec>;
+  /**
+   * Words the native dialog of a critical request starts with, read from the
+   * base when the person decides, before what changes. Our words come first.
+   */
+  reminder?(input: z.output<S>, db: SqlDriver): Promise<string>;
   execute(input: z.output<S>, ctx: Ctx): Promise<ToolOutput>;
 }
 

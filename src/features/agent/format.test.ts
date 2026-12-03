@@ -9,6 +9,7 @@ import {
   egressPayload,
   egressStatus,
   formatCost,
+  formatCount,
   pretty,
   runEnd,
   runEndTone,
@@ -120,6 +121,10 @@ it("tells a request without an answer from one still waiting", () => {
 
 it("formats cost and values", () => {
   expect(formatCost(1_500_000)).toBe("US$ 1,50");
+  // A plain space after US$, and no other space: the limit message of a run says the same.
+  expect(formatCost(1_234_567_000)).toBe("US$ 1.234,567");
+  expect(formatCost(1_500)).toBe("US$ 0,0015");
+  expect(formatCount(12_345)).toBe("12.345");
   expect(pretty("texto")).toBe("texto");
   expect(pretty({ a: 1 })).toBe('{\n  "a": 1\n}');
   expect(pretty(undefined)).toBe("");

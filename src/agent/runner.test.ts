@@ -3,7 +3,7 @@ import { ipc } from "@/lib/ipc";
 import { getSession, listMessages, listRuns, listSteps, listToolCalls, mustGetRun } from "@/repo/agent";
 import { listRunApprovals } from "@/repo/approvals";
 import { createEntity } from "@/repo/entities";
-import { calls, Harness, page, says } from "./testing";
+import { calls, Harness, page, says, type Turn } from "./testing";
 import { ProviderError, textOf } from "./types";
 
 let h: Harness;
@@ -169,12 +169,21 @@ describe("limits", () => {
     expect(await mustGetRun(h.db, runId)).toMatchObject({ status: "completed", steps: 3 });
   });
 
+  /** The same answer, with what it cost: 120.000 tokens in and 1.000 out are US$ 0,50 for this model. */
+  const heavy =
+    (turn: Turn): Turn =>
+    async (req, onEvent) => ({
+      ...(await turn(req, onEvent)),
+      usage: { inputTokens: 120_000, outputTokens: 1_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+
   it.each([
     ["minutes", { minutes: 0 }, "0 minutos"],
-    ["tokens", { tokens: 100 }, "100 tokens"],
-    ["cost", { costMicroUsd: 1 }, "US$ 0.00"],
-  ])("stops at the %s of the budget", async (_name, budget, text) => {
-    const runId = await h.run({ budget }, calls([SEARCH]), says("Fim."));
+    ["tokens", { tokens: 12_345 }, "12.345 tokens"],
+    ["cost", { costMicroUsd: 500_000 }, "US$ 0,50"],
+    ["cost below a cent", { costMicroUsd: 1_500 }, "US$ 0,0015"],
+  ])("stops at the %s of the budget, written as the panel writes it", async (_name, budget, text) => {
+    const runId = await h.run({ budget }, heavy(calls([SEARCH])), says("Fim."));
     expect(await statusOf(runId)).toBe("limit_reached");
     expect(await errorOf(runId)).toBe(`Limite da execução atingido: ${text}.`);
   });
