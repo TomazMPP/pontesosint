@@ -19,6 +19,7 @@ import {
   type Relation,
   type Status,
 } from "@/domain/model";
+import { MANUAL_SIGNAL } from "@/domain/signals";
 import {
   assertHuman,
   auditStmt,
@@ -55,8 +56,8 @@ export type SignalStrength = (typeof SIGNAL_STRENGTHS)[number];
 /** Bits (log2 of the likelihood ratio) of each strength; against counts negative. */
 const STRENGTH_BITS: Record<SignalStrength, number> = { strong: 8, medium: 4, weak: 1 };
 
-/** Name of the signals a person writes by hand; the text is in `detail`. */
-export const MANUAL_SIGNAL = "manual";
+// The kind of a signal written by hand; its words live in the domain with the others.
+export { MANUAL_SIGNAL };
 
 /** Kinds that only the comparison of two records produces. */
 const COMPUTED_SIGNALS = new Set([

@@ -8,39 +8,10 @@ import {
   type Judgement,
   type MatchTier,
 } from "@/domain/model";
-import { originOf, type Origin } from "@/repo/core";
-import { MANUAL_SIGNAL, type PairEnd, type PairReason, type Signal, type SignalStrength } from "@/repo/matches";
+import type { PairEnd, PairReason, SignalStrength } from "@/repo/matches";
 
-const SIGNAL_LABEL: Record<string, string> = {
-  same_platform_id: "Mesmo ID de plataforma",
-  shared_verified_link: "Mesmo vínculo, fato nos dois registros",
-  shared_link: "Mesmo vínculo nos dois registros",
-  mutual_link: "Links nos dois sentidos",
-  one_way_link: "Link em um sentido",
-  same_avatar: "Mesmo avatar",
-  same_website: "Mesmo site",
-  same_name: "Mesmo nome",
-  same_username: "Mesmo nome de usuário",
-  birth_conflict: "Datas de nascimento diferentes",
-  location_conflict: "Localizações diferentes",
-  different_platform: "Plataformas diferentes",
-  different_platform_id: "IDs de plataforma diferentes",
-  manual: "Registrado à mão",
-};
-
-export const signalLabel = (signal: string) => SIGNAL_LABEL[signal] ?? signal.replaceAll("_", " ");
-
-const REPORTED_BY: Partial<Record<Origin, string>> = {
-  agent: "pelo agente",
-  tool: "por uma ferramenta",
-};
-
-/** The name of a signal on screen: what a machine reported nobody checked, and the name says so. */
-export function signalName(s: Pick<Signal, "signal" | "reported_by">): string {
-  const by = s.reported_by && REPORTED_BY[originOf(s.reported_by)];
-  if (!by) return signalLabel(s.signal);
-  return s.signal === MANUAL_SIGNAL ? `Relatado ${by}` : `${signalLabel(s.signal)}, relatado ${by}`;
-}
+// The words of the signals live in the domain, where the report reads them too.
+export { SIGNAL_LABEL, signalLabel, signalName } from "@/domain/signals";
 
 export const STRENGTH_LABEL: Record<SignalStrength, string> = { strong: "Forte", medium: "Médio", weak: "Fraco" };
 
