@@ -2,14 +2,28 @@
  * The person picks a task and the session gets only its tools. The list is
  * fixed for the session: it is part of the cached prefix of every request.
  */
-export type TaskId = "username_search" | "summarize_evidence" | "draft_section";
+export type TaskId =
+  | "username_search"
+  | "summarize_evidence"
+  | "draft_section"
+  | "organize_canvas"
+  | "suggest_report"
+  | "resolve_identities";
 
 export interface AgentTask {
   id: TaskId;
   label: string;
   goal: string;
   tools: string[];
+  /** What the person picks before starting: the session works only on it. */
+  target?: "canvas" | "report";
+  /** Works only inside an investigation. A task with a target always does. */
+  needsInvestigation?: boolean;
 }
+
+export const needsInvestigation = (task: AgentTask) => task.needsInvestigation === true || task.target !== undefined;
+
+export const NO_INVESTIGATION = "Esta tarefa trabalha dentro de uma investigação. Abra uma para começar.";
 
 const READ = [
   "kb_search",
@@ -69,6 +83,27 @@ export const TASKS: AgentTask[] = [
     label: "Rascunhar seção",
     goal: "Escreva o rascunho de uma seção como nota, só com o que está na base. Cite as evidências de cada afirmação e diga o que ainda é hipótese.",
     tools: [...READ, "entity_history", "add_note", "cite_evidence", "update_plan"],
+  },
+  {
+    id: "organize_canvas",
+    label: "Organizar canvas",
+    target: "canvas",
+    goal: "Organize o canvas escolhido: leia como ele está, traga entidades, evidências e notas da investigação, agrupe, arrume o layout e proponha relações com as evidências que as sustentam. Cada lote aparece para a pessoa manter ou desfazer, e toda relação entra como pendente. Se o canvas mudar enquanto você trabalha, leia de novo antes de seguir.",
+    tools: [...READ, "entity_history", "canvas_read", "canvas_apply", "add_note", "update_plan"],
+  },
+  {
+    id: "suggest_report",
+    label: "Sugerir no relatório",
+    target: "report",
+    goal: "Leia o rascunho do relatório escolhido e sugira blocos para as seções que pedem mais, só com o que está na base: parágrafos com a evidência de cada frase, julgamentos com probabilidade e confiança, cartões de entidade e tabelas de evidência. Não repita o que o texto já diz e diga o que ainda é hipótese. Cada sugestão espera a pessoa aceitar, editar ou rejeitar.",
+    tools: [...READ, "entity_history", "report_read", "report_suggest", "update_plan"],
+  },
+  {
+    id: "resolve_identities",
+    label: "Resolver identidades",
+    needsInvestigation: true,
+    goal: "Compare registros desta investigação que podem ser a mesma pessoa ou conta. Para cada par, procure o que indica a mesma pessoa e também o que indica pessoas diferentes, e proponha o par com os dois lados e as evidências. Nome de usuário igual não prova que é a mesma pessoa. Peça a união só quando os sinais permitirem, e deixe a decisão com a pessoa.",
+    tools: [...READ, "entity_history", "propose_match", "request_merge", "add_note", "update_plan"],
   },
 ];
 

@@ -51,10 +51,10 @@ function checkEdit(tool: ToolDef, before: unknown, after: unknown): unknown {
 
 /** What leaves or changes with the edited input, which may be more than what was asked. */
 async function describe(deps: DecideDeps, approval: Approval, tool: ToolDef, input: unknown): Promise<Shown> {
-  if (tool.permission === "W2") return tool.request(input, deps.db);
   const run = await mustGetRun(deps.db, approval.run_id);
   const session = await getSession(deps.db, run.session_id);
   if (!session) throw new NotFoundError("agent_session", run.session_id);
+  if (tool.permission === "W2") return tool.request(input, deps.db, { investigationId: session.investigation_id });
   const messages = await listMessages(deps.db, session.id);
   const searchProvider = await getSetting(deps.db, SEARCH_PROVIDER_KEY, DEFAULT_SEARCH_PROVIDER);
   const state = runState(run, session, messages, deps.registry, searchProvider);

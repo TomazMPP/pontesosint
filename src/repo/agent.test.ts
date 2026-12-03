@@ -10,6 +10,7 @@ import {
   DEFAULT_BUDGET,
   failInterruptedRuns,
   finishToolCall,
+  getSessionTarget,
   getToolCall,
   listEgress,
   listMessages,
@@ -22,7 +23,10 @@ import {
   taintRun,
   type AgentSession,
 } from "./agent";
+import { createCanvas } from "./canvas";
 import { commit, ConflictError, insertStmt, newId, PermissionError, type Ctx } from "./core";
+import { createInvestigation } from "./investigations";
+import { createReport, deleteReport } from "./reports";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -63,6 +67,28 @@ describe("sessions", () => {
     expect(stored.map((s) => s.seq)).toEqual([1, 2, 3]);
     expect(stored.map((s) => s.message)).toEqual(messages);
     expect(stored.every((s) => s.runId === run.id)).toBe(true);
+  });
+
+  it("keep the canvas and the draft report the person picked, of their investigation only", async () => {
+    const inv = await createInvestigation(user, { title: "Caso" });
+    const other = await createInvestigation(user, { title: "Outro" });
+    const canvas = await createCanvas(user, inv.id, "Mapa");
+    const foreign = await createCanvas(user, other.id, "Mapa");
+    const report = await createReport(user, { investigationId: inv.id, title: "Perfil" });
+    const base = { investigationId: inv.id, title: "Organizar", provider: "anthropic" as const, model: "m" };
+
+    const picked = await createSession(user, { ...base, target: { canvasId: canvas.id, reportId: report.id } });
+    expect(await getSessionTarget(db, picked.id)).toEqual({ canvasId: canvas.id, reportId: report.id });
+    expect(await getSessionTarget(db, session.id)).toEqual({});
+
+    await expect(createSession(user, { ...base, target: { canvasId: foreign.id } })).rejects.toThrow(
+      "não é desta investigação",
+    );
+    await expect(createSession(user, { ...base, investigationId: null, target: { canvasId: canvas.id } })).rejects.toThrow(
+      "pede uma investigação",
+    );
+    await deleteReport(user, report.id);
+    await expect(createSession(user, { ...base, target: { reportId: report.id } })).rejects.toThrow("rascunho");
   });
 });
 

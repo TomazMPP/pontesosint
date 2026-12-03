@@ -40,15 +40,47 @@ export interface AgentSession {
   deleted_at: string | null;
 }
 
+/**
+ * What the person pointed the session at, beyond its investigation. The tools
+ * act on this canvas or report; the model never names one.
+ */
+export interface SessionTarget {
+  canvasId?: string;
+  reportId?: string;
+}
+
+/** Kept in `setting` until `agent_session` has columns for it. Written once, with the session. */
+export const sessionTargetKey = (sessionId: string) => `agent.session.${sessionId}`;
+
 export interface NewSession {
   investigationId: string | null;
   title: string;
   provider: ProviderId;
   model: string;
+  target?: SessionTarget;
+}
+
+/** A canvas of the investigation and a draft report of it; anything else is refused. */
+async function checkTarget(db: SqlDriver, investigationId: string | null, target: SessionTarget): Promise<SessionTarget> {
+  const { canvasId, reportId } = target;
+  if (!canvasId && !reportId) return {};
+  if (!investigationId) throw new Error("Escolher um canvas ou um relatório pede uma investigação");
+  if (canvasId) {
+    const sql = "SELECT id FROM canvas WHERE id = ? AND investigation_id = ? AND deleted_at IS NULL";
+    if (!(await one(db, sql, [canvasId, investigationId]))) throw new Error("O canvas escolhido não é desta investigação");
+  }
+  if (reportId) {
+    const sql = "SELECT id FROM report WHERE id = ? AND investigation_id = ? AND status = 'draft' AND deleted_at IS NULL";
+    if (!(await one(db, sql, [reportId, investigationId]))) {
+      throw new Error("O relatório escolhido não é um rascunho desta investigação");
+    }
+  }
+  return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
 }
 
 export async function createSession(ctx: Ctx, input: NewSession): Promise<AgentSession> {
   assertHuman(ctx, "Só uma pessoa começa uma sessão do agente");
+  const target = await checkTarget(ctx.db, input.investigationId, input.target ?? {});
   const now = nowIso();
   const row: AgentSession = {
     id: newId(),
@@ -60,16 +92,29 @@ export async function createSession(ctx: Ctx, input: NewSession): Promise<AgentS
     updated_at: now,
     deleted_at: null,
   };
-  await commit(
-    ctx,
-    [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)],
-    ["agent_session"],
-  );
+  const stmts = [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)];
+  if (target.canvasId || target.reportId) {
+    const key = sessionTargetKey(row.id);
+    stmts.push(
+      insertStmt("setting", { key, value: JSON.stringify(target) }),
+      auditStmt(ctx, "create", "setting", key, null, target),
+    );
+  }
+  await commit(ctx, stmts, ["agent_session", "setting"]);
   return row;
 }
 
 export function getSession(db: SqlDriver, id: string): Promise<AgentSession | null> {
   return one<AgentSession>(db, "SELECT * FROM agent_session WHERE id = ?", [id]);
+}
+
+/** The canvas and the report of a session; empty when the person picked none. */
+export async function getSessionTarget(db: SqlDriver, sessionId: string): Promise<SessionTarget> {
+  const row = await one<{ value: string }>(db, "SELECT value FROM setting WHERE key = ?", [sessionTargetKey(sessionId)]);
+  const value = parseJson<Record<string, unknown> | null>(row?.value, null) ?? {};
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const [canvasId, reportId] = [text(value.canvasId), text(value.reportId)];
+  return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
 }
 
 export interface SessionItem extends AgentSession {
@@ -455,6 +500,28 @@ export async function listToolCalls(db: SqlDriver, runId: string): Promise<Agent
   return rows.map(parseCall);
 }
 
+/**
+ * The latest call of these tools that ended well, in any run of the session.
+ * `skip` leaves out the calls of one step, such as the answer being carried out.
+ */
+export async function lastOkCall(
+  db: SqlDriver,
+  sessionId: string,
+  tools: string[],
+  skip?: { runId: string; step: number },
+): Promise<AgentToolCall | null> {
+  if (tools.length === 0) return null;
+  const row = await one<ToolCallRow>(
+    db,
+    `SELECT c.* FROM agent_tool_call c JOIN agent_run r ON r.id = c.run_id
+     WHERE r.session_id = ? AND c.status = 'ok' AND c.tool IN (${tools.map(() => "?").join(", ")})
+       AND NOT (c.run_id = ? AND c.step = ?)
+     ORDER BY c.finished_at DESC, c.id DESC LIMIT 1`,
+    [sessionId, ...tools, skip?.runId ?? "", skip?.step ?? -1],
+  );
+  return row && parseCall(row);
+}
+
 function closedOutput(text: string): ToolCallOutput {
   return { summary: text, text };
 }
@@ -578,6 +645,22 @@ export async function anyNotByPerson(db: SqlDriver, table: ProvenanceTable, ids:
     db,
     `SELECT id FROM ${table} WHERE id IN (${marks}) AND origin <> 'user' LIMIT 1`,
     ids,
+  );
+  return row !== null;
+}
+
+/**
+ * Whether a machine ever wrote one of these rows, by the audit log. For tables
+ * without `origin`, such as the labels of groups and texts on a canvas, or a
+ * report.
+ */
+export async function anyTouchedByMachine(db: SqlDriver, table: "canvas_node" | "report", ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
+  const marks = ids.map(() => "?").join(", ");
+  const row = await one<{ id: number }>(
+    db,
+    `SELECT id FROM audit_log WHERE tbl = ? AND row_id IN (${marks}) AND actor <> 'user' LIMIT 1`,
+    [table, ...ids],
   );
   return row !== null;
 }

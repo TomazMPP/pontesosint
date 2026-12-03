@@ -1,7 +1,10 @@
 /** Every tool the agent can have. A task names which ones a session gets. */
 import { z } from "zod";
+import { CANVAS_TOOLS } from "./tools/canvas";
+import { IDENTITY_TOOLS } from "./tools/identity";
 import { NETWORK_TOOLS } from "./tools/network";
 import { READ_TOOLS } from "./tools/read";
+import { REPORT_TOOLS } from "./tools/report";
 import { REQUEST_TOOLS } from "./tools/requests";
 import { WRITE_TOOLS } from "./tools/write";
 import type { ToolDef, ToolSpec } from "./types";
@@ -30,8 +33,13 @@ export function createRegistry(tools: ToolDef[]): ToolRegistry {
   };
 }
 
-/**
- * Where the canvas and report tools come in: build them with `agentTool` or
- * `requestTool`, add them here and name them in a task.
- */
-export const TOOLS: ToolDef[] = [...READ_TOOLS, ...NETWORK_TOOLS, ...WRITE_TOOLS, ...REQUEST_TOOLS];
+/** A new tool is built with `agentTool` or `requestTool`, added here and named in a task. */
+export const TOOLS: ToolDef[] = [
+  ...READ_TOOLS,
+  ...NETWORK_TOOLS,
+  ...WRITE_TOOLS,
+  ...REQUEST_TOOLS,
+  ...CANVAS_TOOLS,
+  ...REPORT_TOOLS,
+  ...IDENTITY_TOOLS,
+];

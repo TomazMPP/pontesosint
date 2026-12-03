@@ -29,6 +29,17 @@ import { EgressPreview } from "./EgressPreview";
 import { budgetLimits, CLASS_LABEL, errorText } from "./format";
 import { NEW_SESSION, usePanel } from "./panel-store";
 import { loadRunner } from "./runtime";
+import {
+  pickedTarget,
+  sessionTarget,
+  startBlock,
+  TARGET_EMPTY,
+  TARGET_HINT,
+  TARGET_LABEL,
+  TARGET_TABLES,
+  targetOptions,
+  type TargetKind,
+} from "./target";
 import { toolsByClass, usesNetwork } from "./tools";
 
 interface Props {
@@ -88,6 +99,7 @@ function Form({
   const [picked, setPicked] = useState<ModelChoice>(defaults.model);
   const [autoNetwork, setAutoNetwork] = useState(false);
   const [local, setLocal] = useState(defaults.model.provider === "ollama");
+  const [picks, setPicks] = useState<Partial<Record<TargetKind, string>>>({});
   const setDraft = usePanel((s) => s.setDraft);
   const draftKey = `${NEW_SESSION}:${investigation?.id ?? "none"}`;
 
@@ -95,6 +107,15 @@ function Form({
   const usable = usableProviders(secrets ?? [], localOnly);
   const { provider, model } = firstModel(usable, picked);
   const networked = usesNetwork(task);
+  const kind = task.target;
+  const targets = useDb(
+    ["agent-targets", investigation?.id ?? null, kind ?? null],
+    (db) => (kind && investigation ? targetOptions(db, kind, investigation.id) : Promise.resolve([])),
+    kind ? TARGET_TABLES[kind] : [],
+    { enabled: Boolean(kind && investigation) },
+  );
+  const target = kind ? pickedTarget(targets.data ?? [], picks[kind]) : null;
+  const blocked = model.trim() ? startBlock(task, investigation !== null, target) : "Digite o nome do modelo.";
 
   // The state changes inside, not in a callback: the panel may be closed when it ends.
   const start = useAction(
@@ -104,6 +125,7 @@ function Form({
         investigationId: investigation?.id ?? null,
         task: taskId,
         prompt,
+        target: sessionTarget(kind, target),
         model: { provider, model: model.trim() },
         budget: { ...defaults.budget, autoNetwork: networked && autoNetwork },
       });
@@ -125,6 +147,21 @@ function Form({
         <Field label="Tarefa" hint={task.goal}>
           <Select value={taskId} onValueChange={setTaskId} options={TASKS.map((t) => ({ value: t.id, label: t.label }))} />
         </Field>
+        {kind && investigation && (
+          <Field
+            label={TARGET_LABEL[kind]}
+            hint={targets.data?.length === 0 ? TARGET_EMPTY[kind] : TARGET_HINT[kind]}
+            error={targets.isError ? errorText(targets.error) : undefined}
+          >
+            <Select
+              value={target}
+              onValueChange={(id) => setPicks({ ...picks, [kind]: id })}
+              options={targets.data ?? []}
+              placeholder={targets.isPending ? "Carregando" : "Escolher"}
+              disabled={!targets.data?.length}
+            />
+          </Field>
+        )}
         <Disclosure summary={`${task.tools.length} ferramentas, iguais até o fim da sessão`}>
           {toolsByClass(task).map(({ permission, names }) => (
             <div key={permission} className="flex flex-col gap-0.5">
@@ -178,7 +215,7 @@ function Form({
       <Composer
         draftKey={draftKey}
         provider={provider}
-        blocked={model.trim() ? null : "Digite o nome do modelo."}
+        blocked={blocked}
         pending={start.isPending}
         onSend={(text) => start.mutate(text)}
       />

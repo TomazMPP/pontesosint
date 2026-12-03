@@ -16,13 +16,14 @@ import {
   mustGetRun,
   reopenRun,
   setPlan,
+  type SessionTarget,
 } from "@/repo/agent";
 import { getApproval, listRunApprovals, type ApprovalDecision } from "@/repo/approvals";
 import { ConflictError, NotFoundError } from "@/repo/core";
 import { decideRequest, type DecideDeps } from "./decide";
 import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
 import { DEFAULT_MODEL } from "./run-state";
-import { getTask, type TaskId } from "./tasks";
+import { getTask, needsInvestigation, NO_INVESTIGATION, type AgentTask, type TaskId } from "./tasks";
 import type { Budget, PlanStep, ProviderId } from "./types";
 
 export interface RunnerDeps extends DecideDeps {
@@ -36,6 +37,8 @@ export interface StartInput {
   prompt: string;
   model?: { provider: ProviderId; model: string };
   budget?: Partial<Budget>;
+  /** The canvas or the report the task works on, picked by the person. */
+  target?: SessionTarget;
 }
 
 export interface StartedRun {
@@ -79,8 +82,10 @@ export class AgentRunner {
   async start(input: StartInput): Promise<StartedRun> {
     const { investigationId, prompt } = input;
     const task = getTask(input.task);
+    if (needsInvestigation(task) && !investigationId) throw new Error(NO_INVESTIGATION);
     const { provider, model } = input.model ?? DEFAULT_MODEL;
-    const session = await createSession(this.deps.userCtx(), { investigationId, title: prompt, provider, model });
+    const target = targetFor(task, input.target);
+    const session = await createSession(this.deps.userCtx(), { investigationId, title: prompt, provider, model, target });
     const run = await createRun(this.deps.userCtx(), {
       sessionId: session.id,
       task: task.id,
@@ -195,4 +200,17 @@ export class AgentRunner {
     const free = !this.drives.has(runId) && !this.cancelling.has(runId);
     if (decided && run.status !== "running" && free) await this.resume(runId);
   }
+}
+
+/** Keeps only what the task works on; a task with a target cannot start without it. */
+function targetFor(task: AgentTask, picked: SessionTarget | undefined): SessionTarget | undefined {
+  if (task.target === "canvas") {
+    if (!picked?.canvasId) throw new Error("Escolha um canvas para esta tarefa.");
+    return { canvasId: picked.canvasId };
+  }
+  if (task.target === "report") {
+    if (!picked?.reportId) throw new Error("Escolha um relatório para esta tarefa.");
+    return { reportId: picked.reportId };
+  }
+  return undefined;
 }
