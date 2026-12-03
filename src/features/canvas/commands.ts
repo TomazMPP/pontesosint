@@ -32,7 +32,8 @@ export type CanvasDialog =
   | { kind: "link"; from: string; to: string; client: XYPosition }
   | { kind: "bundle"; relationIds: string[]; client: XYPosition }
   | { kind: "retract"; relationId: string }
-  | { kind: "export" };
+  | { kind: "export" }
+  | { kind: "report" };
 
 /** The canvas that is on the screen. Keys work while the focus is inside it. */
 export const canvasRoot = () => document.querySelector<HTMLElement>(".react-flow");
