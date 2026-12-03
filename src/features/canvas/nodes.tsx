@@ -68,13 +68,17 @@ function Dot({ selected, mark }: { selected?: boolean; mark: boolean }) {
   );
 }
 
-/** The name of a node: a long name is cut short, the platform of an account never is. */
+/**
+ * The name of a node: a long name is cut short before the platform of an
+ * account is. A platform outside the known list can be long, so it keeps at
+ * most three quarters of the line and the name stays in sight.
+ */
 function Title({ view, className }: { view: CanvasNodeView; className: string }) {
   const [name, platform] = nodeTitleParts(view);
   return (
     <p className={cn("flex min-w-0 gap-1", className)}>
       <span className="truncate">{name}</span>
-      {platform && <span className="shrink-0">{platform}</span>}
+      {platform && <span className="max-w-[75%] shrink-0 truncate">{platform}</span>}
     </p>
   );
 }
