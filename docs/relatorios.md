@@ -312,7 +312,8 @@ Regras:
 - Link: só `http` e `https`, até 8000 caracteres já normalizado. Um endereço
   maior, vindo da base, sai como texto. Abrir um link usa `openableUrl`
   (`src/lib/open-link.ts`), que também recusa usuário ou senha antes do
-  domínio, como no painel do agente.
+  domínio, como no painel do agente. O relatório aceita esse link; o clique
+  nele não abre nada e avisa por quê.
 
 ### 5.1 Imagem do canvas
 

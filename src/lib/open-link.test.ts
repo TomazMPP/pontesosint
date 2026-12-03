@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { toast } from "@/components/ui/toast";
 import { openableUrl, openLink } from "./open-link";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn() }));
@@ -41,9 +42,20 @@ describe("openLink", () => {
     expect(openUrl).toHaveBeenCalledWith("https://exemplo.org/a%20b");
   });
 
-  it("opens nothing for an address it refuses", async () => {
+  it("opens nothing for an address it refuses, and says why", async () => {
     await openLink("https://banco.com.br@golpe.example/");
     await openLink("javascript:alert(1)");
     expect(openUrl).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(toast.error).mock.calls[0]).toEqual([
+      "Este link não abre",
+      "O app só abre links http ou https, sem usuário nem senha antes do domínio.",
+    ]);
+  });
+
+  it("says why an address did not open", async () => {
+    vi.mocked(openUrl).mockRejectedValue(new Error("sem navegador"));
+    await openLink("https://exemplo.org/");
+    expect(toast.error).toHaveBeenCalledWith("Não foi possível abrir o link", new Error("sem navegador"));
   });
 });

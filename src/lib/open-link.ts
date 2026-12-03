@@ -22,10 +22,16 @@ export function openableUrl(href: string | null | undefined): string | null {
   }
 }
 
-/** Opens an http(s) address in the system browser, after a click of the person. */
+/**
+ * Opens an http(s) address in the system browser, after a click of the person.
+ * A report may hold a link this refuses, so the refusal is said, not silent.
+ */
 export async function openLink(href: string): Promise<void> {
   const url = openableUrl(href);
-  if (!url) return;
+  if (!url) {
+    toast.error("Este link não abre", "O app só abre links http ou https, sem usuário nem senha antes do domínio.");
+    return;
+  }
   try {
     if (!isTauri()) throw new Error("Disponível apenas no app desktop.");
     await openUrl(url);
