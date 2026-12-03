@@ -9,6 +9,8 @@ export interface AgentTask {
   label: string;
   goal: string;
   tools: string[];
+  /** What the person picks before starting: the session works only on it. */
+  target?: "canvas" | "report";
 }
 
 const READ = [

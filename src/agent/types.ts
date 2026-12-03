@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { SqlDriver } from "@/lib/db/driver";
 import type { LlmProvider, SearchProvider } from "@/lib/ipc";
+import type { SessionTarget } from "@/repo/agent";
 import type { Ctx } from "@/repo/core";
 
 export type ProviderId = LlmProvider;
@@ -174,9 +175,17 @@ export interface ToolCtx extends Ctx {
   actor: `agent:${string}`;
   runId: string;
   toolCallId: string;
+  sessionId: string;
   investigationId: string | null;
+  /** The canvas and the report the person picked for the session. */
+  target: SessionTarget;
   searchProvider: SearchProvider;
   signal: AbortSignal;
+}
+
+/** Where a request may reach: the session's investigation, set by our code. */
+export interface RequestScope {
+  investigationId: string | null;
 }
 
 export interface ToolOutput {
@@ -207,7 +216,7 @@ export interface AgentTool<S extends z.ZodType = z.ZodType> extends ToolBase<S> 
 /** `request` describes the action for the card; `execute` runs it as the person who approved. */
 export interface RequestTool<S extends z.ZodType = z.ZodType> extends ToolBase<S> {
   permission: "W2";
-  request(input: z.output<S>, db: SqlDriver): Promise<ApprovalSpec>;
+  request(input: z.output<S>, db: SqlDriver, scope: RequestScope): Promise<ApprovalSpec>;
   execute(input: z.output<S>, ctx: Ctx): Promise<ToolOutput>;
 }
 

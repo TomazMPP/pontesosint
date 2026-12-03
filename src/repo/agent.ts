@@ -40,15 +40,47 @@ export interface AgentSession {
   deleted_at: string | null;
 }
 
+/**
+ * What the person pointed the session at, beyond its investigation. The tools
+ * act on this canvas or report; the model never names one.
+ */
+export interface SessionTarget {
+  canvasId?: string;
+  reportId?: string;
+}
+
+/** Kept in `setting` until `agent_session` has columns for it. Written once, with the session. */
+export const sessionTargetKey = (sessionId: string) => `agent.session.${sessionId}`;
+
 export interface NewSession {
   investigationId: string | null;
   title: string;
   provider: ProviderId;
   model: string;
+  target?: SessionTarget;
+}
+
+/** A canvas of the investigation and a draft report of it; anything else is refused. */
+async function checkTarget(db: SqlDriver, investigationId: string | null, target: SessionTarget): Promise<SessionTarget> {
+  const { canvasId, reportId } = target;
+  if (!canvasId && !reportId) return {};
+  if (!investigationId) throw new Error("Escolher um canvas ou um relatório pede uma investigação");
+  if (canvasId) {
+    const sql = "SELECT id FROM canvas WHERE id = ? AND investigation_id = ? AND deleted_at IS NULL";
+    if (!(await one(db, sql, [canvasId, investigationId]))) throw new Error("O canvas escolhido não é desta investigação");
+  }
+  if (reportId) {
+    const sql = "SELECT id FROM report WHERE id = ? AND investigation_id = ? AND status = 'draft' AND deleted_at IS NULL";
+    if (!(await one(db, sql, [reportId, investigationId]))) {
+      throw new Error("O relatório escolhido não é um rascunho desta investigação");
+    }
+  }
+  return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
 }
 
 export async function createSession(ctx: Ctx, input: NewSession): Promise<AgentSession> {
   assertHuman(ctx, "Só uma pessoa começa uma sessão do agente");
+  const target = await checkTarget(ctx.db, input.investigationId, input.target ?? {});
   const now = nowIso();
   const row: AgentSession = {
     id: newId(),
@@ -60,16 +92,29 @@ export async function createSession(ctx: Ctx, input: NewSession): Promise<AgentS
     updated_at: now,
     deleted_at: null,
   };
-  await commit(
-    ctx,
-    [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)],
-    ["agent_session"],
-  );
+  const stmts = [insertStmt("agent_session", { ...row }), auditStmt(ctx, "create", "agent_session", row.id, null, row)];
+  if (target.canvasId || target.reportId) {
+    const key = sessionTargetKey(row.id);
+    stmts.push(
+      insertStmt("setting", { key, value: JSON.stringify(target) }),
+      auditStmt(ctx, "create", "setting", key, null, target),
+    );
+  }
+  await commit(ctx, stmts, ["agent_session", "setting"]);
   return row;
 }
 
 export function getSession(db: SqlDriver, id: string): Promise<AgentSession | null> {
   return one<AgentSession>(db, "SELECT * FROM agent_session WHERE id = ?", [id]);
+}
+
+/** The canvas and the report of a session; empty when the person picked none. */
+export async function getSessionTarget(db: SqlDriver, sessionId: string): Promise<SessionTarget> {
+  const row = await one<{ value: string }>(db, "SELECT value FROM setting WHERE key = ?", [sessionTargetKey(sessionId)]);
+  const value = parseJson<Record<string, unknown> | null>(row?.value, null) ?? {};
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const [canvasId, reportId] = [text(value.canvasId), text(value.reportId)];
+  return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
 }
 
 export interface SessionItem extends AgentSession {

@@ -13,6 +13,7 @@ import {
   finishStep,
   finishToolCall,
   getSession,
+  getSessionTarget,
   getToolCall,
   listMessages,
   mustGetRun,
@@ -25,6 +26,7 @@ import {
   type AgentRunStatus,
   type AgentSession,
   type AgentToolCall,
+  type SessionTarget,
   type StoredMessage,
 } from "@/repo/agent";
 import { createApproval, getApproval, wasRejected, type Approval } from "@/repo/approvals";
@@ -49,6 +51,7 @@ import {
   type PlanStep,
   type Provider,
   type ProviderId,
+  type RequestScope,
   type RequestTool,
   type RunState,
   type StreamEvent,
@@ -86,6 +89,7 @@ export const REJECTED = "rejeitado pelo usuário";
 export class Drive {
   private readonly deps: DriveDeps;
   private readonly session: AgentSession;
+  private readonly target: SessionTarget;
   private readonly task: AgentTask;
   private readonly system: string;
   private readonly messages: StoredMessage[];
@@ -111,18 +115,20 @@ export class Drive {
     const session = await getSession(deps.db, run.session_id);
     if (!session) throw new NotFoundError("agent_session", run.session_id);
     const investigation = session.investigation_id ? await getInvestigation(deps.db, session.investigation_id) : null;
+    const target = await getSessionTarget(deps.db, session.id);
     const searchProvider = await getSetting(deps.db, SEARCH_PROVIDER_KEY, DEFAULT_SEARCH_PROVIDER);
     const messages = await listMessages(deps.db, session.id);
     const spentMs = await activeMs(deps.db, runId);
     const task = getTask(run.task);
     const system = systemPrompt(task, investigation);
-    return new Drive({ deps, run, session, task, system, messages, searchProvider, spentMs, signal, onEvent });
+    return new Drive({ deps, run, session, target, task, system, messages, searchProvider, spentMs, signal, onEvent });
   }
 
   private constructor(at: {
     deps: DriveDeps;
     run: AgentRun;
     session: AgentSession;
+    target: SessionTarget;
     task: AgentTask;
     system: string;
     messages: StoredMessage[];
@@ -134,6 +140,7 @@ export class Drive {
     this.deps = at.deps;
     this.run = at.run;
     this.session = at.session;
+    this.target = at.target;
     this.task = at.task;
     this.system = at.system;
     this.messages = at.messages;
@@ -340,7 +347,7 @@ export class Drive {
 
     let spec: ApprovalSpec;
     try {
-      if (tool.permission === "W2") spec = await tool.request(parsed.data, db);
+      if (tool.permission === "W2") spec = await tool.request(parsed.data, db, this.scope());
       else {
         const needed = await tool.approval?.(parsed.data, state, db);
         if (!needed) return { tool, input: parsed.data };
@@ -398,7 +405,7 @@ export class Drive {
 
   /** The same description is made again: if the target changed, this is not what was approved. */
   private async runAsPerson(tool: RequestTool, input: unknown, approval: Approval, reason: string): Promise<ToolOutput> {
-    const now = await tool.request(input, this.deps.db);
+    const now = await tool.request(input, this.deps.db, this.scope());
     if (JSON.stringify(now.diff?.before) !== JSON.stringify(approval.payload.diff?.before)) {
       throw new Error("O registro mudou depois do pedido. Nada foi feito.");
     }
@@ -427,6 +434,10 @@ export class Drive {
     return runState(this.run, this.session, this.messages, this.deps.registry, this.searchProvider);
   }
 
+  private scope(): RequestScope {
+    return { investigationId: this.session.investigation_id };
+  }
+
   private ctx(reason?: string): Ctx & { actor: `agent:${string}` } {
     return { db: this.deps.db, actor: `agent:${this.run.id}`, reason };
   }
@@ -436,7 +447,9 @@ export class Drive {
       ...this.ctx(reason),
       runId: this.run.id,
       toolCallId,
+      sessionId: this.session.id,
       investigationId: this.session.investigation_id,
+      target: this.target,
       searchProvider: this.searchProvider,
       signal: this.signal,
     };
