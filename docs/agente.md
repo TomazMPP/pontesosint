@@ -974,19 +974,21 @@ ajustar com uso real.
 | Ferramentas em paralelo | 4 | loop TS |
 | Por domínio (busca e página) | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
 
-Quando faltam 3 passos, o modelo recebe um aviso do app. Estourou um limite: o run
-termina como `limit_reached`, e `error` diz qual, por exemplo "Limite da execução
-atingido: 12.345 tokens.". Tokens e custo saem como no painel: `formatCount` e
-`formatCost` ficam em `src/agent/numbers.ts`, e `src/features/agent/format.ts`
-os reexporta. Tokens levam ponto de milhar ("12.345 tokens"); o custo leva
-vírgula, de duas a quatro casas, e um espaço comum depois de "US$" ("US$ 0,50",
-"US$ 0,0015"), não o espaço que não quebra do estilo de moeda do `Intl`. Abaixo
-de um centésimo de centavo (100 micro-dólares), leva até seis casas
-("US$ 0,00003"): um custo que não é zero nunca sai "US$ 0,00". Passos, chamadas
-de rede e minutos levam ponto de milhar e ficam no singular só quando são um
-("1 passo", "1.000 passos", "1 chamada de rede", "1 minuto"): no painel e no
-loop, com `formatQuantity`; no Rust, que escreve a mensagem dos passos e das
-chamadas de rede quando trava primeiro, com `limit_reached`
+Quando faltam 3 passos, o modelo recebe um aviso do app. Estourou um limite: o
+run termina como `limit_reached`, e `error` diz qual, por exemplo "Limite da
+execução atingido: 12.345 tokens.". Contagens e custo saem como no painel:
+`formatCount`, `formatQuantity` e `formatCost` ficam em `src/agent/numbers.ts`,
+e `src/features/agent/format.ts` os reexporta. Tokens levam ponto de milhar
+("12.345 tokens"); o custo leva vírgula, de duas a quatro casas, e um espaço
+comum depois de "US$" ("US$ 0,50", "US$ 0,0015"), não o espaço que não quebra do
+estilo de moeda do `Intl`. Abaixo de um centésimo de centavo (100
+micro-dólares), leva até seis casas ("US$ 0,00003"): um custo que não é zero
+nunca sai "US$ 0,00". Passos, chamadas de rede, minutos e tokens levam ponto de
+milhar e ficam no singular só quando são um ("1 passo", "1.000 passos", "1
+chamada de rede", "1 minuto", "1 token"): no painel e no loop, com
+`formatQuantity`, que também escreve a linha de cada chamada de ferramenta ("1
+resultado da web", "Canvas: 1 nó"); no Rust, que escreve a mensagem dos passos e
+das chamadas de rede quando trava primeiro, com `limit_reached`
 (`src-tauri/src/egress.rs`). O painel abrevia minutos ("90 min").
 O usuário pode estender e continuar (`resume` com outro orçamento). O Rust só
 recusa o pedido, com um erro que `isRunLimit` (em `src/lib/ipc.ts`) reconhece;
