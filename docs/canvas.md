@@ -435,8 +435,11 @@ atalhos). O botão de desfazer mostra o selo "Agente" quando o próximo passo é
 ## 9. Exportação
 
 Status: PNG, SVG, JSON e o diálogo de exportação implementados (`ExportDialog.tsx`,
-`export-image.ts`, `export.ts`); importar JSON é planejado. Nenhuma imagem foi gerada
-nem salva com o app aberto. No preview do navegador o diálogo mostra a mensagem
+`export-image.ts`, `export.ts`), e "Inserir em relatório…" no menu Exportar
+(`ReportDialog.tsx`): um PNG menor, com lado maior de até 1.600 px, vai ao cofre e
+ao fim da seção Grafo de um rascunho da investigação ([relatorios.md](relatorios.md),
+seção 5.1). Importar JSON é planejado. Nenhuma imagem foi gerada nem salva com o app
+aberto. No preview do navegador o diálogo mostra a mensagem
 "Disponível apenas no app desktop.".
 
 | Formato | Como | Observação |
@@ -461,6 +464,8 @@ nem salva com o app aberto. No preview do navegador o diálogo mostra a mensagem
 - A imagem traz o canvas inteiro com os cartões completos, sem seleção, em qualquer
   zoom. O lado maior vai até 4.000 px (o PNG tem o dobro de pixels); acima disso o
   desenho é reduzido. PNG e SVG saem da vista Canvas; JSON sai também da Lista.
+  Cartões escondidos por filtro ou grupo fechado ficam fora. Sem nenhum cartão
+  visível não há imagem: o diálogo diz isso, e nada vai ao cofre.
 - O comportamento no WebKit (macOS e Linux) não foi verificado; no Windows o
   WebView2 é Chromium.
 - A exportação contém dados pessoais da investigação; o diálogo avisa e nada

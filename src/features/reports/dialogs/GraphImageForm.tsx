@@ -32,7 +32,7 @@ export function GraphImageForm({ attrs, investigationId, onSubmit }: NodeFormPro
   return (
     <NodeForm
       title="Imagem do grafo"
-      description="Usa uma imagem PNG que já está entre as evidências da investigação."
+      description="Usa um PNG das evidências. A imagem do canvas entra pelo canvas, em Exportar > Inserir em relatório."
       editing={attrs !== null}
       valid={chosen !== "" && Boolean(canvas)}
       onSubmit={() =>

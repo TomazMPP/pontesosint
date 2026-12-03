@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useDb } from "@/app/query";
 import { EvidencePicker, type PickedEvidence } from "@/components/domain/evidence-picker";
 import { Field, Input } from "@/components/ui/input";
+import { ReadError } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { STATUS_LABEL } from "@/domain/model";
 import type { CitationNode } from "@/domain/report/doc";
@@ -21,13 +22,13 @@ function hintOf({ status, review }: StatementOption): string {
 }
 
 function useStatementOptions(investigationId: string, evidenceId: string | undefined) {
-  const { data } = useDb(
+  const { data = [], error } = useDb(
     ["report-statements", investigationId, evidenceId ?? ""],
     (d) => statementOptions(d, investigationId, evidenceId ?? ""),
     [...ATTRIBUTE_TABLES, ...RELATION_TABLES, "note", "entity", "citation"],
     { enabled: evidenceId !== undefined },
   );
-  return data ?? [];
+  return { options: data, error };
 }
 
 export function CitationForm({ attrs, investigationId, onSubmit }: NodeFormProps<Attrs>) {
@@ -37,7 +38,7 @@ export function CitationForm({ attrs, investigationId, onSubmit }: NodeFormProps
   );
   const [statementId, setStatementId] = useState(attrs?.statement?.id ?? NONE);
   const [locator, setLocator] = useState(attrs?.locator ?? "");
-  const options = useStatementOptions(investigationId, evidence?.id);
+  const { options, error } = useStatementOptions(investigationId, evidence?.id);
   const chosen = options.find((o) => o.ref.id === statementId);
   const kept = !chosen && evidence?.id === attrs?.evidenceId && statementId === attrs?.statement?.id ? attrs.statement : null;
 
@@ -78,7 +79,8 @@ export function CitationForm({ attrs, investigationId, onSubmit }: NodeFormProps
           investigationId={investigationId}
         />
       </Field>
-      {evidence && (
+      {evidence && error && <ReadError title="Não foi possível ler as afirmações" error={error} className="py-4" />}
+      {evidence && !error && (
         <Field
           label="Afirmação"
           htmlFor="citation-statement"

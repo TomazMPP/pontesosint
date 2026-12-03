@@ -81,7 +81,7 @@ function CanvasScreen({ data }: { data: CanvasData }) {
   const session = useCanvasSession(id);
   const commands = useCanvasCommands(session, data, setDialog);
   const agent = useAgentLayer(session, commands);
-  const { exporting, exportAs } = useCanvasExport(data, session, commands);
+  const { exporting, exportAs, insertInReport } = useCanvasExport(data, session, commands);
 
   // The keys of the canvas need the focus inside it.
   useEffect(() => {
@@ -149,8 +149,9 @@ function CanvasScreen({ data }: { data: CanvasData }) {
           dialog={dialog}
           data={data}
           commands={commands}
-          noImage={noImage(data, mode)}
+          noImage={noImage(data, mode, dialog)}
           onExport={exportAs}
+          onInsert={insertInReport}
           open={setDialog}
         />
       )}
@@ -158,9 +159,13 @@ function CanvasScreen({ data }: { data: CanvasData }) {
   );
 }
 
-function noImage(data: CanvasData, mode: CanvasMode): string | null {
-  if (data.nodes.length === 0) return "O canvas está vazio: não há imagem para exportar.";
-  return mode === "list" ? "PNG e SVG saem da vista Canvas. Troque a vista para exportar a imagem." : null;
+function noImage(data: CanvasData, mode: CanvasMode, dialog: CanvasDialog): string | null {
+  const report = dialog.kind === "report";
+  if (data.nodes.length === 0) return `O canvas está vazio: não há imagem para ${report ? "inserir" : "exportar"}.`;
+  if (mode === "canvas") return null;
+  return report
+    ? "A imagem sai da vista Canvas. Troque a vista para inserir no relatório."
+    : "PNG e SVG saem da vista Canvas. Troque a vista para exportar a imagem.";
 }
 
 function ConflictBar({ message, onReload }: { message: string; onReload: () => void }) {

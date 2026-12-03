@@ -10,10 +10,12 @@ import {
   parseReportDoc,
   walk,
   type CitationNode,
+  type GraphImageNode,
   type ReportDoc,
   type SectionKey,
   type SuggestionNode,
 } from "@/domain/report/doc";
+import { appendBlock, saysNothing } from "@/domain/report/insert";
 import { formatMoment, plain, type ReportIR } from "@/domain/report/ir";
 import {
   assertHuman,
@@ -293,6 +295,29 @@ export async function saveDraft(ctx: Ctx, id: string, next: ReportDoc, seen: str
   return at;
 }
 
+/** A picture of a canvas, as `insertGraphImage` takes it. */
+export type GraphImage = Omit<GraphImageNode["attrs"], "id">;
+
+/**
+ * Puts a picture of a canvas at the end of the graph section of a draft, in
+ * place of "Nada a relatar.". The draft is read right before the write; when
+ * an open editor saves in between, it is read again once. The editor on
+ * screen takes the picture in (see `addedBlocks`).
+ */
+export async function insertGraphImage(ctx: Ctx, id: string, image: GraphImage): Promise<void> {
+  const node: GraphImageNode = { type: "graphImage", attrs: { id: newId(), ...image } };
+  for (let attempt = 0; ; attempt++) {
+    const row = await mustGetDraft(ctx.db, id);
+    const doc = parseReportDoc(JSON.parse(row.doc));
+    try {
+      await saveDraft(ctx, id, appendBlock(doc, "graph", node), row.updated_at);
+      return;
+    } catch (e) {
+      if (!(e instanceof ConflictError) || attempt > 0) throw e;
+    }
+  }
+}
+
 /** Freezes the draft as a new version. Returns its number. */
 export async function finalizeReport(ctx: Ctx, id: string, seen: string, note?: string): Promise<number> {
   assertHuman(ctx, "Só uma pessoa pode finalizar ou reabrir um relatório");
@@ -376,24 +401,50 @@ export interface AddedSuggestion {
   node: SuggestionNode;
 }
 
-/** The suggestions `after` adds to `before`, or `null` when anything else changed. */
-export function addedSuggestions(before: ReportDoc, after: ReportDoc): AddedSuggestion[] | null {
+/** What is written into a draft from outside its editor: suggestions of the agent and pictures of a canvas. */
+export interface AddedBlock {
+  section: SectionKey;
+  node: SuggestionNode | GraphImageNode;
+}
+
+/**
+ * The suggestions and canvas pictures `after` adds to `before`, or `null`
+ * when anything else changed. A picture may take the place of a section that
+ * said nothing ("Nada a relatar."), as `insertGraphImage` writes it.
+ */
+export function addedBlocks(before: ReportDoc, after: ReportDoc): AddedBlock[] | null {
   const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
   if (!same(before.meta, after.meta)) return null;
   const old = before.content.content;
   if (old.length !== after.content.content.length) return null;
-  const added: AddedSuggestion[] = [];
+  const added: AddedBlock[] = [];
   for (const [i, section] of after.content.content.entries()) {
     if (!same(old[i].attrs, section.attrs)) return null;
+    const was = old[i].content;
     let kept = 0;
+    const nodes: AddedBlock["node"][] = [];
     for (const node of section.content) {
-      if (kept < old[i].content.length && same(old[i].content[kept], node)) kept++;
-      else if (node.type === "suggestion") added.push({ section: section.attrs.key, node });
+      if (kept < was.length && same(was[kept], node)) kept++;
+      else if (node.type === "suggestion" || node.type === "graphImage") nodes.push(node);
       else return null;
     }
-    if (kept < old[i].content.length) return null;
+    const replaced = kept === 0 && saysNothing(was) && nodes.some((n) => n.type === "graphImage");
+    if (kept < was.length && !replaced) return null;
+    added.push(...nodes.map((node) => ({ section: section.attrs.key, node })));
   }
   return added;
+}
+
+/** The suggestions `after` adds to `before`, or `null` when anything else changed. */
+export function addedSuggestions(before: ReportDoc, after: ReportDoc): AddedSuggestion[] | null {
+  const added = addedBlocks(before, after);
+  if (!added) return null;
+  const suggestions: AddedSuggestion[] = [];
+  for (const { section, node } of added) {
+    if (node.type !== "suggestion") return null;
+    suggestions.push({ section, node });
+  }
+  return suggestions;
 }
 
 async function assertOnlySuggests(ctx: Ctx, before: ReportDoc, after: ReportDoc): Promise<void> {

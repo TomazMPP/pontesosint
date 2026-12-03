@@ -11,6 +11,7 @@ import { ExpandDialog } from "./ExpandDialog";
 import { ExportDialog, type ExportFormat } from "./ExportDialog";
 import { LinkPopover } from "./LinkPopover";
 import { NameDialog } from "./NameDialog";
+import { ReportDialog } from "./ReportDialog";
 import { entityNames, nodeTitle, relationSentence } from "./view";
 
 export function CanvasDialogs({
@@ -19,6 +20,7 @@ export function CanvasDialogs({
   commands,
   noImage,
   onExport,
+  onInsert,
   open,
 }: {
   dialog: CanvasDialog;
@@ -26,6 +28,7 @@ export function CanvasDialogs({
   commands: CanvasCommands;
   noImage: string | null;
   onExport: (format: ExportFormat) => Promise<boolean>;
+  onInsert: (reportId: string, caption: string) => Promise<void>;
   open: (dialog: CanvasDialog | null) => void;
 }) {
   const onClose = () => open(null);
@@ -103,5 +106,15 @@ export function CanvasDialogs({
     }
     case "export":
       return <ExportDialog noImage={noImage} onExport={onExport} onClose={onClose} />;
+    case "report":
+      return (
+        <ReportDialog
+          investigationId={data.canvas.investigation_id}
+          canvasName={data.canvas.name}
+          noImage={noImage}
+          onInsert={onInsert}
+          onClose={onClose}
+        />
+      );
   }
 }

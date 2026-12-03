@@ -1,6 +1,8 @@
 /** Deciding on what the agent proposed. Accepting drops the envelope, rejecting drops the text. */
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { AddedSuggestion } from "@/repo/reports";
+import type { BlockNode } from "@/domain/report/doc";
+import { saysNothing } from "@/domain/report/insert";
+import type { AddedBlock } from "@/repo/reports";
 import { toEditorBlock } from "./mapping";
 
 function suggestionAt(state: EditorState, pos: number) {
@@ -23,14 +25,22 @@ export function rejectSuggestion(state: EditorState, pos: number): Transaction |
   return alone ? state.tr.replaceWith(pos, end, state.schema.nodes.paragraph.create()) : state.tr.delete(pos, end);
 }
 
-/** Suggestions written while the report was open go to the end of their sections. */
-export function appendSuggestions(state: EditorState, added: AddedSuggestion[]): Transaction {
+/**
+ * Suggestions and canvas pictures written while the report was open go to
+ * the end of their sections. A picture takes the place of a section that
+ * says nothing, as it did in the stored report.
+ */
+export function appendBlocks(state: EditorState, added: AddedBlock[]): Transaction {
   const tr = state.tr.setMeta("addToHistory", false);
   for (const { section, node } of added) {
     const { doc } = tr;
     doc.forEach((child, offset) => {
       if (child.attrs.key !== section) return;
-      tr.insert(offset + child.nodeSize - 1, state.schema.nodeFromJSON(toEditorBlock(node)));
+      const block = state.schema.nodeFromJSON(toEditorBlock(node));
+      const end = offset + child.nodeSize - 1;
+      const content = (child.toJSON() as { content?: BlockNode[] }).content ?? [];
+      if (node.type === "graphImage" && saysNothing(content)) tr.replaceWith(offset + 1, end, block);
+      else tr.insert(end, block);
     });
   }
   return tr;

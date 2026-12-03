@@ -9,7 +9,7 @@ import { DataTable, type Column } from "@/components/domain/data-table";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { normalizeText } from "@/domain/normalize";
 import { userCtx } from "@/lib/db";
@@ -95,7 +95,7 @@ export function ReportsPage() {
   const [creating, setCreating] = useState(false);
   const [removed, setRemoved] = useState<Row | null>(null);
 
-  const { data } = useDb(
+  const { data, error } = useDb(
     ["reports"],
     (db) => listReports(db, { includeDeleted: true }),
     [...REPORT_TABLES, ...INVESTIGATION_TABLES],
@@ -174,7 +174,12 @@ export function ReportsPage() {
         </div>
       )}
       <PageBody>
-        {!data && <Spinner className="mx-6 my-4" />}
+        {!data &&
+          (error ? (
+            <ReadError title="Não foi possível ler os relatórios" error={error} />
+          ) : (
+            <Spinner className="mx-6 my-4" />
+          ))}
         {data?.length === 0 && (
           <EmptyState
             icon={<FileText />}

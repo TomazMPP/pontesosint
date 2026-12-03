@@ -46,11 +46,7 @@ export function CanvasToolbar({ data, session, commands, mode, onModeChange, ope
       <AddMenu mode={mode} commands={commands} open={open} />
       {mode === "canvas" && <LayoutMenu commands={commands} />}
       <FiltersPopover data={data} commands={commands} />
-      <Tip content="Exportar">
-        <Button size="icon" variant="ghost" aria-label="Exportar" onClick={() => open({ kind: "export" })}>
-          <Download />
-        </Button>
-      </Tip>
+      <ExportMenu open={open} />
     </header>
   );
 }
@@ -104,6 +100,27 @@ function AddMenu({ mode, commands, open }: Pick<ToolbarProps, "mode" | "commands
         <DropdownMenuItem onClick={() => open({ kind: "add" })}>Adicionar da base…</DropdownMenuItem>
         <DropdownMenuItem onClick={() => open({ kind: "new-entity" })}>Criar entidade…</DropdownMenuItem>
         {mode === "canvas" && <DropdownMenuItem onClick={addText}>Adicionar texto…</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A file goes out of the app; a picture goes into a report of the investigation. */
+function ExportMenu({ open }: Pick<ToolbarProps, "open">) {
+  return (
+    <DropdownMenu>
+      <Tip content="Exportar">
+        <DropdownMenuTrigger
+          render={
+            <Button size="icon" variant="ghost" aria-label="Exportar">
+              <Download />
+            </Button>
+          }
+        />
+      </Tip>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => open({ kind: "export" })}>Exportar arquivo…</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => open({ kind: "report" })}>Inserir em relatório…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

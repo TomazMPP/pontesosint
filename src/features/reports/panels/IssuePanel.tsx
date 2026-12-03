@@ -1,6 +1,6 @@
 /** What the validator found. A click goes to the place in the text. */
 import { CircleX, TriangleAlert } from "lucide-react";
-import { SectionHeader, Spinner } from "@/components/ui/misc";
+import { ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { SECTION_LABEL } from "@/domain/report/doc";
 import { cn } from "@/lib/utils";
 import { blockers, type ReportIssue } from "@/repo/report-validate";
@@ -30,13 +30,7 @@ interface Props {
 }
 
 export function IssuePanel({ live: { issues, error }, onGo }: Props) {
-  if (error) {
-    return (
-      <p role="alert" className="p-4 text-sm text-destructive">
-        Não foi possível verificar o relatório. {error instanceof Error ? error.message : String(error)}
-      </p>
-    );
-  }
+  if (error) return <ReadError title="Não foi possível verificar o relatório" error={error} className="py-8" />;
   if (!issues) return <Spinner className="m-4" />;
   return (
     <div className="flex flex-col gap-4 p-4">

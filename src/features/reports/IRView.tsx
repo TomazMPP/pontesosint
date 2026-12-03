@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/domain/status";
 import { blobUrl } from "@/lib/ipc";
 import type { IRBlock, IRInline, IRTable, TextMark } from "@/domain/report/ir";
 import { cn } from "@/lib/utils";
-import { openLink } from "./open-link";
+import { openLink } from "@/lib/open-link";
 
 const MARK_CLASS: Record<TextMark, string> = {
   bold: "font-semibold",

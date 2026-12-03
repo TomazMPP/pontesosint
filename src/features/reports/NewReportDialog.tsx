@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
+import { ReadError } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { userCtx } from "@/lib/db";
 import { INVESTIGATION_TABLES, listInvestigations } from "@/repo/investigations";
@@ -38,7 +39,7 @@ function NewReportForm({ onCreated }: Pick<Props, "onCreated">) {
   const active = useUi((s) => s.investigationId);
   const [chosen, setChosen] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
-  const { data: investigations = [] } = useDb(
+  const { data: investigations = [], error } = useDb(
     ["investigations", "report-dialog"],
     (db) => listInvestigations(db),
     INVESTIGATION_TABLES,
@@ -65,6 +66,7 @@ function NewReportForm({ onCreated }: Pick<Props, "onCreated">) {
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
+        {error && <ReadError title="Não foi possível ler as investigações" error={error} className="py-4" />}
         <Field label="Investigação" htmlFor="report-investigation">
           <Select
             id="report-investigation"

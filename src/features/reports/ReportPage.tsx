@@ -4,33 +4,39 @@ import { FileText } from "lucide-react";
 import { useAction, useDb } from "@/app/query";
 import { Page, PageBody, PageHeader } from "@/components/domain/page";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { userCtx } from "@/lib/db";
 import { newId } from "@/repo/core";
 import { getReport, REPORT_TABLES, restoreReport, type Report } from "@/repo/reports";
 import { FinalReport } from "./FinalReport";
 import { ReportEditor } from "./ReportEditor";
 
-function Message({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+function Frame({ children }: { children: ReactNode }) {
   return (
     <Page>
       <PageHeader title="Relatório" />
-      <PageBody>
-        <EmptyState
-          icon={<FileText />}
-          title={title}
-          description={description}
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              {action}
-              <Link to="/reports" className={buttonVariants({ variant: action ? "ghost" : "secondary" })}>
-                Ver relatórios
-              </Link>
-            </div>
-          }
-        />
-      </PageBody>
+      <PageBody>{children}</PageBody>
     </Page>
+  );
+}
+
+/** `action` comes before the way back to the list. */
+function Actions({ action }: { action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap justify-center gap-2">
+      {action}
+      <Link to="/reports" className={buttonVariants({ variant: action ? "ghost" : "secondary" })}>
+        Ver relatórios
+      </Link>
+    </div>
+  );
+}
+
+function Message({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+  return (
+    <Frame>
+      <EmptyState icon={<FileText />} title={title} description={description} action={<Actions action={action} />} />
+    </Frame>
   );
 }
 
@@ -54,7 +60,13 @@ function OpenReport({ id }: { id: string }) {
   const [opening] = useState(newId);
   const { data: report, error } = useDb(["report", id, opening], (db) => getReport(db, id), REPORT_TABLES);
   const [reloads, setReloads] = useState(0);
-  if (error) return <Message title="Não foi possível abrir o relatório" description={error.message} />;
+  if (error) {
+    return (
+      <Frame>
+        <ReadError title="Não foi possível abrir o relatório" error={error} action={<Actions />} />
+      </Frame>
+    );
+  }
   if (report === undefined) return <Spinner className="m-6" />;
   if (report === null) {
     return <Message title="Relatório não encontrado" description="O endereço não corresponde a nenhum relatório." />;

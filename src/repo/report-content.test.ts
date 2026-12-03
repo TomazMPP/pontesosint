@@ -18,7 +18,7 @@ import { createEntity } from "./entities";
 import { cite, createEvidence, deleteEvidence, setSourceReliability } from "./evidence";
 import { createNote, deleteNote, reviewNote } from "./notes";
 import { buildInitialDoc } from "./report-initial";
-import { resolveReport } from "./report-resolve";
+import { ORIGIN_TEXT, resolveReport, REVIEW_TEXT } from "./report-resolve";
 import { cites, docWith, HASH, para, reportFixture, wmnRun, words, type Fixture } from "./report-testing";
 import { validateReport } from "./report-validate";
 import { addAttribute, addRelation, deleteAttribute, retractAttribute, reviewAttribute, updateAttribute } from "./statements";
@@ -230,6 +230,11 @@ async function wmnAccount() {
 }
 
 describe("resolver", () => {
+  it("keeps the report's words for origin and review when the screens' labels change", () => {
+    expect(ORIGIN_TEXT).toEqual({ user: "manual", agent: "agente", tool: "ferramenta", import: "importação" });
+    expect(REVIEW_TEXT).toEqual({ pending: "pendente de revisão", accepted: "aceita", rejected: "rejeitada" });
+  });
+
   it("numbers evidence by its first citation, and the appendix follows", async () => {
     const [a, b, c] = [await newEvidence("A"), await newEvidence("B"), await newEvidence("C")];
     const doc = docWith(f.investigation.id, {

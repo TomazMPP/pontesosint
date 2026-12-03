@@ -2,7 +2,7 @@
 import { useDb } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/menu";
-import { SectionHeader, Spinner } from "@/components/ui/misc";
+import { ReadError, SectionHeader, Spinner } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/utils";
 import { DRAFT, listExports, listVersions, REPORT_TABLES, type ReportVersion } from "@/repo/reports";
 import { ExportItems, FORMAT_LABEL, useExport } from "../ExportItems";
@@ -53,9 +53,17 @@ interface Props {
 }
 
 export function VersionsPanel({ reportId, onOpen }: Props) {
-  const { data: versions } = useDb(["report-versions", reportId], (db) => listVersions(db, reportId), REPORT_TABLES);
-  const { data: exports = [] } = useDb(["report-exports", reportId], (db) => listExports(db, reportId), REPORT_TABLES);
-  if (!versions) return <Spinner className="m-4" />;
+  const read = useDb(["report-versions", reportId], (db) => listVersions(db, reportId), REPORT_TABLES);
+  const { data: exports = [], error: exportsError } = useDb(
+    ["report-exports", reportId],
+    (db) => listExports(db, reportId),
+    REPORT_TABLES,
+  );
+  const versions = read.data;
+  if (!versions) {
+    if (read.error) return <ReadError title="Não foi possível ler as versões" error={read.error} className="py-8" />;
+    return <Spinner className="m-4" />;
+  }
   return (
     <div className="flex flex-col gap-4 p-4">
       <section>
@@ -71,6 +79,7 @@ export function VersionsPanel({ reportId, onOpen }: Props) {
           ))}
         </ul>
       </section>
+      {exportsError && <ReadError title="Não foi possível ler as exportações" error={exportsError} className="py-4" />}
       {exports.length > 0 && (
         <section>
           <SectionHeader title="Exportações" count={exports.length} />

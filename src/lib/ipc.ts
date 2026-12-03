@@ -244,6 +244,8 @@ export const ipc = {
   /** Copies the last `count` files dropped on the window into the vault. Each one is imported once. */
   importDropped: (count: number) => invoke<Imported>("vault_import_dropped", { count }),
   putText: (text: string) => invoke<StoredBlob>("vault_put_text", { text }),
+  /** Stores bytes the app made, sent as the raw body. Up to 20 MB. */
+  putBytes: (bytes: Uint8Array) => invoke<StoredBlob>("vault_put_bytes", bytes),
   readBlob: (sha256: string) => invoke<ArrayBuffer>("vault_read", { sha256 }),
   exportBlob: (sha256: string, filename: string) => invoke<boolean>("vault_export", { sha256, filename }),
   /** Saves exported bytes where the person chooses. `false` when they close the dialog. */

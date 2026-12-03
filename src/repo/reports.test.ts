@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { canonicalJson, sha256Hex } from "@/domain/report/canonical";
 import { toHtml } from "@/domain/report/html";
 import { toMarkdown } from "@/domain/report/markdown";
-import type { BlockNode, ReportDoc, SuggestionNode } from "@/domain/report/doc";
+import { NOTHING_TO_REPORT, type BlockNode, type GraphImageNode, type ReportDoc, type SuggestionNode } from "@/domain/report/doc";
+import { appendBlock } from "@/domain/report/insert";
 import { ConflictError, PermissionError, type Ctx } from "./core";
 import { createEvidence, deleteEvidence } from "./evidence";
 import { createInvestigation } from "./investigations";
@@ -10,6 +11,8 @@ import { updateAttribute } from "./statements";
 import { cites, docWith, para, reportFixture, words, type Fixture } from "./report-testing";
 import { ReportBlockedError } from "./report-validate";
 import {
+  addedBlocks,
+  addedSuggestions,
   createReport,
   deleteReport,
   DRAFT,
@@ -17,6 +20,7 @@ import {
   finalizeReport,
   getReport,
   getVersion,
+  insertGraphImage,
   listExports,
   listReports,
   listVersions,
@@ -177,6 +181,8 @@ describe("what the agent writes", () => {
       (d) => d.content.content[2].content.splice(0, 1, para(words("trocado"))),
       (d) => d.content.content[2].content.push(suggestion("run1", para(words("em nome de outro")))),
       (d) => d.content.content[2].content.push(suggestion("run9", graph)),
+      (d) => d.content.content.find((s) => s.attrs.key === "graph")!.content.push(graph),
+      (d) => (d.content.content.find((s) => s.attrs.key === "graph")!.content = [graph]),
     ];
     const graph: BlockNode = {
       type: "graphImage",
@@ -213,6 +219,49 @@ describe("what the agent writes", () => {
     await expect(reopenReport(agent, report.id)).rejects.toBeInstanceOf(PermissionError);
     const file = { reportId: report.id, version: 0, format: "md" as const, sha256: "a".repeat(64) };
     await expect(recordExport(agent, file)).rejects.toBeInstanceOf(PermissionError);
+  });
+});
+
+describe("canvas pictures", () => {
+  const image = (caption: string) => ({
+    canvasId: "c1",
+    viewport: { x: 10, y: -5, zoom: 0.5 },
+    assetSha256: "b".repeat(64),
+    caption,
+  });
+  const graphOf = (doc: ReportDoc) => doc.content.content.find((s) => s.attrs.key === "graph")!.content;
+
+  it("go to the end of the graph section, in place of the line that says nothing", async () => {
+    expect(graphOf((await read()).doc)).toEqual([para(words(NOTHING_TO_REPORT))]);
+    await insertGraphImage(f.user, report.id, image("um"));
+    await insertGraphImage(f.user, report.id, image("dois"));
+    const graph = graphOf((await read()).doc);
+    expect(graph.map((n) => n.type === "graphImage" && n.attrs.caption)).toEqual(["um", "dois"]);
+    expect(graph[0]).toMatchObject({ type: "graphImage", attrs: { id: expect.any(String), ...image("um") } });
+    expect(await read()).toMatchObject({ updated_by: "user", status: "draft" });
+    expect((await audits()).map((a) => a.action)).toEqual(["create", "update", "update"]);
+  });
+
+  it("go only into a draft that is not deleted", async () => {
+    await finalize();
+    await expect(insertGraphImage(f.user, report.id, image("x"))).rejects.toBeInstanceOf(PermissionError);
+    await reopenReport(f.user, report.id);
+    await deleteReport(f.user, report.id);
+    await expect(insertGraphImage(f.user, report.id, image("x"))).rejects.toThrow("excluído");
+  });
+
+  it("are what an open editor takes in, and never a suggestion", () => {
+    const before = docWith("i1", { summary: [para(words("a"))], graph: [para(words(NOTHING_TO_REPORT))] });
+    const picture: GraphImageNode = { type: "graphImage", attrs: image("um") };
+    const after = appendBlock(before, "graph", picture);
+    expect(addedBlocks(before, after)).toEqual([{ section: "graph", node: picture }]);
+    expect(addedSuggestions(before, after)).toBeNull();
+    // Dropping the line that says nothing is a change of its own, and so is typed text.
+    expect(addedBlocks(before, docWith("i1", { summary: [para(words("a"))] }))).toBeNull();
+    const typed = docWith("i1", { summary: [para(words("a"))], graph: [para(words("texto"))] });
+    expect(addedBlocks(before, typed)).toBeNull();
+    const more = docWith("i1", { summary: [para(words("a")), para(words("b"))], graph: [picture] });
+    expect(addedBlocks(before, more)).toBeNull();
   });
 });
 
