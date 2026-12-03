@@ -30,6 +30,8 @@ use crate::egress::{Cancel, Egress, Kind, Outgoing, Received, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::vault::{Vault, sha256_hex};
 
+mod ids;
+
 static DATASET: &[u8] = include_bytes!("../../resources/wmn/wmn-data.json");
 static OVERRIDES: &[u8] = include_bytes!("../../resources/wmn/wmn-overrides.json");
 pub const DATASET_SHA256: &str = "a8b8385bee4b4c79f1fcdd458749ec89ba9d8dab94230353d09020b90b436324";
@@ -254,6 +256,8 @@ fn policy<'a>(c: &'a Catalog, site: &'a Site) -> Option<&'a str> {
 #[derive(Debug)]
 struct Planned {
     site: Site,
+    /// The name as the request carries it, after the entry's stripped characters.
+    account: String,
     url: Url,
     host: String,
     profile_url: String,
@@ -306,7 +310,7 @@ fn plan(c: &Catalog, site: &Site, username: &str) -> Result<Planned, String> {
     }
     let profile_url = site.uri_pretty.as_ref().unwrap_or(&site.uri_check).replace(ACCOUNT, &name);
     let body = site.post_body.as_ref().map(|b| b.replace(ACCOUNT, &name));
-    Ok(Planned { site: site.clone(), url, host, profile_url, headers, body })
+    Ok(Planned { site: site.clone(), account: name, url, host, profile_url, headers, body })
 }
 
 // ------------------------------------------------------------------ outcomes
@@ -409,6 +413,10 @@ pub struct Observation {
     pub is_api: bool,
     pub collected_at: Option<String>,
     pub elapsed_ms: Option<u64>,
+    /// Id the site's own answer gives the profile it found, and its scheme.
+    /// What the site said, not a fact.
+    pub platform_id: Option<String>,
+    pub id_scheme: Option<String>,
 }
 
 impl Observation {
@@ -430,6 +438,8 @@ impl Observation {
             is_api: site.uri_pretty.is_some(),
             collected_at: None,
             elapsed_ms: None,
+            platform_id: None,
+            id_scheme: None,
         }
     }
 }
@@ -841,6 +851,10 @@ fn record(db: &Db, vault: &Vault, p: &Planned, f: Fetched, elapsed: u64) -> AppR
         vault.put(&f.body)?;
     }
     let has_body = !f.body.is_empty();
+    let id = (f.outcome == Outcome::Found)
+        .then(|| ids::platform_id(&p.site.uri_check, &p.host, &p.account, &f.body))
+        .flatten();
+    let (platform_id, id_scheme) = id.unzip();
     Ok(Observation {
         site: p.site.name.clone(),
         category: p.site.cat.clone(),
@@ -858,6 +872,8 @@ fn record(db: &Db, vault: &Vault, p: &Planned, f: Fetched, elapsed: u64) -> AppR
         is_api: p.site.uri_pretty.is_some(),
         collected_at: Some(db.now()?),
         elapsed_ms: Some(elapsed),
+        platform_id,
+        id_scheme,
     })
 }
 
@@ -1029,6 +1045,7 @@ mod tests {
             host: url.host_str().unwrap().into(),
             profile_url: url.to_string(),
             url,
+            account: "ana".into(),
             site: s,
             headers: HeaderMap::new(),
             body: None,
@@ -1067,6 +1084,29 @@ mod tests {
         let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({}))), None).await.unwrap();
         assert_eq!((f.outcome, f.detail.as_deref()), (Outcome::Error, Some("body_too_large")));
         assert_eq!(decode(&[0xcf, 0xf0], Some("text/html; charset=windows-1251")), "Пр");
+    }
+
+    #[test]
+    fn a_found_profile_keeps_the_id_its_answer_gives() {
+        let home = Home::new();
+        let url = Url::parse("https://api.github.com/users/ana").unwrap();
+        let p = planned(url, site(serde_json::json!({ "uri_check": "https://api.github.com/users/{account}" })));
+        let answer = |outcome| Fetched {
+            status: Some(200),
+            outcome,
+            detail: None,
+            location: None,
+            mime: Some("application/json".into()),
+            body: br#"{"login":"ana","id":583231}"#.to_vec(),
+        };
+        let o = record(&home.db, &home.vault, &p, answer(Outcome::Found), 5).unwrap();
+        assert_eq!((o.platform_id.as_deref(), o.id_scheme.as_deref()), (Some("583231"), Some("id")));
+        let json = serde_json::to_value(&o).unwrap();
+        assert_eq!((&json["platformId"], &json["idScheme"]), (&serde_json::json!("583231"), &serde_json::json!("id")));
+
+        // Only a profile the site said it found.
+        let o = record(&home.db, &home.vault, &p, answer(Outcome::Partial), 5).unwrap();
+        assert_eq!((o.platform_id, o.id_scheme), (None, None));
     }
 
     #[test]
