@@ -92,6 +92,20 @@ describe("listPending", () => {
     expect(found.get("entity")?.subject?.id).toBe(conta.entity.id);
   });
 
+  it("gives each end what its on-screen name needs", async () => {
+    const ana = await person(user, "Ana");
+    const github = await createEntity(user, { type: "account", data: { platform: "github", handle: "ana" } });
+    const reddit = await createEntity(agent, { type: "account", data: { platform: "reddit", handle: "ana" } });
+    await addAttribute(agent, { entityId: github.entity.id, prop: "display_name", value: "Ana" });
+    await addRelation(agent, { sourceId: ana.id, targetId: reddit.entity.id, type: "owns_account" });
+
+    const found = new Map((await items()).map((i) => [i.kind, i]));
+    expect(found.get("entity")?.subject).toMatchObject({ label: "@ana", type: "account", data: { platform: "reddit" } });
+    expect(found.get("attribute")?.subject).toMatchObject({ label: "@ana", data: { platform: "github" } });
+    expect(found.get("relation")?.subject).toMatchObject({ label: "Ana", data: {} });
+    expect(found.get("relation")?.object).toMatchObject({ label: "@ana", data: { platform: "reddit" } });
+  });
+
   it("leaves out retracted statements and deleted entities, and agrees with the counts", async () => {
     const [ana, bia] = [await person(user, "Ana"), await person(user, "Bia")];
     const gone = await addAttribute(agent, { entityId: ana.id, prop: "alias", value: "Aninha" });
