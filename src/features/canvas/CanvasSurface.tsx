@@ -93,7 +93,7 @@ export function CanvasSurface({
     <NodeActionsContext.Provider value={commands}>
       <ContextMenu>
         <ContextMenuTrigger
-          className="relative size-full"
+          className="@container relative size-full"
           // Nodes and edges say the rest, after this.
           onContextMenuCapture={(e: MouseEvent) => setMenu({ kind: "pane", client: { x: e.clientX, y: e.clientY } })}
         >
@@ -136,7 +136,8 @@ export function CanvasSurface({
             <MiniMap<FlowNode>
               pannable
               zoomable
-              className="max-md:hidden!"
+              // By the width of the canvas, not of the window: side panels narrow it.
+              className="@max-[40rem]:hidden!"
               nodeColor={(n) => colorVar(nodeColor(n.data.view))}
               nodeBorderRadius={8}
             />
