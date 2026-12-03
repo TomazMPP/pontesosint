@@ -184,6 +184,54 @@ describe("approving", () => {
     expect(await attributeStatus()).toBe("claim");
   });
 
+  it("asks once and decides once on a double click or an Enter", async () => {
+    const runId = await ask(calls([askFact()]));
+    const approval = await onlyApproval(runId);
+    h.provider.add(says("Pronto."));
+    const clicks = await Promise.allSettled([
+      h.runner.decide(approval.id, { status: "approved" }),
+      h.runner.decide(approval.id, { status: "approved" }),
+    ]);
+    await h.runner.wait(runId);
+    expect(clicks).toEqual([
+      { status: "fulfilled", value: true },
+      { status: "fulfilled", value: true },
+    ]);
+    expect(h.dialogs).toHaveLength(1);
+    expect(await attributeStatus()).toBe("fact");
+    const decisions = await h.db.select("SELECT id FROM audit_log WHERE tbl = 'approval' AND action = 'review'");
+    expect(decisions).toHaveLength(1);
+    expect(h.provider.requests).toHaveLength(2);
+
+    // A click that comes after the decision gets no dialog either.
+    await expect(h.runner.decide(approval.id, { status: "approved" })).rejects.toThrow("já foi decidido");
+    expect(h.dialogs).toHaveLength(1);
+  });
+
+  it("does not take another decision while one is being made", async () => {
+    const runId = await ask(calls([askFact()]));
+    const approval = await onlyApproval(runId);
+    h.provider.add(says("Pronto."));
+    const yes = h.runner.decide(approval.id, { status: "approved" });
+    await expect(h.runner.decide(approval.id, { status: "rejected" })).rejects.toThrow("já está sendo decidido");
+    expect(await yes).toBe(true);
+    await h.runner.wait(runId);
+    expect((await getApproval(h.db, approval.id))?.status).toBe("approved");
+  });
+
+  it("can be decided again after the person gave up in the dialog", async () => {
+    const runId = await ask(calls([askFact()]));
+    const approval = await onlyApproval(runId);
+    h.answer = false;
+    expect(await h.runner.decide(approval.id, { status: "approved" })).toBe(false);
+    h.answer = true;
+    h.provider.add(says("Pronto."));
+    expect(await h.runner.decide(approval.id, { status: "approved" })).toBe(true);
+    await h.runner.wait(runId);
+    expect(h.dialogs).toHaveLength(2);
+    expect(await attributeStatus()).toBe("fact");
+  });
+
   it("goes on only with what was decided while another request is open", async () => {
     const { entity } = await createEntity(h.user, { type: "person", label: "Beto" });
     const runId = await ask(

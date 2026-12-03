@@ -3,7 +3,7 @@
  * records it: the loop carries it out.
  */
 import { closedCaseOfRun, getSession, listMessages, mustGetRun, type ClosedCase } from "@/repo/agent";
-import { decideApproval, type Approval, type ApprovalDecision } from "@/repo/approvals";
+import { ALREADY_DECIDED, decideApproval, type Approval, type ApprovalDecision } from "@/repo/approvals";
 import { getSetting } from "@/repo/audit";
 import { ConflictError, NotFoundError } from "@/repo/core";
 import type { DriveDeps } from "./drive";
@@ -31,6 +31,8 @@ const CLOSED_CASE: Record<ClosedCase, string> = {
  * no to it is always allowed.
  */
 export async function decideRequest(deps: DecideDeps, approval: Approval, decision: ApprovalDecision): Promise<boolean> {
+  // A late second click gets no dialog for what is already decided.
+  if (approval.status !== "pending") throw new ConflictError(ALREADY_DECIDED);
   if (decision.status === "rejected") {
     await decideApproval(deps.userCtx(), approval.id, decision);
     return true;

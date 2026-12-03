@@ -726,6 +726,12 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
      e o modelo recebe "A investigação desta sessão não está aberta. Nada foi
      feito."
 
+Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
+aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
+mesma decisão espera por ela, sem abrir outro diálogo nativo, e uma decisão
+diferente é recusada ("Este pedido já está sendo decidido."). Um pedido que já não
+está pendente é recusado antes do diálogo.
+
 Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
 normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
 sozinho, mesmo que nessa hora já não precisasse de aprovação.
@@ -999,6 +1005,8 @@ Depende de uma chamada real, que ainda não foi feita:
   `src/agent/network-policy.test.ts`.
 - Aprovação rejeitada não executa nada e o modelo recebe o erro. Coberto por
   `src/agent/approval.test.ts` e `src/repo/approvals.test.ts`.
+- Clique duplo num pedido crítico abre um diálogo nativo e grava uma decisão.
+  Coberto por `src/agent/approval.test.ts`.
 - Pedido de investigação encerrada, arquivada ou excluída não é aprovado nem
   executado, e o run não segue enquanto ela não reabre. Coberto por
   `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.

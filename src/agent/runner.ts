@@ -60,6 +60,8 @@ export class AgentRunner {
   private readonly listeners = new Set<Listener>();
   /** Runs being cancelled: nothing starts them again meanwhile. */
   private readonly cancelling = new Set<string>();
+  /** Decisions being made, by approval, so a double click or an Enter asks and decides once. */
+  private readonly deciding = new Map<string, { decision: string; done: Promise<boolean> }>();
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
@@ -136,8 +138,24 @@ export class AgentRunner {
     }
   }
 
-  /** False means the person gave up in the native dialog. */
-  async decide(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
+  /**
+   * False means the person gave up in the native dialog. The same decision
+   * asked again while it is being made joins it; another one is refused.
+   */
+  decide(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
+    const key = JSON.stringify(decision);
+    const current = this.deciding.get(approvalId);
+    if (current) {
+      if (current.decision === key) return current.done;
+      return Promise.reject(new ConflictError("Este pedido já está sendo decidido."));
+    }
+    // Taken before anything is awaited, so a second call always sees it.
+    const done = this.decideOnce(approvalId, decision).finally(() => this.deciding.delete(approvalId));
+    this.deciding.set(approvalId, { decision: key, done });
+    return done;
+  }
+
+  private async decideOnce(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
     const approval = await getApproval(this.deps.db, approvalId);
     if (!approval) throw new NotFoundError("approval", approvalId);
     if (!(await decideRequest(this.deps, approval, decision))) return false;
