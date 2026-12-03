@@ -1,6 +1,6 @@
 # Interface
 
-Estado em 2026-12-02. Este documento descreve a interface do Pontes OSINT e
+Estado em 2026-12-03. Este documento descreve a interface do Pontes OSINT e
 separa o que já existe no código do que está planejado. Os marcos estão em
 [`roadmap.md`](roadmap.md); o canvas tem especificação própria em
 [`canvas.md`](canvas.md).
@@ -148,16 +148,34 @@ hash, URL, handle) precisa ser selecionável.
 
 ### 1.9 Conta com a plataforma
 
-Status: parcial. A regra está em `entityName` (`src/domain/model.ts`), com
-teste em `src/domain/model.test.ts`. A troca nas telas e nos cartões do canvas
-está em curso.
+Status: implementado. A regra está em `entityName` (`src/domain/model.ts`),
+com teste em `src/domain/model.test.ts`. As telas, os cartões do canvas
+([canvas.md](canvas.md), seção 3), o relatório e o que o agente lê usam essa
+regra.
 
 Duas contas costumam ter o mesmo handle em sites diferentes. Por isso uma
 conta aparece com a plataforma entre parênteses: "@ana (GitHub)". O nome da
 plataforma vem de `platformLabel`. O rótulo fica como está quando já cita a
 plataforma, quando a plataforma é "other" ou está vazia, e em todo registro
-que não é conta. Regra para as telas: o nome de uma entidade passa por
-`entityName`, não pelo `label` cru.
+que não é conta.
+
+Regra para as telas: o nome de uma entidade passa por `entityName`, não pelo
+`label` cru. A exceção é o lugar onde uma segunda coluna ou linha já mostra a
+plataforma; ali o handle fica sozinho, para a plataforma não aparecer duas
+vezes:
+
+- resultados do seletor de entidade e os chips do que foi escolhido
+  (`entity-picker.tsx`): a plataforma vai à direita, em texto menor;
+- acertos da busca (`search-hit.tsx`): "@ana · GitHub";
+- lista de entidades e tabela de membros (`EntityTable.tsx`): a coluna
+  Identificação, ou a linha sob o nome numa tabela estreita, começa pela
+  plataforma;
+- linha de cada conta na aba Identidades do perfil (`tabs.tsx`): a
+  plataforma é o rótulo da linha e a conta é o valor;
+- título do cartão de entidade no relatório (`report-resolve.ts`): a
+  plataforma entra no mesmo parêntese do tipo, "@ana (conta, GitHub)".
+
+No canvas, o cartão põe a plataforma numa linha própria, sob o nome.
 
 ## 2. Arquitetura de informação
 
@@ -253,7 +271,9 @@ carrega o runtime sob demanda. O que está aberto, digitado ou sendo escrito con
 quando ele fecha (`panel-store.ts`).
 
 - **Lista.** Sessões com data, modelo e, se a última execução não foi concluída, a
-  situação dela. Vazia, explica o que guarda e oferece "Nova sessão".
+  situação dela. Uma execução que parou porque a investigação foi encerrada,
+  arquivada ou excluída mostra "Parada", em contorno, e não "Falhou". Vazia, a
+  lista explica o que guarda e oferece "Nova sessão".
 - **Nova sessão.** Tarefa com a lista fixa de ferramentas; provedor (os que têm
   chave, mais o Ollama, que não usa chave) e modelo; "Só provedor local nesta
   investigação"; a opção de rede depois do taint; os limites; e "O que sai da
@@ -266,18 +286,37 @@ quando ele fecha (`panel-store.ts`).
   sugestão). Com uma opção só, ela já vem escolhida; sem nenhuma, o campo diz
   por quê. Essas tarefas, e "Resolver identidades", só começam com uma
   investigação aberta: "Esta tarefa trabalha dentro de uma investigação. Abra
-  uma para começar."
+  uma para começar." Se a investigação fechou com o formulário aberto, o
+  runtime recusa a sessão nova e o formulário mostra o motivo, por exemplo "A
+  investigação está encerrada. Reabra-a para começar uma sessão."
 - **Conversa.** Plano fixo no topo, editável (até 12 passos). Mensagens em texto
   puro com parágrafos, listas e código; o resumo do raciocínio fica atrás de uma
   linha que abre. Cada chamada de ferramenta é uma linha com a situação por forma, o
   nome, o resumo e a marca de conteúdo de fora; abre a classe de permissão, a entrada
   e o resultado que foi ao modelo. O pedido pendente aparece logo abaixo, no cartão de
-  aprovação, que escreve como `[U+202E]` os caracteres que ninguém veria.
+  aprovação, que escreve como `[U+202E]` os caracteres que ninguém veria. Uma
+  execução que parou porque a investigação fechou termina com um aviso calmo,
+  na cor de alerta e não na de erro: "A investigação foi encerrada. A execução
+  parou; reabra-a para continuar." (`src/agent/closed-case.ts`).
 - **Rodapé.** Aviso de taint, pedidos à espera, orçamento em texto, "Parar",
   "Retomar" ou "Estender e continuar". Compositor com Ctrl/⌘+Enter e o destino
   escrito ao lado; bloqueado, diz por quê.
+- **Investigação que não está aberta.** O painel lista só as sessões da
+  investigação ativa, que precisa estar aberta. Mas uma investigação pode
+  fechar com a sessão na tela, e a aba Aprovações abre sessões pelo id. Nesse
+  caso "Retomar", "Estender e continuar" e o compositor ficam desligados, e o
+  compositor diz por quê: "A investigação desta sessão está encerrada.
+  Reabra-a para continuar." No cartão de aprovação, "Aprovar" fica desligado,
+  com o motivo ao lado ("… Reabra-a para aprovar o pedido, ou rejeite-o.");
+  "Rejeitar" continua. O runtime recusa com as mesmas frases (`goOnBlock` e
+  `approveBlock` em `session.ts`).
 - **Registro da sessão.** Diálogo com passos, tokens, custo estimado quando o modelo
-  tem preço, chamadas, pedidos e o corpo exato de cada saída.
+  tem preço, chamadas, pedidos e o corpo exato de cada saída. Os pedidos de uma
+  busca de nome de usuário ficam num grupo que se abre (`egress-log.ts`). A
+  linha do grupo começa por "Nome de usuário" e diz quantos pedidos, quantos
+  sites, quantos responderam, como terminaram (por exemplo "HTTP 404" ou "sem
+  resposta", com a contagem de cada), os bytes enviados e recebidos e a data.
+  Um pedido sem resposta registrada diz "aguardando resposta".
 - **Links** do modelo mostram o domínio completo e só abrem por clique.
 
 Restaurar um backup (Configurações) espera o agente. Com uma execução rodando ou um
@@ -882,7 +921,13 @@ crítica, com o diálogo nativo), porque cada pedido revela o nome a um
 terceiro. O cartão diz que o nome vai aos sites da lista do WhatsMyName.
 Aprovada, a busca abre a execução como a tela, com o mesmo registro, e
 devolve ao modelo as contagens e os perfis encontrados, marcados como
-conteúdo de fora. Parar a sessão cancela a busca.
+conteúdo de fora. Parar a sessão cancela a busca. Cada pedido a um site
+grava uma linha `username` em `agent_egress` antes de sair; se o registro
+recusa, o pedido não sai. A resposta (status e bytes) entra na mesma linha
+depois, uma vez só. A busca inteira conta como uma chamada de rede da sessão,
+e o Registro da sessão junta os pedidos num grupo (seção 2.3). Uma busca
+aberta nesta tela não grava nada em `agent_egress`; o registro dela é a
+execução.
 
 As duas formas gravam ao abrir a execução o SHA-256 da lista de sites que o
 app nunca consulta (`wmn-overrides.json`). Se a lista do app mudou antes de a
@@ -925,14 +970,19 @@ relatório"). Falta o botão na página da investigação. Detalhes em
    ou JSON) e "Inserir em relatório…". Este põe uma imagem do canvas no fim da
    seção Grafo de um rascunho da mesma investigação, com uma legenda que vira
    o texto alternativo (`ReportDialog.tsx`). A imagem sai da vista Canvas, e
-   um canvas vazio não tem imagem; o diálogo diz isso. Sem rascunho, ele diz
-   como conseguir um (Novo relatório, ou Nova revisão de um final) e oferece
-   "Ir para Relatórios". O botão fecha o diálogo e abre os relatórios da
-   investigação do canvas, que vira a ativa (`src/app/open-reports.ts`). Uma
-   investigação que não está aberta não pode ser a ativa; então a tela lista
-   todos os relatórios. Se o diálogo fecha antes do fim e a inserção falha,
-   o erro chega como aviso: "Não foi possível inserir a imagem no
-   relatório".
+   um canvas vazio não tem imagem. Nesses casos o diálogo diz o motivo numa
+   linha neutra ("O canvas está vazio: não há imagem para inserir." ou "A
+   imagem sai da vista Canvas. Troque a vista para inserir no relatório.") e
+   desliga Inserir. Sem rascunho, ele diz como conseguir um (Novo relatório,
+   ou Nova revisão de um final) e oferece "Ir para Relatórios". O botão fecha
+   o diálogo e abre os relatórios da investigação do canvas, que vira a ativa
+   (`src/app/open-reports.ts`). Uma investigação que não está aberta não pode
+   ser a ativa; então a tela lista todos os relatórios. Se a inserção falha,
+   o erro aparece num alerta à parte, em vermelho: "Não foi possível inserir
+   a imagem." e o detalhe. Se o diálogo já fechou, o erro chega como aviso:
+   "Não foi possível inserir a imagem no relatório". Se um pedido de imagem
+   chega fora da vista Canvas, a rotina recusa: "Abra a vista Canvas para
+   gerar a imagem."
 
 ## 4. Padrões de tabela
 

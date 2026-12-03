@@ -5,9 +5,8 @@ abre, funciona e tem teste. Um marco só fecha quando os critérios de aceite
 passam e `pnpm check`, `pnpm build`, `cargo test` e `cargo clippy` ficam
 limpos.
 
-Estado em 2026-12-02. Os dez marcos têm código, telas e testes. São mais de
-1000 testes no Vitest e 113 no Rust (um ignorado), e o clippy está limpo. O
-build de release abre no WebView2 e mostra as telas com o banco real.
+Estado em 2026-12-03. Os dez marcos têm código, telas e testes no Vitest e no
+Rust. O build de release abre no WebView2 e mostra as telas com o banco real.
 `pnpm tauri build` gera os instaladores em português. Nenhum provedor de LLM,
 API de busca ou página de verdade foi chamado: os testes usam falsos. Cada
 marco diz o que existe, o que falta e os limites. Os limites que valem para o
@@ -24,7 +23,7 @@ app todo estão em [Riscos e limites](#riscos-e-limites).
 | M6 | Primeira integração OSINT | feito, menos "Verificar dataset" | só com sites falsos |
 | M7 | Agente de IA | feito | só com provedor falso |
 | M8 | Relatórios iniciais | parcial | coberto por teste; sem prévia do PDF |
-| M9 | Endurecimento e empacotamento | parcial: sem SQLCipher | coberto por teste |
+| M9 | Endurecimento e empacotamento | feito; SQLCipher adiado, sem marco | coberto por teste |
 
 "Coberto por teste" quer dizer que um teste automático faz o que o aceite
 pede. "A conferir no app" quer dizer que o aceite depende de usar a tela, e
@@ -66,11 +65,11 @@ telas (`src/features/entities/`).
   status, confiança, fonte e evidências, e pode ser editada, promovida pelo
   usuário ou retratada com motivo.
 - O histórico vem do `audit_log`.
-
-Falta:
-
-- Mostrar toda conta com a plataforma, "@ana (GitHub)" (`entityName`,
-  `src/domain/model.ts`). A função existe; a troca nas telas está em curso.
+- Toda conta aparece com a plataforma, "@ana (GitHub)", pela regra de
+  `entityName` (`src/domain/model.ts`): nas telas, nos cartões do canvas, no
+  relatório e no que o agente lê. Onde outra coluna ou linha já mostra a
+  plataforma, o handle fica sozinho ([`interface.md`](interface.md), seção
+  1.9).
 
 Aceite: criar uma pessoa, ligar duas contas com evidência, retratar um atributo
 com motivo e ver as três ações no histórico, tudo sem tocar no mouse depois de
@@ -202,7 +201,13 @@ Feito: `src/agent/`, `src/features/agent/`, `src-tauri/src/llm/`,
 - Ferramentas com classes de permissão, fila de aprovação, orçamentos, taint
   após conteúdo externo e registro do corpo exato de cada envio.
 - Busca na web por Brave, Tavily ou Exa, e leitura de página, só pelo Rust.
+- A busca de nome de usuário pedida pelo agente grava uma linha `username` em
+  `agent_egress` por pedido, antes de ele sair, e conta como uma chamada de
+  rede. O registro da sessão junta esses pedidos num grupo.
 - Tarefas sobre canvas, relatório e identidades, com alvo gravado na sessão.
+- Se a investigação fecha, a execução para e mostra "Parada", não "Falhou".
+  Retomar, continuar e aprovar ficam desligados, com o motivo; rejeitar
+  continua. Uma sessão nova numa investigação fechada é recusada.
 - Tudo o que o agente escreve entra pendente. Ele nunca afirma nem promove
   fato. Excluir, unir identidades e buscar fora só acontecem com a aprovação
   do usuário, e a decisão fica no nome dele.
@@ -244,13 +249,20 @@ do WhatsMyName quando há resultados dele. Coberto por teste
 
 ## M9. Endurecimento e empacotamento
 
-Parcial: falta o SQLCipher.
+Feito. O SQLCipher foi adiado, sem marco ([`decisoes.md`](decisoes.md),
+ADR-006).
 
 - Backup e restauração de banco e cofre, com manifesto e SHA-256 de cada
   arquivo; as chaves nunca entram (`src-tauri/src/backup.rs`, em
   Configurações).
 - Exportação de uma investigação numa pasta aberta: `investigacao.json`, os
   arquivos e `SHA256SUMS` (`src-tauri/src/export.rs`).
+- Exportar uma evidência dá ao arquivo uma extensão que combina com o tipo
+  dela. Uma extensão que não combina, ou que executa, ganha a certa no fim;
+  um tipo desconhecido só sai como `.bin`
+  ([`modelo-de-dados.md`](modelo-de-dados.md), seção 5.7).
+- Os diálogos nativos de confirmação escrevem como `[U+202E]` os caracteres
+  que ninguém veria.
 - Comandos IPC restritos (`AppManifest::commands` em `src-tauri/build.rs` e
   `src-tauri/capabilities/default.json`), sem `core:default`. O webview tem só
   os comandos do app e abrir links `http` e `https`.
@@ -258,8 +270,8 @@ Parcial: falta o SQLCipher.
 - Instaladores do Windows em português: MSI (WiX, `pt-BR`) e NSIS
   (`PortugueseBR`), gerados por `pnpm tauri build`.
 
-Falta: criptografia do banco com SQLCipher (ver
-[Riscos e limites](#riscos-e-limites)).
+Limite: o banco, o cofre, os backups e as exportações ficam em texto puro
+(ver [Riscos e limites](#riscos-e-limites)).
 
 Aceite: restaurar um backup numa máquina limpa reproduz as investigações e as
 evidências com os mesmos hashes. Teste
@@ -278,10 +290,11 @@ evidências com os mesmos hashes. Teste
 
 ### Limites conhecidos
 
-- **Banco e cofre sem criptografia.** O SQLCipher ficou para depois: no
-  Windows o build pede o Strawberry Perl ([`decisoes.md`](decisoes.md),
-  ADR-006). Quem tem acesso à conta do usuário lê o banco e o cofre. Ligue o
-  BitLocker (ou FileVault, ou LUKS).
+- **Banco e cofre sem criptografia.** O SQLCipher foi adiado, sem marco: no
+  Windows o build pediria o Strawberry Perl ([`decisoes.md`](decisoes.md),
+  ADR-006). Quem tem acesso à conta do usuário lê o banco e o cofre. Backups
+  e exportações também saem em texto puro. Ligue o BitLocker (ou FileVault,
+  ou LUKS).
 - **SearXNG não existe.** A busca na web do agente usa Brave, Tavily ou Exa.
 - **Nada externo foi chamado.** Nenhum provedor de LLM, API de busca ou página
   de verdade. Os testes usam falsos.
@@ -302,8 +315,26 @@ evidências com os mesmos hashes. Teste
     coluna. O id da resposta do provedor não é guardado.
 - **Não usado no app aberto.** Soltar arquivos e os diálogos nativos de
   salvar.
-- **Busca de username pelo agente.** Se ela grava `agent_egress` está em
-  revisão; ver [`ferramentas-osint.md`](ferramentas-osint.md).
+- **Um sinal basta para "provável".** Um só sinal médio a favor que o agente
+  relatou com `propose_match` já dá 0,941 e permite pedir "provável". Quem
+  decide a união é sempre uma pessoa, no diálogo nativo
+  ([`agente.md`](agente.md)).
+- **Duas regras de extensão na exportação.** A pasta de uma investigação
+  (`export.rs`) grava páginas e desenhos (HTML, SVG, XML) como `.txt`. Exportar
+  uma evidência sozinha mantém `.html` numa página capturada como
+  `text/html`. A diferença não está decidida em nenhum documento.
+- **Arquivos exportados sem marca de origem.** O app não grava o
+  `Zone.Identifier` (Mark of the Web) nos arquivos que exporta. Sem essa
+  marca, o Windows não sabe que uma página capturada veio da internet, e o
+  SmartScreen e o Modo de Exibição Protegido do Office não entram.
+- **Aviso de segurança numa dependência.** O `pnpm audit --prod` aponta
+  GHSA-x3ff-w252-2g7j (moderado, sem versão corrigida) em
+  `@stablelib/ed25519`, que chega pelo `@anthropic-ai/sdk` (via
+  `standardwebhooks`). O código vai no pacote do agente, mas o app nunca
+  verifica webhooks, então ele não roda.
+- **Registro do agente sem retenção.** O app não apaga as linhas de
+  `agent_egress` nem os corpos no cofre. Uma busca de nome de usuário pode
+  somar centenas de linhas.
 
 ### Riscos
 
@@ -314,6 +345,6 @@ evidências com os mesmos hashes. Teste
 | Dados da investigação vazarem para o provedor de LLM ou para buscas externas | Alto | Contexto mínimo sob demanda, prévia e registro do que sai, provedor local por investigação |
 | Falsos positivos de nome de usuário tratados como identidade | Alto | Resultado é sempre `claim` pendente; nome igual não prova pessoa; evidência a favor e contra |
 | Dataset do WhatsMyName arquivado fica desatualizado | Médio | Tratar como pista; mostrar a data do snapshot; outras fontes depois do MVP |
-| Banco e cofre em claro no disco | Médio | Criptografia de disco do sistema; SQLCipher depois |
+| Banco, cofre, backups e exportações em claro no disco | Médio | Criptografia de disco do sistema (BitLocker); SQLCipher adiado, sem marco |
 | Coleta que fere termos de uso das fontes | Médio | Só dados públicos, sem contornar login, captcha ou bloqueio, sem rotação de IP ou user-agent |
 | Editar uma migração já aplicada | Baixo | Não se edita: toda mudança de schema é um arquivo novo |
