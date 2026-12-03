@@ -30,7 +30,7 @@ import {
 import { addEvidenceToInvestigation } from "@/repo/investigations";
 import { useInvestigations } from "@/features/investigations/scope";
 import { userCtx } from "@/lib/db";
-import { confirmAction } from "@/lib/confirm";
+import { confirmAction, quote } from "@/lib/confirm";
 import { ipc } from "@/lib/ipc";
 import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 import { AuditList } from "@/components/domain/audit-list";
@@ -401,7 +401,7 @@ function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
       const cited = n > 0 ? ` As citações (${n}) continuam onde estão.` : "";
       const ok = await confirmAction(
         "Excluir evidência",
-        `"${evidence.title}" sai das listas e da busca.${cited} O arquivo fica no cofre e a exclusão pode ser desfeita.`,
+        `A evidência “${quote(evidence.title)}” sai das listas e da busca.${cited} O arquivo fica no cofre e a exclusão pode ser desfeita.`,
         "Excluir",
       );
       if (ok) await deleteEvidence(userCtx(), evidence.id);

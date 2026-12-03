@@ -12,7 +12,7 @@ import {
   type MemberRole,
 } from "@/domain/model";
 import { deleteEntity, entityInvestigations, restoreEntity, reviewEntity } from "@/repo/entities";
-import { confirmAction } from "@/lib/confirm";
+import { confirmAction, quote } from "@/lib/confirm";
 import { userCtx } from "@/lib/db";
 import { cn, formatDateTime } from "@/lib/utils";
 import { EntityAvatar } from "@/components/domain/entity-icon";
@@ -63,7 +63,7 @@ function RecordMenu() {
     async () => {
       const ok = await confirmAction(
         "Excluir registro",
-        `Excluir “${entityName(entity)}”? O registro sai das listas e da busca, e você pode restaurá-lo depois.`,
+        `Excluir “${quote(entityName(entity))}”? O registro sai das listas e da busca, e você pode restaurá-lo depois.`,
         "Excluir",
       );
       if (ok) await deleteEntity(userCtx(), entity.id);

@@ -15,7 +15,7 @@ import {
   updateRelation,
 } from "@/repo/statements";
 import { userCtx } from "@/lib/db";
-import { confirmAction } from "@/lib/confirm";
+import { confirmAction, quote } from "@/lib/confirm";
 import { ReasonDialog } from "@/components/domain/reason-dialog";
 import { DialogContent } from "@/components/ui/dialog";
 import { AccountForm } from "./AccountForm";
@@ -97,7 +97,7 @@ export function ProfileProvider({ entity, children }: { entity: Entity; children
     async (s: Statement) => {
       const ok = await confirmAction(
         "Excluir afirmação",
-        `${statementText(s)}\nA exclusão apaga a afirmação e não pode ser desfeita. Para corrigir e manter o registro, retrate.`,
+        `Excluir “${quote(statementText(s))}”? A exclusão apaga a afirmação e não pode ser desfeita. Para corrigir e manter o registro, retrate.`,
         "Excluir",
       );
       if (ok) await WRITES[s.kind].remove(userCtx(), s.row.id);
