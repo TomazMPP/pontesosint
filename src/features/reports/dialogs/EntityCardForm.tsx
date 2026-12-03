@@ -31,9 +31,23 @@ export function cardEntity(attrs: Attrs | null, entities: Map<string, Entity> | 
   return known ? pickedEntity(known) : null;
 }
 
+/**
+ * What the picker shows: the person's pick, else the card's entity. The
+ * preview may load, or reach a card just added, after the form opens, so the
+ * card's entity is read again on each render rather than once.
+ */
+export function formEntity(
+  picked: PickedEntity | null,
+  attrs: Attrs | null,
+  entities: Map<string, Entity> | undefined,
+): PickedEntity | null {
+  return picked ?? cardEntity(attrs, entities);
+}
+
 export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormProps<Attrs>) {
   const { preview } = useReportView();
-  const [entity, setEntity] = useState(() => cardEntity(attrs, preview?.data.entity));
+  const [picked, setPicked] = useState<PickedEntity | null>(null);
+  const entity = formEntity(picked, attrs, preview?.data.entity);
   const [chosen, setChosen] = useState<string[] | null>(attrs?.fields ?? null);
   const { props, error } = useAcceptedProps(investigationId, entity?.id);
   const all = [...new Set([...(chosen ?? []), ...props])];
@@ -52,7 +66,7 @@ export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormPro
         <EntityPicker
           value={entity}
           onChange={(next) => {
-            setEntity(next);
+            setPicked(next);
             setChosen(null);
           }}
           investigationId={investigationId}
