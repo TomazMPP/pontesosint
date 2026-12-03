@@ -9,6 +9,7 @@ const hit = (kind: SearchKind, refId: string): SearchHit => ({
   parentId: null,
   parentLabel: null,
   parentType: null,
+  parentPlatform: null,
   title: refId,
   titleHl: refId,
   snippet: "",
