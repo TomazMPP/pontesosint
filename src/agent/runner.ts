@@ -23,7 +23,7 @@ import { ConflictError, NotFoundError } from "@/repo/core";
 import { decideRequest, type DecideDeps } from "./decide";
 import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
 import { DEFAULT_MODEL } from "./run-state";
-import { getTask, type AgentTask, type TaskId } from "./tasks";
+import { getTask, needsInvestigation, NO_INVESTIGATION, type AgentTask, type TaskId } from "./tasks";
 import type { Budget, PlanStep, ProviderId } from "./types";
 
 export interface RunnerDeps extends DecideDeps {
@@ -82,6 +82,7 @@ export class AgentRunner {
   async start(input: StartInput): Promise<StartedRun> {
     const { investigationId, prompt } = input;
     const task = getTask(input.task);
+    if (needsInvestigation(task) && !investigationId) throw new Error(NO_INVESTIGATION);
     const { provider, model } = input.model ?? DEFAULT_MODEL;
     const target = targetFor(task, input.target);
     const session = await createSession(this.deps.userCtx(), { investigationId, title: prompt, provider, model, target });

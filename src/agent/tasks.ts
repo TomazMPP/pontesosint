@@ -17,7 +17,13 @@ export interface AgentTask {
   tools: string[];
   /** What the person picks before starting: the session works only on it. */
   target?: "canvas" | "report";
+  /** Works only inside an investigation. A task with a target always does. */
+  needsInvestigation?: boolean;
 }
+
+export const needsInvestigation = (task: AgentTask) => task.needsInvestigation === true || task.target !== undefined;
+
+export const NO_INVESTIGATION = "Esta tarefa trabalha dentro de uma investigação. Abra uma para começar.";
 
 const READ = [
   "kb_search",
@@ -95,6 +101,7 @@ export const TASKS: AgentTask[] = [
   {
     id: "resolve_identities",
     label: "Resolver identidades",
+    needsInvestigation: true,
     goal: "Compare registros desta investigação que podem ser a mesma pessoa ou conta. Para cada par, procure o que indica a mesma pessoa e também o que indica pessoas diferentes, e proponha o par com os dois lados e as evidências. Nome de usuário igual não prova que é a mesma pessoa. Peça a união só quando os sinais permitirem, e deixe a decisão com a pessoa.",
     tools: [...READ, "entity_history", "propose_match", "request_merge", "add_note", "update_plan"],
   },

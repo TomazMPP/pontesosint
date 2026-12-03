@@ -150,6 +150,12 @@ describe("propose_match", () => {
     const runId = await h.run({ investigationId: inv }, calls([propose(), askMerge()]), says("Pronto."));
     expect((await outputs(runId)).map((o) => o.status)).toEqual(["denied", "denied"]);
   });
+
+  it("works only inside an investigation", async () => {
+    await expect(h.runner.start({ task: "resolve_identities", investigationId: null, prompt: "x" })).rejects.toThrow(
+      "dentro de uma investigação",
+    );
+  });
 });
 
 describe("request_merge", () => {
