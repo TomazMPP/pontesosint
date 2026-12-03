@@ -42,6 +42,9 @@ const glide = () => ({ duration: matchMedia("(prefers-reduced-motion: reduce)").
 const relationIdsOf = (edge: FlowEdge): string[] =>
   edge.type === "relation" ? (edge.data?.relations.map((r) => r.id) ?? []) : [];
 
+/** How long a framing after "Arrumar" waits for the new places. */
+const FRAMING_WAIT_MS = 2000;
+
 const items = (n: number) => `${n} ${n === 1 ? "item" : "itens"}`;
 
 export const uniqueRefs = (neighbors: CanvasNeighbor[]): NodeRef[] => [
@@ -58,6 +61,8 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
   });
   /** What came in while this screen is open, for "Arrumar novos". */
   const fresh = useRef(new Set<string>());
+  /** A framing that waits for the cards to glide to their new places. */
+  const framing = useRef<{ nodeIds?: string[]; until: number } | null>(null);
 
   // Stable, so that the memoized nodes that use it do not render again.
   return useMemo(() => {
@@ -70,6 +75,8 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
 
     const focusNodes = (ids: string[]) =>
       void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, maxZoom: 1, ...glide() });
+    const fit = () => void rf.fitView({ padding: 0.15, maxZoom: 1, ...glide() });
+    const frame = (nodeIds?: string[]) => (nodeIds ? focusNodes(nodeIds) : fit());
 
     /** Shows the node in Detalhes. Groups and texts have nothing there. */
     const inspect = (view: CanvasNodeView) => {
@@ -140,7 +147,13 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
         toast.show("Selecione um item", "O layout radial se abre a partir do item selecionado.");
         return;
       }
-      void run("Arrumar", [{ op: "layout", algorithm, scope, rootNodeId }]);
+      void run("Arrumar", [{ op: "layout", algorithm, scope, rootNodeId }]).then((result) => {
+        // The places reach React Flow after the canvas is read again. A layout
+        // that moves nothing glides nothing, so the wait has an end.
+        if (!result) return;
+        const nodeIds = scope.kind === "nodes" ? scope.nodeIds : undefined;
+        framing.current = { nodeIds, until: performance.now() + FRAMING_WAIT_MS };
+      });
     };
 
     const groupsOf = (ids: string[]) => {
@@ -199,7 +212,13 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
       expand,
       layout,
       link,
-      fit: () => void rf.fitView({ padding: 0.15, maxZoom: 1, ...glide() }),
+      fit,
+      /** The cards started to glide to new places: a framing that waited for them runs. */
+      glided: () => {
+        const waiting = framing.current;
+        framing.current = null;
+        if (waiting && performance.now() <= waiting.until) frame(waiting.nodeIds);
+      },
       fitSelection: () => {
         const ids = selectedIds();
         if (ids.length > 0) focusNodes(ids);

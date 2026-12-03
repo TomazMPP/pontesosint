@@ -201,9 +201,10 @@ Mais regras:
 ## 5. Layout
 
 Status: implementado (`layoutCanvas` em `src/domain/canvas-layout.ts`, comando
-`layout`, menu "Arrumar" e transição em `canvas.css`). A transição e o worker não
-foram conferidos na tela. "Arrumar novos" vale para o que entrou desde que o canvas
-foi aberto.
+`layout`, menu "Arrumar" e transição em `canvas.css`). A transição e o
+enquadramento foram conferidos no navegador (Chromium, com o worker); no WebView
+do app, ainda não. "Arrumar novos" vale para o que entrou desde que o canvas foi
+aberto.
 
 **Decisão.** elkjs num Web Worker, aplicado só aos nós não fixados ou à
 seleção. O resultado entra como um comando, com undo.
@@ -232,6 +233,11 @@ seleção. O resultado entra como um comando, com undo.
 - Um grupo com filho fixado fica parado inteiro.
 - A transição dura 220 ms (`--dur-3`); com `prefers-reduced-motion`, os nós
   pulam direto.
+- Depois de arrumar, a vista enquadra o resultado: o canvas inteiro, ou só os
+  nós arrumados quando o escopo é uma lista (seleção, "Arrumar novos"), como
+  Shift+1 e Shift+2. O enquadramento espera os nós começarem a deslizar, porque
+  as posições novas só chegam ao React Flow depois que o canvas é lido de novo, e
+  desiste depois de 2 s se nada se moveu.
 - Nós novos vindos de "Expandir" entram num anel determinístico em volta do
   nó de origem; "Arrumar novos" roda `stress` só neles, com os demais fixos.
 

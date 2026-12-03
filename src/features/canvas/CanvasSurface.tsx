@@ -75,6 +75,10 @@ export function CanvasSurface({
   const selected = nodes.filter((n) => n.selected && !n.hidden);
 
   useEffect(focusCanvas, []);
+  // In the same commit as the new places, after React Flow took them.
+  useEffect(() => {
+    if (gliding) commands.glided();
+  }, [gliding, commands]);
   // The focus goes with an item that is removed; the keys need it on the canvas.
   useEffect(() => {
     if (document.activeElement === document.body) focusCanvas();
