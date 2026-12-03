@@ -4,6 +4,7 @@ import {
   capText,
   citedTarget,
   exportName,
+  extensionFor,
   guessKind,
   matchesQuery,
   MAX_IMAGE_BYTES,
@@ -76,7 +77,48 @@ describe("defaults from a file", () => {
   it("names the exported file", () => {
     expect(exportName({ filename: "a.pdf", title: "A", mime: "application/pdf" })).toBe("a.pdf");
     expect(exportName({ filename: null, title: "Recado", mime: "text/plain" })).toBe("Recado.txt");
-    expect(exportName({ filename: null, title: "Recado", mime: null })).toBe("Recado");
+    expect(exportName({ filename: null, title: "Recado", mime: null })).toBe("Recado.bin");
+  });
+
+  it("takes the extension of a title-named file from its mime, never from the title", () => {
+    const named = (title: string, mime: string | null) => exportName({ filename: null, title, mime });
+    expect(named("fatura.hta", "text/html")).toBe("fatura.hta.html");
+    expect(named("https://evil.example/fatura.scr", "application/octet-stream")).toBe(
+      "https://evil.example/fatura.scr.bin",
+    );
+    expect(named("https://evil.example/foto.exe", "image/png")).toBe("https://evil.example/foto.exe.png");
+    expect(named("instagram: ana.lnk", "image/jpeg")).toBe("instagram: ana.lnk.jpg");
+    expect(named("Perfil", "application/json")).toBe("Perfil.json");
+    expect(named("Arquivo", "application/pdf")).toBe("Arquivo.pdf");
+    expect(named("a.hta.", null)).toBe("a.hta..bin");
+  });
+});
+
+describe("extensionFor", () => {
+  it("gives the extension that fits a mime type, and a script none", () => {
+    const cases: [string | null, string][] = [
+      ["text/html", "html"],
+      ["Text/HTML; charset=utf-8", "html"],
+      ["application/xhtml+xml", "html"],
+      ["text/plain", "txt"],
+      ["text/javascript", "txt"],
+      ["application/javascript", "bin"],
+      ["application/x-msdownload", "bin"],
+      ["application/hta", "bin"],
+      ["application/json", "json"],
+      ["application/ld+json", "json"],
+      ["application/rss+xml", "xml"],
+      ["image/svg+xml", "svg"],
+      ["image/jpeg", "jpg"],
+      ["image/png", "png"],
+      ["application/pdf", "pdf"],
+      ["multipart/related", "mhtml"],
+      ["application/octet-stream", "bin"],
+      ["constructor", "bin"],
+      ["", "bin"],
+      [null, "bin"],
+    ];
+    for (const [mime, ext] of cases) expect(extensionFor(mime), String(mime)).toBe(ext);
   });
 });
 
