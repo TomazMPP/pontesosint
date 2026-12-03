@@ -2,7 +2,7 @@
 import { canonicalJson } from "@/domain/report/canonical";
 import type { ReportDoc } from "@/domain/report/doc";
 import { ConflictError, type Ctx } from "@/repo/core";
-import { addedSuggestions, getReport, saveDraft, type AddedSuggestion, type Report } from "@/repo/reports";
+import { addedBlocks, getReport, saveDraft, type AddedBlock, type Report } from "@/repo/reports";
 
 export type SaveState = "saved" | "dirty" | "saving" | "conflict" | "error";
 
@@ -15,8 +15,8 @@ export interface SaveStatus {
 interface Screen {
   /** The document on screen. Throws when it is not a report document. */
   read: () => ReportDoc;
-  /** Puts suggestions written elsewhere into the document on screen. */
-  append: (added: AddedSuggestion[]) => void;
+  /** Puts suggestions and canvas pictures written elsewhere into the document on screen. */
+  append: (added: AddedBlock[]) => void;
   onStatus: (status: SaveStatus) => void;
 }
 
@@ -110,7 +110,7 @@ export class Draft {
 
   private take(stored: Report): boolean {
     const open = stored.status === "draft" && stored.deleted_at === null;
-    const added = open ? addedSuggestions(this.base, stored.doc) : null;
+    const added = open ? addedBlocks(this.base, stored.doc) : null;
     if (!added) {
       this.set("conflict");
       return false;

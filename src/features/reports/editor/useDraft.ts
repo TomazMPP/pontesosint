@@ -11,7 +11,7 @@ import type { Report } from "@/repo/reports";
 import { Draft, type SaveStatus } from "./draft";
 import { showIssues } from "./issues";
 import { fromEditor } from "./mapping";
-import { appendSuggestions } from "./suggestions";
+import { appendBlocks } from "./suggestions";
 
 const PAUSE_MS = 600;
 
@@ -45,7 +45,7 @@ export function useDraft(report: Report, editor: Editor): OpenDraft {
     () =>
       new Draft(userCtx(), first.current, {
         read: () => read().doc,
-        append: (added) => editor.view.dispatch(appendSuggestions(editor.state, added)),
+        append: (added) => editor.view.dispatch(appendBlocks(editor.state, added)),
         onStatus: setStatus,
       }),
     [editor, read],

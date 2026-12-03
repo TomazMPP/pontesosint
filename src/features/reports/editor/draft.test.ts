@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ReportDoc, SectionKey, SuggestionNode } from "@/domain/report/doc";
+import { NOTHING_TO_REPORT, type ReportDoc, type SectionKey, type SuggestionNode } from "@/domain/report/doc";
+import { appendBlock } from "@/domain/report/insert";
 import { para, reportFixture, words, type Fixture } from "@/repo/report-testing";
-import { createReport, deleteReport, getReport, saveDraft, type AddedSuggestion, type Report } from "@/repo/reports";
+import {
+  createReport,
+  deleteReport,
+  getReport,
+  insertGraphImage,
+  saveDraft,
+  type AddedBlock,
+  type Report,
+} from "@/repo/reports";
 import { Draft, type SaveState } from "./draft";
 
 let f: Fixture;
@@ -9,7 +18,7 @@ let report: Report;
 /** The document on screen. */
 let screen: ReportDoc;
 let states: SaveState[];
-let appended: AddedSuggestion[];
+let appended: AddedBlock[];
 let draft: Draft;
 
 beforeEach(async () => {
@@ -22,7 +31,9 @@ beforeEach(async () => {
     read: () => screen,
     append: (added) => {
       appended.push(...added);
-      for (const { section, node } of added) screen = withNode(screen, section, node);
+      for (const { section, node } of added) {
+        screen = node.type === "graphImage" ? appendBlock(screen, section, node) : withNode(screen, section, node);
+      }
       draft.touch();
     },
     onStatus: ({ state }) => states.push(state),
@@ -50,6 +61,9 @@ const proposal: SuggestionNode = {
   attrs: { runId: "run1", createdAt: "2026-12-01T10:00:00.000Z", tainted: false },
   content: [para(words("proposta"))],
 };
+
+const image = { canvasId: "c1", viewport: { x: 0, y: 0, zoom: 1 }, assetSha256: "b".repeat(64), caption: "Grafo" };
+const graphOf = (doc: ReportDoc) => doc.content.content.find((s) => s.attrs.key === "graph")!.content;
 
 async function agentWrites() {
   const now = await stored();
@@ -133,6 +147,28 @@ describe("another writer", () => {
     expect(await draft.keepMine()).toBe(true);
     expect((await stored()).title).toBe("Meu");
     expect(draft.status.state).toBe("saved");
+  });
+
+  it("adds a canvas picture to what is on screen, in place of the line that says nothing", async () => {
+    type("Meu");
+    expect(graphOf(screen)).toEqual([para(words(NOTHING_TO_REPORT))]);
+    await insertGraphImage(f.user, report.id, image);
+    draft.absorb(await stored());
+    expect(appended).toEqual([{ section: "graph", node: { type: "graphImage", attrs: { id: expect.any(String), ...image } } }]);
+    expect(await draft.flush()).toBe(true);
+    const row = await stored();
+    expect(row.title).toBe("Meu");
+    expect(graphOf(row.doc)).toEqual([appended[0].node]);
+    expect(draft.status.state).toBe("saved");
+  });
+
+  it("takes a canvas picture in when saving over it", async () => {
+    type("Meu");
+    await insertGraphImage(f.user, report.id, image);
+    expect(await draft.flush()).toBe(true);
+    const row = await stored();
+    expect(row.title).toBe("Meu");
+    expect(graphOf(row.doc).map((n) => n.type)).toEqual(["graphImage"]);
   });
 
   it("is not itself: an older read is ignored", async () => {

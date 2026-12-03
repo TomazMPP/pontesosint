@@ -1,5 +1,6 @@
 import { NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
+import { NOTHING_TO_REPORT, type GraphImageNode } from "@/domain/report/doc";
 import { cites, para, words } from "@/repo/report-testing";
 import type { ReportIssue } from "@/repo/report-validate";
 import { editableNode } from "./actions";
@@ -7,7 +8,7 @@ import { insertBlock, insertInline, moveBlock } from "./blocks";
 import { keepsSections } from "./guard";
 import { IssueMarks, issuePosition, positionOf, showIssues } from "./issues";
 import { outline } from "./outline";
-import { acceptSuggestion, appendSuggestions, rejectSuggestion } from "./suggestions";
+import { acceptSuggestion, appendBlocks, rejectSuggestion } from "./suggestions";
 import { cursorIn, editorState, find, findText, schema, shape, suggests } from "./testing";
 
 const isSuggestion = (node: { type: { name: string } }) => node.type.name === "suggestion";
@@ -46,7 +47,7 @@ describe("suggestions", () => {
 
   it("that arrive while open go to the end of their section", () => {
     const node = suggests(para(words("novo")));
-    const tr = appendSuggestions(state, [
+    const tr = appendBlocks(state, [
       { section: "summary", node },
       { section: "networks", node },
     ]);
@@ -54,6 +55,38 @@ describe("suggestions", () => {
     doc.check();
     expect(shape(doc, "summary").at(-1)).toBe("suggestion:novo");
     expect(shape(doc, "networks")).toEqual(["paragraph:", "suggestion:novo"]);
+  });
+
+  it("a canvas picture takes the place of a section that says nothing", () => {
+    const image = (caption: string): GraphImageNode => ({
+      type: "graphImage",
+      attrs: { canvasId: "c1", viewport: { x: 0, y: 0, zoom: 1 }, assetSha256: "a".repeat(64), caption },
+    });
+    const start = editorState({
+      summary: [para(words("texto"))],
+      graph: [para(words(NOTHING_TO_REPORT))],
+      networks: [],
+    });
+    const { doc } = start.apply(
+      appendBlocks(start, [
+        { section: "graph", node: image("um") },
+        { section: "graph", node: image("dois") },
+        { section: "networks", node: image("três") },
+        { section: "summary", node: image("quatro") },
+      ]),
+    );
+    doc.check();
+    const captions = (key: string) => {
+      const out: string[] = [];
+      doc.forEach((section) => {
+        if (section.attrs.key !== key) return;
+        section.forEach((n) => out.push(n.type.name === "graphImage" ? n.attrs.caption : `${n.type.name}:${n.textContent}`));
+      });
+      return out;
+    };
+    expect(captions("graph")).toEqual(["um", "dois"]);
+    expect(captions("networks")).toEqual(["três"]);
+    expect(captions("summary")).toEqual(["paragraph:texto", "quatro"]);
   });
 });
 
