@@ -355,6 +355,7 @@ No TypeScript (`recordWmnRun`, `src/repo/tools.ts`):
 - Uma conta que já existe, criada por uma pessoa ou por uma busca anterior, nunca recebe o id em `data`. Quem decide é a pessoa que revisa a afirmação.
 - A afirmação do id é só do resultado que o leu (`qualifiers.tool_result`). Dispensar esse resultado rejeita o id mesmo quando outro resultado da execução sustenta a conta, por exemplo "GitHub (Gists)". Aceitar o resultado aceita o id só enquanto ele está pendente: um id rejeitado, por uma pessoa ou por uma dispensa anterior, continua rejeitado até alguém aceitá-lo na própria afirmação. Aceitar outro resultado da mesma conta não mexe no id.
 - Numa conta nova, o id também está em `data`, onde é a chave. Rejeitar a afirmação não o tira de lá; quem discordar edita a conta.
+- Um id achado para uma conta que alguém excluiu não é guardado: a conta continua excluída, sem afirmação, e `tool_result` não leva o id. Aceitar o resultado depois restaura a conta, mas não recupera o id; uma nova busca o lê de novo.
 
 `conflicting` e `partial` não criam entidade sozinhos. Ficam em `tool_result` com `triage = 'new'` até o usuário decidir. Aceitar cria a conta e a afirmação, que continua `claim`.
 

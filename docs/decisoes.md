@@ -767,9 +767,12 @@ aparecia, a conta cadastrada pelo handle deixava de ser achada pelo handle.
   (proposta pendente) e da busca de nome de usuário. A busca lê o id só do
   corpo de um perfil achado que já baixou, sem requisição a mais, e só quando
   a resposta é sobre o nome pedido.
-- Um id coletado por máquina é afirmação `platform_id` pendente, com o
-  esquema em `qualifiers.scheme`. Só uma conta nova recebe o id em `data`;
-  um registro que já existe nunca é alterado, nem pela busca nem pelo agente.
+- Um id que a busca de nome de usuário lê é afirmação `platform_id`
+  pendente, com o esquema em `qualifiers.scheme`. O agente só leva o id em
+  `data` de uma proposta nova, que já entra pendente; numa conta que já
+  existe, o id que ele informa é descartado. Só uma conta nova recebe o id
+  em `data`; um registro que já existe nunca é alterado, nem pela busca nem
+  pelo agente.
 - Contas com o mesmo id nunca são juntadas sozinhas: a consolidação segue a
   ADR-012.
 

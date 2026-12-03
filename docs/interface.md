@@ -560,8 +560,9 @@ Criar (`NewEntityDialog.tsx`):
    (`id_scheme`) aparece quando há ID e é opcional: vazio, o tipo é deduzido
    do ID. Um tipo inválido mostra "Use um tipo como id, node_id ou
    local@servidor.".
-3. Se o seletor já existe (mesmo `dedupe_key`, por exemplo
-   `account:github:anadev`), o diálogo mostra "Este registro já existe." (ou
+3. Se o seletor já existe (qualquer das chaves dele tem dono, achado por
+   `findExisting` em `dedupe_key` ou em `entity_key`; por exemplo
+   `account:github:anadev` ou `account:github#12345`), o diálogo mostra "Este registro já existe." (ou
    "…, entre os excluídos.") e o botão vira "Usar o registro existente" ou
    "Restaurar e usar". O que foi preenchido não altera o registro existente.
 4. Pessoas nunca têm `dedupe_key`, porque duas pessoas podem ter o mesmo
