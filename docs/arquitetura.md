@@ -335,9 +335,12 @@ Status: implementado.
 - `*_cleanup_citations`: limpam citações quando o alvo é apagado.
 - `*_search_ai/au/ad` e `search_doc_ai/ad/au`: mantêm os índices de busca;
   linhas apagadas logicamente ou retratadas saem do índice.
-- `agent_run_taint_stays` (0009): aborta um `UPDATE` que leve
-  `agent_run.tainted` de marcado para `0` ("run taint is permanent"). Uma
-  execução que leu conteúdo de fora continua marcada, e a marca passa adiante.
+- `agent_run_taint_stays` (0009): a única mudança aceita em
+  `agent_run.tainted` é de `0` para `1`. Qualquer outra aborta o `UPDATE`
+  ("run taint is permanent"), inclusive valores como `'x'` ou `-1`, que uns
+  leitores tomariam por limpo, e o `NULL` que `UPDATE OR REPLACE` trocaria
+  pelo padrão `0`. Uma execução que leu conteúdo de fora continua marcada, e a
+  marca passa adiante.
 - Índice único parcial `agent_run_one_open` (0009): no máximo uma execução
   `running` ou `waiting_approval` por sessão. `createRun` e `reopenRun` já
   conferem a regra; o índice a mantém também contra corrida ou bug. Numa base
