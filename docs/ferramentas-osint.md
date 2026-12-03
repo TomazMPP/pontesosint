@@ -353,7 +353,8 @@ No TypeScript (`recordWmnRun`, `src/repo/tools.ts`):
 - Uma conta nova recebe o id em `data`, com `id_scheme` só quando o id sozinho não indica o esquema. Assim a próxima busca acha a mesma conta mesmo depois de uma troca de nome.
 - Na conta para onde o resultado aponta, nova ou existente, o id vira uma afirmação `claim` pendente: `prop = 'platform_id'`, `qualifiers` com `scheme`, o site, o `tool_result` e o SHA do dataset, citando o corpo. Achar o mesmo id de novo cita a afirmação que já existe; o mesmo valor em outro esquema é outra afirmação.
 - Uma conta que já existe, criada por uma pessoa ou por uma busca anterior, nunca recebe o id em `data`. Quem decide é a pessoa que revisa a afirmação.
-- Aceitar ou dispensar o resultado na triagem aceita ou rejeita a afirmação do id junto com a de `account_status`.
+- A afirmação do id é só do resultado que o leu (`qualifiers.tool_result`). Dispensar esse resultado rejeita o id mesmo quando outro resultado da execução sustenta a conta, por exemplo "GitHub (Gists)". Aceitar o resultado aceita o id só enquanto ele está pendente: um id rejeitado, por uma pessoa ou por uma dispensa anterior, continua rejeitado até alguém aceitá-lo na própria afirmação. Aceitar outro resultado da mesma conta não mexe no id.
+- Numa conta nova, o id também está em `data`, onde é a chave. Rejeitar a afirmação não o tira de lá; quem discordar edita a conta.
 
 `conflicting` e `partial` não criam entidade sozinhos. Ficam em `tool_result` com `triage = 'new'` até o usuário decidir. Aceitar cria a conta e a afirmação, que continua `claim`.
 

@@ -5,6 +5,7 @@ import { closeRun, createRun, createSession, DEFAULT_BUDGET, failInterruptedRuns
 import { PermissionError, type Ctx } from "./core";
 import { createEntity, deleteEntity, getEntity } from "./entities";
 import { createInvestigation } from "./investigations";
+import { reviewAttribute } from "./statements";
 import {
   agentScanning,
   failAgentOrphanRuns,
@@ -349,6 +350,43 @@ describe("ids", () => {
     expect(await idClaims(at("GitHub (User)").entity_id)).toMatchObject([{ review_state: "accepted" }]);
     await triageResults(user, [at("Codeberg").id], "dismissed");
     expect(await idClaims(at("Codeberg").entity_id)).toMatchObject([{ review_state: "rejected" }]);
+  });
+
+  it("leaves the id to the answer that read it", async () => {
+    const { at } = await scan([github(), seen("GitHub (Gists)")]);
+    const id = at("GitHub (User)").entity_id as string;
+    expect(at("GitHub (Gists)").entity_id).toBe(id);
+
+    // Another answer still backs the account, but not the id.
+    await triageResults(user, [at("GitHub (User)").id], "dismissed");
+    expect(await idClaims(id)).toMatchObject([{ review_state: "rejected" }]);
+    expect(await claims(id)).toMatchObject([{ review_state: "pending" }]);
+
+    await triageResults(user, [at("GitHub (Gists)").id], "accepted");
+    expect(await idClaims(id)).toMatchObject([{ review_state: "rejected" }]);
+    expect(await claims(id)).toMatchObject([{ review_state: "accepted" }]);
+  });
+
+  it("does not accept an id somebody rejected", async () => {
+    const { at } = await scan([github()]);
+    const id = at("GitHub (User)").entity_id as string;
+    const [{ id: claimId }] = await db.select<{ id: string }>(
+      "SELECT id FROM attribute WHERE entity_id = ? AND prop = 'platform_id'",
+      [id],
+    );
+    await reviewAttribute(user, claimId, "rejected");
+    await triageResults(user, [at("GitHub (User)").id], "accepted");
+    expect(await idClaims(id)).toMatchObject([{ review_state: "rejected" }]);
+    expect(await claims(id)).toMatchObject([{ review_state: "accepted" }]);
+  });
+
+  it("keeps the id rejected when a dismissed result is accepted", async () => {
+    const { at } = await scan([github()]);
+    const id = at("GitHub (User)").entity_id as string;
+    await triageResults(user, [at("GitHub (User)").id], "dismissed");
+    await triageResults(user, [at("GitHub (User)").id], "accepted");
+    expect(await claims(id)).toMatchObject([{ review_state: "accepted" }]);
+    expect(await idClaims(id)).toMatchObject([{ review_state: "rejected" }]);
   });
 });
 

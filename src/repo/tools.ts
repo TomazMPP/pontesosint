@@ -462,13 +462,24 @@ async function setTriage(ctx: Ctx, result: ToolResult, triage: Triage, entityId:
   );
 }
 
-/** Claims the run wrote about the account, in the given review states. */
-async function runClaims(ctx: Ctx, runId: string, entityId: string, states: ReviewState[]): Promise<string[]> {
+/**
+ * Claims of one prop the run wrote about the account, in the given review
+ * states. Every answer about the account says it exists; an id belongs to
+ * the answer that read it, `resultId`.
+ */
+async function runClaims(
+  ctx: Ctx,
+  runId: string,
+  entityId: string,
+  prop: Claim["prop"],
+  states: ReviewState[],
+  resultId: string | null = null,
+): Promise<string[]> {
   const rows = await ctx.db.select<{ id: string }>(
-    `SELECT id FROM attribute WHERE entity_id = ? AND prop IN (${CLAIMED_PROPS.map(() => "?").join(", ")})
-       AND origin = 'tool' AND origin_ref = ?
+    `SELECT id FROM attribute WHERE entity_id = ? AND prop = ? AND origin = 'tool' AND origin_ref = ?
+       AND (? IS NULL OR json_extract(qualifiers, '$.tool_result') = ?)
        AND retracted_at IS NULL AND review_state IN (${states.map(() => "?").join(", ")})`,
-    [entityId, ...CLAIMED_PROPS, runId, ...states],
+    [entityId, prop, runId, resultId, resultId, ...states],
   );
   return rows.map((r) => r.id);
 }
@@ -510,7 +521,11 @@ async function acceptResult(ctx: Ctx, result: ToolResult): Promise<void> {
   if (entityId) {
     await restoreEntity(ctx, entityId);
     await reviewEntity(ctx, entityId, "accepted");
-    for (const id of await runClaims(ctx, run.id, entityId, ["pending", "rejected"])) {
+    for (const id of await runClaims(ctx, run.id, entityId, "account_status", ["pending", "rejected"])) {
+      await reviewAttribute(ctx, id, "accepted");
+    }
+    // Only this answer's id, and only while pending: an id somebody rejected stays rejected.
+    for (const id of await runClaims(ctx, run.id, entityId, "platform_id", ["pending"], result.id)) {
       await reviewAttribute(ctx, id, "accepted");
     }
     await linkEvidenceEntity(ctx, evidenceId, entityId);
@@ -520,19 +535,27 @@ async function acceptResult(ctx: Ctx, result: ToolResult): Promise<void> {
   await setTriage(ctx, result, "accepted", entityId);
 }
 
-/** Rejects only what this run proposed, and only while no other result of it backs the account. */
+/**
+ * Rejects only what this run proposed: the id this answer read, and the
+ * account only while no other result of the run backs it.
+ */
 async function dismissResult(ctx: Ctx, result: ToolResult): Promise<void> {
   if (result.triage === "accepted") {
     throw new Error("Este resultado já foi aceito. Para mudar, edite a conta ou a afirmação.");
   }
   const entityId = result.entity_id;
+  if (entityId) {
+    for (const id of await runClaims(ctx, result.run_id, entityId, "platform_id", ["pending"], result.id)) {
+      await reviewAttribute(ctx, id, "rejected");
+    }
+  }
   const backed = await one(
     ctx.db,
     "SELECT 1 FROM tool_result WHERE run_id = ? AND entity_id = ? AND id <> ? AND triage <> 'dismissed'",
     [result.run_id, entityId, result.id],
   );
   if (entityId && !backed) {
-    for (const id of await runClaims(ctx, result.run_id, entityId, ["pending"])) {
+    for (const id of await runClaims(ctx, result.run_id, entityId, "account_status", ["pending"])) {
       await reviewAttribute(ctx, id, "rejected");
     }
     const entity = await mustGetEntity(ctx.db, entityId);
