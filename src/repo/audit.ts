@@ -134,6 +134,30 @@ const SUBJECT_SQL: Record<string, string> = {
   match_judgement: `SELECT id,
       (SELECT label FROM entity WHERE id = a_id) AS text,
       (SELECT label FROM entity WHERE id = b_id) AS other FROM match_judgement`,
+  agent_session: "SELECT id, title AS text FROM agent_session",
+  agent_run: `SELECT id, text FROM (
+      SELECT r.id, s.title AS text FROM agent_run r JOIN agent_session s ON s.id = r.session_id)`,
+  approval: "SELECT id, title AS text FROM approval",
+  canvas_node: `SELECT id, text FROM (
+      SELECT n.id, coalesce(n.label, e.label, v.title, t.title, substr(t.body, 1, 60)) AS text FROM (
+        SELECT row_id AS id, json_extract(before, '$.kind') AS kind, json_extract(before, '$.ref_id') AS ref_id,
+               json_extract(before, '$.label') AS label
+          FROM audit_log WHERE tbl = 'canvas_node' AND action = 'delete'
+        UNION ALL SELECT id, kind, ref_id, label FROM canvas_node) n
+      LEFT JOIN entity e ON n.kind = 'entity' AND e.id = n.ref_id
+      LEFT JOIN evidence v ON n.kind = 'evidence' AND v.id = n.ref_id
+      LEFT JOIN note t ON n.kind = 'note' AND t.id = n.ref_id)`,
+  canvas_annotation: `SELECT id, text, other FROM (
+      SELECT a.id, c.name AS text, a.label AS other FROM (
+        SELECT row_id AS id, json_extract(before, '$.canvas_id') AS canvas_id, json_extract(before, '$.label') AS label
+          FROM audit_log WHERE tbl = 'canvas_annotation' AND action = 'delete'
+        UNION ALL SELECT id, canvas_id, label FROM canvas_annotation) a
+      LEFT JOIN canvas c ON c.id = a.canvas_id)`,
+  report_export: `SELECT id, text, other FROM (
+      SELECT x.id, r.title AS text,
+             CASE x.format WHEN 'md' THEN 'Markdown' ELSE upper(x.format) END
+               || CASE x.version WHEN 0 THEN ' do rascunho' ELSE ' da versão ' || x.version END AS other
+        FROM report_export x LEFT JOIN report r ON r.id = x.report_id)`,
 };
 
 /** Tables the two halves of an `a:b` row id point to. */
@@ -170,6 +194,16 @@ function references(e: AuditEntry): [string, string][] {
   if (e.tbl === "canvas_node") {
     const { after, before } = auditPayload(e);
     const node = after ?? before;
+    // Taken into or let go by a group: the entry holds only the parent.
+    if (node && !("kind" in node)) {
+      const group = (e.action === "unlink" ? before : after)?.parent_id;
+      return typeof group === "string"
+        ? [
+            ["canvas_node", e.row_id],
+            ["canvas_node", group],
+          ]
+        : [["canvas_node", e.row_id]];
+    }
     return [[String(node?.kind), String(node?.ref_id)]];
   }
   return [[e.tbl, e.row_id]];
