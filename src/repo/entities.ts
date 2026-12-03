@@ -332,8 +332,10 @@ export async function entityInvestigations(db: SqlDriver, entityId: string) {
   );
 }
 
-/** Labels for a set of ids, used to render references compactly. */
-/** `data` is what the on-screen name needs (entityName): the platform of an account. */
+/**
+ * Labels for a set of ids, used to render references compactly. `data` is
+ * what the on-screen name needs (entityName): the platform of an account.
+ */
 export async function entityLabels(db: SqlDriver, ids: string[]) {
   if (ids.length === 0) return new Map<string, { label: string; type: EntityType; data: NameData }>();
   const unique = [...new Set(ids)];
