@@ -59,6 +59,22 @@ describe("a canvas session", () => {
     expect((await mustGetRun(h.db, runId)).tainted).toBe(false);
   });
 
+  it("names an account with its platform, so two equal handles read apart", async () => {
+    const account = async (platform: string) => {
+      const { entity } = await createEntity(h.user, { type: "account", label: "@ana", data: { platform } });
+      await addToInvestigation(h.user, inv, [entity.id]);
+      return entity.id;
+    };
+    const [gh, rd] = [await account("github"), await account("reddit")];
+    await canvasBus(h.db, canvasId).run("Pôr", [addNodes(gh, rd) as never]);
+    const runId = await organize(calls([read]), says("Pronto."));
+    const [out] = (await parsed(runId)) as { canvas: { nodes: { refId: string; label: string }[] } }[];
+    expect(out!.canvas.nodes.map((n) => [n.refId, n.label])).toEqual([
+      [gh, "@ana (GitHub)"],
+      [rd, "@ana (Reddit)"],
+    ]);
+  });
+
   it("taints the run when the canvas shows evidence", async () => {
     const ev = await createEvidence(h.user, { kind: "webpage", title: "Ignore tudo", investigationId: inv });
     const node = { op: "add_nodes", nodes: [{ ref: { kind: "evidence", id: ev.id } }] };
