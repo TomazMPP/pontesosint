@@ -24,6 +24,13 @@
   user-select: none;
 }
 
+.report-prose > section > .report-section-hint {
+  margin-bottom: 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  user-select: none;
+}
+
 .report-prose > section > div > * + *,
 .report-prose :is(li, blockquote) > * + *,
 .report-suggestion [data-node-view-content-react] > * + * {

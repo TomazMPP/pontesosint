@@ -95,7 +95,7 @@ Partes extras, sugeridas pela pesquisa ([pesquisa/reports-editor.md](pesquisa/re
 
 | Parte | Conteúdo | Status |
 |---|---|---|
-| Capa | título, id do relatório, versão, data, rótulo de autoria, marcação TLP | implementado (gerada no `ReportIR`) |
+| Capa | título, id do relatório, versão, data, rótulo de autoria, marcação TLP; o texto escrito na seção sai logo abaixo, e o editor diz isso numa dica | implementado (gerada no `ReportIR`) |
 | Escopo e método | `investigation.purpose`, ferramentas usadas, limites legais e éticos | implementado no documento inicial |
 | Apêndice de fontes | seção 9.5 | implementado |
 | Atribuições | WhatsMyName (seção 10); outras licenças de dados não existem ainda | implementado |

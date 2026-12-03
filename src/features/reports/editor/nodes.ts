@@ -61,8 +61,19 @@ function sectionView(node: PMNode) {
   heading.contentEditable = "false";
   heading.textContent = title;
   const contentDOM = document.createElement("div");
-  dom.append(heading, contentDOM);
+  dom.append(heading, ...sectionHint(node.attrs.key as SectionKey), contentDOM);
   return { dom, contentDOM };
+}
+
+/** The cover looks empty while it is edited: the export writes most of it. */
+function sectionHint(key: SectionKey): HTMLElement[] {
+  if (key !== "cover") return [];
+  const hint = document.createElement("p");
+  hint.contentEditable = "false";
+  hint.className = "report-section-hint";
+  hint.textContent =
+    "Título, versão, data, autoria e marcação entram na capa ao exportar. O que você escrever aqui aparece logo abaixo deles.";
+  return [hint];
 }
 
 export const Section = Node.create({
