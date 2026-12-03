@@ -61,6 +61,12 @@ const PROVIDERS: &[Provider] = &[
         paths: &["/api/v1/chat/completions"],
         auth: Some(Auth::Bearer),
     },
+    Provider {
+        id: "abliteration",
+        base: "https://api.abliteration.ai",
+        paths: &["/v1/chat/completions"],
+        auth: Some(Auth::Bearer),
+    },
     Provider { id: "ollama", base: "http://localhost:11434", paths: &["/v1/chat/completions"], auth: None },
 ];
 
@@ -282,6 +288,7 @@ mod tests {
             ("anthropic", "/v1/messages", "https://api.anthropic.com/v1/messages"),
             ("openai", "/v1/chat/completions", "https://api.openai.com/v1/chat/completions"),
             ("openrouter", "/api/v1/chat/completions", "https://openrouter.ai/api/v1/chat/completions"),
+            ("abliteration", "/v1/chat/completions", "https://api.abliteration.ai/v1/chat/completions"),
             ("ollama", "/v1/chat/completions", "http://localhost:11434/v1/chat/completions"),
         ] {
             assert_eq!(route(provider, path).unwrap().url.as_str(), url);
@@ -295,6 +302,8 @@ mod tests {
             ("anthropic", "/v1/messages/../files"),
             ("anthropic", "@evil.test/v1/messages"),
             ("openai", "/v1/messages"),
+            ("abliteration", "/v1/messages"),
+            ("abliteration", "/v1/images/generations"),
             ("ollama", "/api/pull"),
         ] {
             assert!(route(provider, path).is_err(), "{provider} {path}");

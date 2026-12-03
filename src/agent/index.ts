@@ -12,6 +12,7 @@ const providers: Record<ProviderId, Provider> = {
   anthropic: new AnthropicProvider(),
   openai: new OpenAiCompatibleProvider("openai"),
   openrouter: new OpenAiCompatibleProvider("openrouter"),
+  abliteration: new OpenAiCompatibleProvider("abliteration"),
   ollama: new OpenAiCompatibleProvider("ollama"),
 };
 

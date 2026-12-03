@@ -25,6 +25,7 @@ export const PROVIDERS: Record<ProviderId, { label: string; host: string; recipi
   anthropic: { label: "Anthropic", host: "api.anthropic.com", recipient: "Anthropic" },
   openai: { label: "OpenAI", host: "api.openai.com", recipient: "OpenAI" },
   openrouter: { label: "OpenRouter", host: "openrouter.ai", recipient: "OpenRouter e o provedor do modelo que ele escolher" },
+  abliteration: { label: "abliteration.ai", host: "api.abliteration.ai", recipient: "abliteration.ai" },
   ollama: { label: "Ollama (local)", host: "localhost:11434", recipient: "Ollama, nesta máquina" },
 };
 
@@ -46,9 +47,14 @@ export function firstModel(usable: ProviderId[], preferred: ModelChoice): ModelC
   return { provider, model: suggestedModel(provider) };
 }
 
-/** Only one model is known by name. The others are typed by the person. */
+/** Models to start from, where the provider's names are not well known. The person may type another. */
+const SUGGESTED: Partial<Record<ProviderId, string>> = {
+  [DEFAULT_MODEL.provider]: DEFAULT_MODEL.model,
+  abliteration: "abliterated-model",
+};
+
 export function suggestedModel(provider: ProviderId): string {
-  return provider === DEFAULT_MODEL.provider ? DEFAULT_MODEL.model : "";
+  return SUGGESTED[provider] ?? "";
 }
 
 export async function loadDefaults(db: SqlDriver): Promise<AgentDefaults> {

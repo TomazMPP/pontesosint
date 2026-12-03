@@ -13,6 +13,7 @@ import {
   loadDefaults,
   MODEL_KEY,
   readDraft,
+  suggestedModel,
   usableProviders,
 } from "./config";
 
@@ -31,6 +32,13 @@ describe("usableProviders", () => {
   it("offers only the local one when the investigation asks for it", () => {
     expect(usableProviders(secrets, true)).toEqual(["ollama"]);
   });
+
+  it("offers abliteration.ai only with its key, and never to a local-only investigation", () => {
+    const withKey: SecretStatus[] = [{ name: "abliteration", configured: true }];
+    expect(usableProviders(withKey, false)).toEqual(["abliteration", "ollama"]);
+    expect(usableProviders(withKey, true)).toEqual(["ollama"]);
+    expect(usableProviders([{ name: "abliteration", configured: false }], false)).toEqual(["ollama"]);
+  });
 });
 
 describe("firstModel", () => {
@@ -42,6 +50,12 @@ describe("firstModel", () => {
 
   it("asks for a name when no model of the provider is known", () => {
     expect(firstModel(["openai", "ollama"], preferred)).toEqual({ provider: "openai", model: "" });
+  });
+
+  it("starts abliteration.ai on its base model", () => {
+    expect(firstModel(["abliteration", "ollama"], preferred)).toEqual({ provider: "abliteration", model: "abliterated-model" });
+    expect(suggestedModel("abliteration")).toBe("abliterated-model");
+    expect(suggestedModel("openrouter")).toBe("");
   });
 });
 

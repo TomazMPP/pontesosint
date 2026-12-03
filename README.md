@@ -181,8 +181,8 @@ O agente de IA trabalha dentro de uma investigação: busca e resume o que já
 está na base; propõe entidades, notas e pares de identidade, e propõe
 atributos e relações sempre citando evidência; roda consultas públicas (busca
 na web, leitura de página, nome de usuário), organiza o canvas e sugere
-trechos de relatório. Provedores: Anthropic, OpenAI, OpenRouter e Ollama
-local. A busca na web usa Brave, Tavily ou Exa.
+trechos de relatório. Provedores: Anthropic, OpenAI, OpenRouter,
+abliteration.ai e Ollama local. A busca na web usa Brave, Tavily ou Exa.
 
 - **Chaves fora da interface.** As chaves de API ficam no keychain do
   sistema. O Rust as põe no pedido, e elas nunca voltam para a interface.

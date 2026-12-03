@@ -47,7 +47,7 @@ em 2026-12-02. "Adotado" é usado como pedido; "adaptado" é usado com mudança;
 | SQLite | adotado. Status: implementado | `rusqlite` 0.43.0 com `bundled`, `serde_json`, `hooks`; `libsqlite3-sys` 0.40.0 | Um arquivo, transações, triggers, FTS5, JSON. A versão do SQLite embutido não foi conferida em execução: a pesquisa diz 3.54.1, e Configurações mostra o valor real (`app_info.sqliteVersion`). |
 | React Flow / XYFlow | adotado para o canvas. Status: implementado | `@xyflow/react` 13.0.3, `elkjs` 0.12.2 | Nós são componentes React, bom para cartões de entidade editáveis. Layout com `elkjs` num Web Worker (`src/lib/elk.ts`). Ver ADR-010. |
 | Cytoscape / Sigma | Cytoscape descartado; Sigma adiado. Status: planejado (pós-MVP) | não instalados; pesquisa cita Sigma 4.0.6 e graphology 0.26.0 | O canvas da investigação não precisa de WebGL. Sigma + graphology ficam para o explorador global de grafo. graphology cobre os algoritmos que motivariam o Cytoscape. |
-| Agentes multi-provedor | adaptado: loop próprio. Status: implementado | `@anthropic-ai/sdk` 1.16.0 | Loop pequeno em TS (`src/agent/`) sobre uma interface de provedor; adaptador Anthropic com `@anthropic-ai/sdk` e adaptador compatível com OpenAI (OpenAI, OpenRouter, Ollama). Os dois mandam o corpo pronto ao proxy Rust (`llm_request`), que escolhe o host, injeta a chave e registra o envio. Ver ADR-009. |
+| Agentes multi-provedor | adaptado: loop próprio. Status: implementado | `@anthropic-ai/sdk` 1.16.0 | Loop pequeno em TS (`src/agent/`) sobre uma interface de provedor; adaptador Anthropic com `@anthropic-ai/sdk` e adaptador compatível com OpenAI (OpenAI, OpenRouter, abliteration.ai, Ollama). Os dois mandam o corpo pronto ao proxy Rust (`llm_request`), que escolhe o host, injeta a chave e registra o envio. Ver ADR-009 e ADR-017. |
 | Playwright | adiado. Status: planejado (pós-MVP) | não instalado | Só como helper externo opcional para captura de páginas. Não roda dentro do app e não é fallback do checador de usernames. |
 | FTS5 | adotado. Status: implementado | parte do SQLite embutido | Dois índices sobre a mesma tabela `search_doc`: `search_fts` (unicode61) e `search_tri` (trigram). Ver ADR-004. |
 | Armazenamento local de evidências | adotado. Status: implementado | `sha2` 0.11.3 | Cofre endereçado por conteúdo em `vault/ab/cd/<sha256>`, hash conferido em toda leitura (`src-tauri/src/vault.rs`). |
@@ -516,7 +516,7 @@ Status: implementado.
 
 - Chaves de API ficam no keychain do SO sob o serviço `com.pontes.osint`. Só
   os nomes de `secrets::ALLOWED` são aceitos (`anthropic`, `openai`,
-  `openrouter`, `brave`, `tavily`, `exa`). `secrets::set` apara espaços e aceita
+  `openrouter`, `abliteration`, `brave`, `tavily`, `exa`). `secrets::set` apara espaços e aceita
   de 1 a 4096 bytes.
 - O cofre grava num arquivo temporário só seu (`tmp/<sha256>.<pid>.<n>.part`,
   criado com `create_new`), faz sync e renomeia. Duas gravações do mesmo
@@ -566,7 +566,7 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
   user-agent é honesto e nada sai sem um `tool_run` em `status = 'running'`.
 - Proxy de LLM (`llm/`, comandos `llm_request` e `llm_cancel`): o webview
   escolhe um provedor e um caminho de uma lista fixa (Anthropic, OpenAI,
-  OpenRouter na nuvem; Ollama em `localhost:11434`) e manda o corpo pronto.
+  OpenRouter e abliteration.ai na nuvem; Ollama em `localhost:11434`) e manda o corpo pronto.
   O Rust lê a chave do keychain e monta os cabeçalhos; do webview só passam
   `accept`, `anthropic-version` e `anthropic-beta`. Limites: 10 MB de
   pedido, 20 MB de resposta, 120 s no total e 30 s sem bytes. A resposta

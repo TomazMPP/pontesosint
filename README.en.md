@@ -198,8 +198,8 @@ The AI agent works inside an investigation. It searches and summarizes what
 is already in the database; proposes entities, notes and identity pairs;
 proposes attributes and relationships, always citing evidence; runs public
 queries (web search, page reads, username search); arranges the canvas; and
-suggests report passages. Providers: Anthropic, OpenAI, OpenRouter and local
-Ollama. Web search uses Brave, Tavily or Exa.
+suggests report passages. Providers: Anthropic, OpenAI, OpenRouter,
+abliteration.ai and local Ollama. Web search uses Brave, Tavily or Exa.
 
 - **Keys outside the interface.** API keys stay in the system keychain. The
   Rust core adds them to each request, and they are never sent back to the

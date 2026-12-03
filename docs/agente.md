@@ -23,7 +23,7 @@ nem foi testado.
 
 - Loop próprio em TypeScript, no webview, sobre uma interface `Provider`. Dois
   adaptadores: Anthropic (SDK oficial `@anthropic-ai/sdk`) e compatível com
-  OpenAI (OpenAI, OpenRouter, Ollama).
+  OpenAI (OpenAI, OpenRouter, abliteration.ai, Ollama).
 - Rede e chaves só no Rust. O adaptador chama o comando `llm_request`, que
   valida o host numa allow-list, lê a chave do keychain e devolve o stream por
   `Channel`. A chave nunca chega ao webview.
@@ -68,7 +68,7 @@ Regras do spec que este documento atende:
 | Máquina não exclui, revisa, retrata, restaura nem desvincula | `assertHuman` nos repositórios | implementado |
 | Máquina só edita linha da própria execução e `pending` | `assertEditable` em `src/repo/core.ts` | implementado |
 | Tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call`, `approval` | `src-tauri/migrations/0001_init.sql`; `src/repo/agent.ts` e `src/repo/approvals.ts` | implementado |
-| Chaves no keychain (`anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
+| Chaves no keychain (`anthropic`, `openai`, `openrouter`, `abliteration`, `brave`, `tavily`, `exa`) | `src-tauri/src/secrets.rs`; comandos `secret_set`, `secret_delete`, `secret_status` | implementado |
 | Diálogo nativo de confirmação | `native_confirm` em `src-tauri/src/commands.rs`; `ipc.confirm()` em `src/lib/ipc.ts` | implementado |
 | CSP com `connect-src ipc: http://ipc.localhost` | `src-tauri/tauri.conf.json` | implementado: o webview não alcança a internet |
 | Proxy do modelo: `llm_request`, `llm_cancel` | `src-tauri/src/llm/mod.rs`; `ipc.llmRequest`, `ipc.llmCancel` | implementado |
@@ -171,7 +171,7 @@ AgentPanel (React)
   └─ AgentRunner (loop TS) ─ grava agent_* e approval por src/repo/agent.ts e approvals.ts
        ├─ Provider.stream()
        │    ├─ AnthropicProvider        (@anthropic-ai/sdk com fetch próprio)
-       │    └─ OpenAiCompatibleProvider (OpenAI, OpenRouter, Ollama)
+       │    └─ OpenAiCompatibleProvider (OpenAI, OpenRouter, abliteration.ai, Ollama)
        │          └─ invoke("llm_request", ..., Channel)
        │                └─ Rust: allow-list, orçamento, registro, keychain, reqwest
        └─ ToolRegistry
@@ -300,7 +300,7 @@ No TypeScript, `ipc.llmRequest(request, onChunk)` em `src/lib/ipc.ts`.
 async fn llm_request(
     window: WebviewWindow,         // só a janela principal
     run_id: String,
-    provider: String,              // "anthropic" | "openai" | "openrouter" | "ollama"
+    provider: String,              // "anthropic" | "openai" | "openrouter" | "abliteration" | "ollama"
     path: String,                  // por exemplo "/v1/messages"
     headers: Vec<(String, String)>,
     body: String,                  // o JSON exato que vai sair
@@ -356,13 +356,27 @@ comandos do app no manifesto passa a exigir permissão para todos eles.
 Status: implementado em `src/agent/providers/openai.ts`, testado com um fluxo SSE
 falso e sem chamada real.
 
-Um adaptador para o formato de chat com ferramentas que OpenAI, OpenRouter e
-Ollama aceitam. Mesmo transporte (`llm_request`) e mesma interface `Provider`.
+Um adaptador para o formato de chat com ferramentas que OpenAI, OpenRouter,
+abliteration.ai e Ollama aceitam. Mesmo transporte (`llm_request`) e mesma interface `Provider`.
 Diferenças: sem controle de cache, sem modo estrito, sem `effort` e sem mensagem
 `system` no meio da conversa (vira uma mensagem de usuário marcada como aviso do
 app). Entrada inválida é recusada pelo zod do mesmo jeito. Não há retentativa: uma
 falha encerra o run, que pode ser retomado. O comportamento de cada provedor real
 e a qualidade das chamadas em modelos locais não foram verificados.
+
+**abliteration.ai** (ADR-017). Vai para `api.abliteration.ai/v1/chat/completions`
+com `Authorization: Bearer`; a chave fica no keychain como `abliteration`.
+O modelo sugerido é `abliterated-model`; os outros nomes, como
+`abliterated-model-large-v2` e `abliterated-model-large-flash`, a pessoa
+digita. São modelos dos quais o treino de recusa foi tirado. Isso não muda o
+que o app permite: aprovação, propostas pendentes, nenhuma consolidação
+automática, a política de rede e o modo só local são impostos pelo código e
+pelo Rust, não pelo modelo. A documentação do provedor não diz se o streaming
+traz `usage` nem se recusa campos a mais. O app pede o uso com
+`stream_options.include_usage`; se ele não vier, o custo do passo fica
+desconhecido, não zero, e os tetos de tokens e de custo não contam (passos e
+minutos sempre contam). Se o provedor recusar o campo, o erro aparece com a
+mensagem dele. Não foi testado com chave real.
 
 ## 5. Interfaces TypeScript
 
@@ -382,7 +396,7 @@ interface Message {
 }
 
 interface Provider {
-  id: ProviderId; // "anthropic" | "openai" | "openrouter" | "ollama"
+  id: ProviderId; // "anthropic" | "openai" | "openrouter" | "abliteration" | "ollama"
   stream(req: ChatRequest, onEvent: (event: StreamEvent) => void): Promise<ChatResult>;
 }
 
@@ -1162,7 +1176,7 @@ Depende de uma chamada real, que ainda não foi feita:
 
 - rodar no WebView2, com uma chave de verdade;
 - `effort` e custo de uma tarefa típica;
-- streaming de chamadas de ferramenta em OpenAI, OpenRouter e Ollama;
+- streaming de chamadas de ferramenta em OpenAI, OpenRouter, abliteration.ai e Ollama;
 - `fallbacks` do lado do servidor (não usado);
 - termos dos fornecedores de busca sobre guardar resultados.
 

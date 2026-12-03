@@ -196,8 +196,8 @@ Feito: `src/agent/`, `src/features/agent/`, `src-tauri/src/llm/`,
 `src-tauri/src/egress.rs` e `src-tauri/src/tools/`. Especificação em
 [`agente.md`](agente.md).
 
-- Loop próprio em TypeScript. Provedores Anthropic, OpenAI, OpenRouter e
-  Ollama; a chave fica no Rust e nunca volta ao webview.
+- Loop próprio em TypeScript. Provedores Anthropic, OpenAI, OpenRouter,
+  abliteration.ai e Ollama; a chave fica no Rust e nunca volta ao webview.
 - Ferramentas com classes de permissão, fila de aprovação, orçamentos, taint
   após conteúdo externo e registro do corpo exato de cada envio.
 - Busca na web por Brave, Tavily ou Exa, e leitura de página, só pelo Rust.

@@ -1,6 +1,6 @@
 /**
- * Providers that speak the chat completions format: OpenAI, OpenRouter and the
- * local Ollama. They vary in reasoning, usage and tool streaming, so nothing
+ * Providers that speak the chat completions format: OpenAI, OpenRouter,
+ * abliteration.ai and the local Ollama. They vary in reasoning, usage and tool streaming, so nothing
  * here is trusted: zod validates every tool input before it runs.
  */
 import type { LlmRequest } from "@/lib/ipc";
@@ -20,11 +20,12 @@ import {
 } from "../types";
 import { noticeText } from "./notice";
 
-type CompatibleId = "openai" | "openrouter" | "ollama";
+type CompatibleId = "openai" | "openrouter" | "abliteration" | "ollama";
 
 const PATH: Record<CompatibleId, LlmRequest["path"]> = {
   openai: "/v1/chat/completions",
   openrouter: "/api/v1/chat/completions",
+  abliteration: "/v1/chat/completions",
   ollama: "/v1/chat/completions",
 };
 

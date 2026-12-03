@@ -16,6 +16,7 @@ describe("what is sent", () => {
     for (const [id, path, limit] of [
       ["openai", "/v1/chat/completions", "max_completion_tokens"],
       ["openrouter", "/api/v1/chat/completions", "max_tokens"],
+      ["abliteration", "/v1/chat/completions", "max_tokens"],
       ["ollama", "/v1/chat/completions", "max_tokens"],
     ] as const) {
       const fake = fakeSend(DONE);

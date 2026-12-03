@@ -14,6 +14,7 @@ pub const ALLOWED: &[&str] = &[
     "anthropic",
     "openai",
     "openrouter",
+    "abliteration",
     "brave",
     "tavily",
     "exa",

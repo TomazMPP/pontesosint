@@ -30,7 +30,7 @@ export interface StoredBlob {
   size: number;
 }
 
-export type SecretName = "anthropic" | "openai" | "openrouter" | "brave" | "tavily" | "exa";
+export type SecretName = "anthropic" | "openai" | "openrouter" | "abliteration" | "brave" | "tavily" | "exa";
 
 export interface SecretStatus {
   name: SecretName;
@@ -144,7 +144,7 @@ export interface WmnSummary {
 
 // ------------------------------------------------------------------ agent
 
-export type LlmProvider = "anthropic" | "openai" | "openrouter" | "ollama";
+export type LlmProvider = "anthropic" | "openai" | "openrouter" | "abliteration" | "ollama";
 export type SearchProvider = Extract<SecretName, "brave" | "tavily" | "exa">;
 
 export interface LlmRequest {

@@ -3,6 +3,10 @@ import type { Usage } from "./types";
 /** Micro-dollars per token, from the published prices. Without a price here the cost is unknown. */
 const PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  // abliteration.ai/pricing, 2026-12: no price for writing the cache.
+  "abliterated-model": { input: 1, output: 3, cacheRead: 0.1, cacheWrite: 0 },
+  "abliterated-model-large-v2": { input: 3, output: 5, cacheRead: 0.3, cacheWrite: 0 },
+  "abliterated-model-large-flash": { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 },
 };
 
 /**

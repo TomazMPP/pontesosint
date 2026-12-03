@@ -22,6 +22,7 @@ const SECRET_INFO: Record<SecretName, { label: string; use: string }> = {
   anthropic: { label: "Anthropic", use: "Modelos Claude para o agente" },
   openai: { label: "OpenAI", use: "Modelos GPT para o agente" },
   openrouter: { label: "OpenRouter", use: "Outros modelos para o agente" },
+  abliteration: { label: "abliteration.ai", use: "Modelos sem as recusas do treino, para o agente" },
   brave: { label: "Brave Search", use: "Busca na web" },
   tavily: { label: "Tavily", use: "Busca na web" },
   exa: { label: "Exa", use: "Busca na web" },

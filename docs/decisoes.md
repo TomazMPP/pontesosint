@@ -5,8 +5,8 @@ o que ficou de fora e o que isso custa. A visão de conjunto está em
 [arquitetura.md](arquitetura.md); as notas de pesquisa citadas estão em
 [pesquisa/](pesquisa/README.md).
 
-As ADRs 001 a 014 foram registradas em 2026-12-02, e a 015 e a 016 em
-2026-12-03.
+As ADRs 001 a 014 foram registradas em 2026-12-02, e a 015, a 016 e a 017
+em 2026-12-03.
 "Implementação" diz se a decisão já está no código: implementado, parcial ou
 planejado (Mx).
 
@@ -30,6 +30,7 @@ planejado (Mx).
 | 014 | Rede só pelo núcleo Rust | implementado |
 | 015 | Arquivos de fora exportados como texto e com marca de origem | implementado |
 | 016 | IDs de plataforma comparados por esquema; nunca gravados num registro existente | implementado |
+| 017 | abliteration.ai como provedor do agente | implementado |
 
 ---
 
@@ -401,8 +402,8 @@ SDK funcione dentro do webview, e previu um sidecar Node como plano B.
   - `tool_choice` forçado (`any` ou `tool`) devolve erro 400; usar `auto`,
     com `strict: true` nas ferramentas quando o formato da entrada importar;
   - o loop precisa tratar `stop_reason: "refusal"`.
-- Adaptador compatível com OpenAI para OpenAI, OpenRouter e Ollama (Ollama em
-  `localhost:11434`, também na allow-list).
+- Adaptador compatível com OpenAI para OpenAI, OpenRouter, abliteration.ai
+  (ADR-017) e Ollama (Ollama em `localhost:11434`, também na allow-list).
 - Ferramentas classificadas pela coluna `agent_tool_call.permission` (`read`,
   `write`, `destructive`, `network`, `sensitive`):
   - o ator é sempre `agent:<run>`, montado pelo nosso código;
@@ -572,7 +573,7 @@ usando mecanismos seguros do sistema operacional."
 - Crate `keyring` 4.2.0 (`keyring-core` 1.1.0 com os stores nativos de cada
   SO), serviço `com.pontes.osint`.
 - Só nomes de `secrets::ALLOWED` são aceitos: `anthropic`, `openai`,
-  `openrouter`, `brave`, `tavily`, `exa`.
+  `openrouter`, `abliteration`, `brave`, `tavily`, `exa`.
 - O webview pode gravar (`secret_set`), apagar (`secret_delete`) e ver se
   existe (`secret_status`); nunca lê o valor. `secrets::get` é só do Rust,
   para o proxy de LLM (`llm_request`) e a busca (`web_search`).
@@ -796,3 +797,48 @@ aparecia, a conta cadastrada pelo handle deixava de ser achada pelo handle.
   chave pelo id edita a conta.
 - Só os sites cuja resposta tem forma documentada dão id (nove regras, 31
   entradas do dataset fixado). Os outros continuam só com o handle.
+
+---
+
+## ADR-017. abliteration.ai como provedor do agente
+
+**Contexto.** O usuário quer usar os modelos do abliteration.ai no agente, com
+a própria chave de API. São modelos de pesos abertos dos quais o treino de
+recusa foi tirado, servidos por uma API compatível com a da OpenAI
+(`https://api.abliteration.ai/v1/chat/completions`, `Authorization: Bearer`,
+streaming SSE, ferramentas no formato `tools`).
+
+**Decisão.**
+
+- Mais uma linha na tabela fixa do proxy (`src-tauri/src/llm/mod.rs`): host
+  `api.abliteration.ai`, só o caminho `/v1/chat/completions`, chave
+  `Bearer`. O webview não escolhe host nem caminho fora dela.
+- A chave fica no keychain como `abliteration` (`secrets::ALLOWED`) e nunca
+  volta ao webview, como as outras.
+- O adaptador é o compatível com OpenAI, com `max_tokens`. O modelo sugerido
+  é `abliterated-model`; a pessoa pode digitar outro.
+- Preços de `abliterated-model`, `abliterated-model-large-v2` e
+  `abliterated-model-large-flash` em `src/agent/pricing.ts`, da página de
+  preços de 2026-12. Uma resposta sem uso informado tem custo desconhecido,
+  não zero, para qualquer provedor.
+- Nenhuma regra muda por o modelo não recusar: aprovação, propostas
+  pendentes, hipótese que não vira fato, nenhuma consolidação automática, só
+  dados públicos, política de rede e modo só local continuam no código e no
+  Rust.
+
+**Alternativas consideradas.**
+
+- Pelo OpenRouter: depende de o OpenRouter oferecer esses modelos e põe mais
+  um intermediário entre a investigação e o modelo.
+- A rota compatível com a Anthropic (`/v1/messages`): mais um formato a
+  manter no proxy para o mesmo resultado; fica fora da allow-list.
+
+**Consequências.**
+
+- Mais um destino de terceiros. Uma sessão com ele manda o que outra de
+  nuvem mandaria; uma investigação só local o recusa no Rust.
+- O provedor diz não guardar nem usar os pedidos para treino; o app não tem
+  como conferir.
+- Não está documentado se o streaming traz `usage` nem se campos a mais são
+  recusados. Sem `usage`, os tetos de tokens e custo não contam; passos e
+  minutos contam sempre. Não foi testado com chave real.

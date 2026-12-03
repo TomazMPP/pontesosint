@@ -43,7 +43,7 @@ Lacunas que o M6 precisa fechar:
 3. **Repositório de `tool_run` e `tool_result`.** Fechada: `src/repo/tools.ts`, com testes em `src/repo/tools.test.ts`.
 4. **JSON Schema.** Fechada sem crate novo: o arquivo só carrega com o SHA-256 fixado, e o parse tipado (`deny_unknown_fields`) recusa campo desconhecido, ausente ou de outro tipo. Validar o mesmo arquivo contra um schema não acrescentaria nada.
 5. **A seção "Sobre"** de `src/features/settings/SettingsPage.tsx` mostra versão, SQLite e pasta de dados. Fechada: agora mostra também a atribuição (`src/features/tools/WmnAttribution.tsx`).
-6. **`secrets::ALLOWED`** só tem `anthropic`, `openai`, `openrouter`, `brave`, `tavily`, `exa`. Chaves de ferramentas OSINT exigem estender essa lista e o tipo `SecretName` em `src/lib/ipc.ts`.
+6. **`secrets::ALLOWED`** só tem `anthropic`, `openai`, `openrouter`, `abliteration`, `brave`, `tavily`, `exa`. Chaves de ferramentas OSINT exigem estender essa lista e o tipo `SecretName` em `src/lib/ipc.ts`.
 
 ## 1. Regras de coleta
 
