@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: the app commands, the drop notice and opening web links. Nothing else of Tauri core or the plugins.",
+  "description": "The main window: the app commands and opening web links. Nothing else of Tauri core or the plugins, not even events.",
   "windows": ["main"],
   "permissions": [
     "allow-db-select",
@@ -9,6 +9,7 @@
     "allow-db-batch",
     "allow-vault-import-files",
     "allow-vault-import-dropped",
+    "allow-drop-watch",
     "allow-vault-put-text",
     "allow-vault-put-bytes",
     "allow-vault-read",
@@ -31,8 +32,6 @@
     "allow-app-info",
     "allow-report-export-pdf",
     "allow-report-save-file",
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }]

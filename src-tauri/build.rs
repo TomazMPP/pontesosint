@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "db_batch",
     "vault_import_files",
     "vault_import_dropped",
+    "drop_watch",
     "vault_put_text",
     "vault_put_bytes",
     "vault_read",

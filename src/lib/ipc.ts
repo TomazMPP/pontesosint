@@ -3,7 +3,6 @@
  * touches the filesystem, the keychain or the network directly.
  */
 import { Channel, invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import type { ReportIR } from "@/domain/report/ir";
 
 const DESKTOP_ONLY = "Disponível apenas no app desktop.";
@@ -318,14 +317,45 @@ export const ipc = {
     invoke<FetchedPage>("fetch_url", { runId, toolCallId, url }),
 };
 
+/** Who hears the drops on the window. One channel to Rust serves them all. */
+const dropListeners = new Set<(count: number) => void>();
+let dropWatch: Promise<void> | null = null;
+
+/**
+ * Gives Rust the channel for the drop count, once. The count comes through it
+ * and not through a Tauri event: Tauri sends the paths of a drop to any page
+ * that listens to events, and the webview never sees paths.
+ */
+function watchDrops(): void {
+  if (dropWatch) return;
+  const channel = new Channel<number>((count) => {
+    for (const listener of [...dropListeners]) {
+      try {
+        listener(count);
+      } catch (error) {
+        // One listener that fails does not keep the count from the others.
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  });
+  dropWatch = invoke<void>("drop_watch", { onDrop: channel }).catch(() => {
+    // The next listener asks again.
+    dropWatch = null;
+  });
+}
+
 /**
  * Runs after a drop on the window, with how many files came in it: none when
  * only folders did. `importDropped` takes them. Returns how to stop listening.
  */
 export function onFilesDropped(callback: (count: number) => void): () => void {
   if (!isTauri()) return () => {};
-  const listening = listen<number>("files-dropped", (e) => callback(e.payload));
-  return () => void listening.then((stop) => stop());
+  const listener = (count: number) => callback(count);
+  dropListeners.add(listener);
+  watchDrops();
+  return () => void dropListeners.delete(listener);
 }
 
 /** Reads a vault blob as text (UTF-8). */
