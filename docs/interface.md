@@ -35,9 +35,9 @@ Cada seção traz uma destas marcas:
 | Configurações (chaves no keychain, padrões do agente, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx`, `src/features/agent/AgentSettings.tsx` |
 | Ferramentas (busca por nome de usuário, histórico e triagem) | implementado | `src/features/tools/` |
 | Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
-| Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; falta a imagem vinda do canvas (seção 3.8) |
+| Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; a imagem do canvas entra por `src/features/canvas/ReportDialog.tsx`; falta o botão na página da investigação (seção 3.8) |
 | Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; não conferido no navegador nem no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
-| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | planejado (M1, M2, M4 e M5) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
+| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | implementado; não conferido no navegador nem no app | `src/features/investigations/`, `entities/`, `evidence/`, `review/` e `search/`. Nenhuma rota usa mais `src/features/placeholder.tsx`. As seções 3.1 a 3.3 e 3.6 ainda descrevem essas telas como planejadas e precisam ser revistas |
 | Painel do agente e cartão de aprovação | implementado; não conferido no navegador nem no app | `src/features/agent/`; o cartão também na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) |
 
 ## 1. Princípios visuais
@@ -184,20 +184,25 @@ navegar. "Nova investigação" leva a `/investigations?new=1`.
 
 | Rota | Rótulo | Atalho | Tela hoje | Marco |
 |---|---|---|---|---|
-| `/investigations` | Investigações | `g i` | placeholder | M2 |
-| `/people` | Pessoas | `g p` | placeholder | M1 |
-| `/entities` | Entidades | `g e` | placeholder | M1 |
-| `/evidence` | Evidências | `g v` | placeholder | M4 |
+| `/investigations` | Investigações | `g i` | implementado | M2 |
+| `/people` | Pessoas | `g p` | implementado | M1 |
+| `/entities` | Entidades | `g e` | implementado | M1 |
+| `/evidence` | Evidências | `g v` | implementado | M4 |
 | `/canvas` | Canvas | `g c` | canvases da investigação ativa; `/canvas/:id` abre um | M3 |
 | `/tools` | Ferramentas | `g f` | implementado | M6 |
 | `/reports` | Relatórios | `g r` | implementado | M8 |
-| `/review` | Revisão | `g q` | placeholder; selo funcionando | M5 |
-| `/search` | Busca (rodapé) | `g b` | placeholder | M5 |
+| `/review` | Revisão | `g q` | implementado, com selo | M5 e M7 |
+| `/search` | Busca (rodapé) | `g b` | implementado | M5 |
 | `/settings` | Configurações (rodapé) | `g s` | implementado | M0 |
 
-O selo da Revisão é uma pílula sólida em tinta com `pendingCounts().total`
-(entidades, atributos, relações e notas com `review_state = 'pending'`),
-limitada a "99+". Status: implementado.
+O selo da Revisão é uma pílula sólida em tinta, limitada a "99+", com
+`reviewBadgeCount` (`src/features/review/approvals.ts`): as propostas de
+`pendingCounts().total` (entidades, atributos, relações e notas com
+`review_state = 'pending'`) mais os pedidos do agente à espera
+(`pendingApprovalCount`, os mesmos da aba Aprovações, inclusive de
+investigações encerradas). O leitor de tela lê o item como "Revisão, 3
+pendentes" (`navName`, `src/app/shell/nav.ts`), e a pílula fica fora da
+leitura. Status: implementado.
 
 Rodapé: alternar tema (sol e lua) e botão do agente com `aria-pressed`.
 Recolhida, a sidebar mostra só ícones, com tooltip que inclui o atalho.
@@ -236,6 +241,13 @@ quando ele fecha (`panel-store.ts`).
   máquina", com destino, conteúdo de cada pedido, instruções e ferramentas como o
   modelo as recebe. Sem chave nenhuma, um estado vazio leva a Configurações ou ao
   Ollama.
+- **Alvo da tarefa** (`target.ts`). "Organizar canvas" e "Sugerir no relatório"
+  trabalham sobre um alvo: um campo Canvas ou Relatório lista os canvases da
+  investigação ativa ou os seus relatórios em rascunho (um final não recebe
+  sugestão). Com uma opção só, ela já vem escolhida; sem nenhuma, o campo diz
+  por quê. Essas tarefas, e "Resolver identidades", só começam com uma
+  investigação aberta: "Esta tarefa trabalha dentro de uma investigação. Abra
+  uma para começar."
 - **Conversa.** Plano fixo no topo, editável (até 12 passos). Mensagens em texto
   puro com parágrafos, listas e código; o resumo do raciocínio fica atrás de uma
   linha que abre. Cada chamada de ferramenta é uma linha com a situação por forma, o
@@ -248,6 +260,12 @@ quando ele fecha (`panel-store.ts`).
 - **Registro da sessão.** Diálogo com passos, tokens, custo estimado quando o modelo
   tem preço, chamadas, pedidos e o corpo exato de cada saída.
 - **Links** do modelo mostram o domínio completo e só abrem por clique.
+
+Restaurar um backup (Configurações) espera o agente. Com uma execução rodando ou um
+pedido do agente em andamento, o Rust recusa: "O agente está trabalhando. Pare a
+execução no painel do agente, ou espere que termine, antes de restaurar um backup."
+Um run que espera aprovação não impede, porque nada faz até a decisão
+(`ready_for_restore`, `src-tauri/src/egress.rs`).
 
 No preview do navegador as telas abrem; o cofre e o envio respondem "Disponível apenas
 no app desktop.". Não feito: excluir sessão, detectar o Ollama, confirmar cada envio e
@@ -335,8 +353,15 @@ Status: implementado (`src/app/links.ts`, `src/app/router.tsx`).
 
 `hitHref` leva um resultado de busca ao lugar certo: atributo e relação abrem
 a entidade dona; nota sem investigação e atributo ou relação sem dono caem em
-`/search?q=`. As rotas existem, mas os destinos, menos o relatório, ainda são
-placeholders, e nenhuma tela lê `?new=1`, `?id=` ou `?tab=` por enquanto.
+`/search?q=`. As telas leem `?new=1` (investigações, pessoas e entidades),
+`?id=` (evidências) e `?tab=` (investigação, perfil e Revisão).
+
+**Links externos** (`src/lib/open-link.ts`). Um link de fora abre no navegador
+do sistema, só depois de um clique. `openableUrl` aceita apenas `http` e
+`https`, sem usuário nem senha antes do domínio (que deixam um site se passar
+por outro) e com até 8000 caracteres. Qualquer outro é recusado com o aviso
+"Este link não abre". No preview do navegador, o aviso diz "Disponível apenas
+no app desktop.".
 
 ## 3. Fluxos principais
 
@@ -433,7 +458,8 @@ nome.
 
 Base:
 
-- `pendingCounts` alimenta o selo da sidebar e a contagem de Pendentes.
+- `pendingCounts` dá a contagem de Pendentes; o selo da sidebar soma a ela os
+  pedidos do agente à espera (`reviewBadgeCount`, seção 2.2).
 - `listPending(db)` lista entidades, atributos, relações e notas pendentes,
   agrupados por execução (`src/repo/review.ts`).
 - `reviewEntity`, `reviewAttribute`, `reviewRelation` e `reviewNote` recusam
@@ -444,7 +470,7 @@ Base:
 
 **Pendentes** (`PendingTab.tsx`):
 
-1. O selo mostra o total; `g q` abre a Revisão.
+1. O selo mostra as propostas e os pedidos à espera; `g q` abre a Revisão.
 2. A fila agrupa por origem: cada run do agente (`agent:<run>`) ou da
    ferramenta (`tool:<run>`) vira uma tabela com origem, título da sessão ou da
    busca, data e quantidade. A execução mais recente vem primeiro.
@@ -486,11 +512,11 @@ similares ([agente.md](agente.md), seção 7).
    pedido aqui, o foco vai para o cartão seguinte (o cartão, não o botão
    Aprovar), e uma linha de status diz se foi aprovado, rejeitado ou expirou. Um
    pedido decidido no painel não move o foco. O segundo clique de um clique
-   duplo não age sobre o cartão que tomou o lugar do decidido.
+   duplo não age sobre o cartão que tomou o lugar do decidido. O item da
+   lista não tem nome próprio: o leitor de tela anuncia só o do cartão
+   ("Pedido do agente: …"), uma vez.
 5. Vazia, a aba explica quando um pedido aparece e oferece "Abrir o agente".
-
-Não feito: o selo da sidebar ainda conta só as propostas pendentes, não os
-pedidos do agente.
+6. Os pedidos à espera entram no selo da sidebar (seção 2.2).
 
 Regra do escopo, citada como está:
 
@@ -503,10 +529,11 @@ comando `native_confirm`), que o conteúdo do webview não consegue imitar.
 
 ### 3.5 Decidir duplicata e merge
 
-Status: planejado (M5). Existem a detecção de candidatos e as tabelas; não
-existem repositório nem tela.
+Status: implementado (M5 e M7) em `src/repo/matches.ts` e na aba Duplicatas
+da Revisão (`DuplicatesTab.tsx`, `PairCompare.tsx`, `DecisionDialog.tsx`,
+`SignalDialog.tsx`); ainda não conferido no navegador nem no app.
 
-O que existe:
+Base:
 
 - `findDuplicateCandidates(db)` agrupa candidatos por `same_label` (pessoas e
   organizações sem `dedupe_key`) e por `same_attribute` (nome completo,
@@ -518,33 +545,41 @@ O que existe:
   `decided_by`; exclusão lógica) e `match_signal` (sinal, direção `for` ou
   `against`, peso em bits, evidência).
 - `entity.canonical_id` guarda a raiz do grupo resolvido.
+- `matches.ts` lista os pares candidatos e os decididos, compara os dois
+  registros (`computeSignals`), guarda sinais (`addSignal`), propõe
+  (`proposeMatch`), decide (`decideMatch`) e desfaz (`undoDecision`).
 
-Passos planejados:
+A aba:
 
-1. Revisão, aba Duplicatas: pares candidatos com o motivo ("mesmo username",
-   "mesmo nome").
-2. Comparação lado a lado: atributos, contas, relações e evidências de cada
-   registro, com os valores iguais alinhados.
-3. Lista de sinais, cada um com direção (a favor ou contra), peso e evidência
-   citada. Os sinais contra aparecem com o mesmo destaque dos sinais a favor.
-4. Nível sugerido, com a regra escrita na tela:
+1. Duas vistas: "A decidir" e "Decididos". Cada par a decidir traz o motivo
+   ("Mesmo nome: …", "Mesmo valor em nome de usuário: …", "Proposto por:
+   …"). Um par já separado, ou já unido por outro caminho, não volta à lista.
+2. A comparação abre ao lado: atributos, contas, relações e evidências de cada
+   registro, com os valores iguais na mesma linha (`align.ts`).
+3. Sinais, cada um com direção (a favor ou contra), peso e evidência citada.
+   "Acrescentar sinal" registra um sinal manual com direção, força, descrição
+   e evidência opcional.
+4. Níveis, com a regra escrita na tela (`TIER_RULE`, `identity.ts`):
 
-   | Nível | Rótulo | Critério proposto (de `docs/pesquisa/data-model.md`) |
+   | Nível | Rótulo | Critério (de `docs/pesquisa/data-model.md`) |
    |---|---|---|
    | `verified` | verificado | ao menos um sinal forte verificado (link nos dois sentidos, mesmo ID de plataforma) e confirmação do usuário |
    | `probable` | provável | probabilidade a posteriori de 0,9 ou mais, sem evidência forte contra |
    | `possible` | possível | entre 0,5 e 0,9, ou só sinais fracos |
 
-5. Decisão do usuário: "Mesma pessoa" (`positive`, com nível), "Pessoas
-   diferentes" (`negative`, que persiste e impede nova sugestão do par) ou "Não
-   sei" (`unsure`).
-6. O merge só recalcula `canonical_id`; nenhuma linha é reescrita. Desfazer
-   marca o julgamento como excluído e recalcula. As afirmações de cada registro
-   continuam com sua procedência.
+5. Decisão do usuário: "Mesma pessoa" (`positive`, com nível e justificativa),
+   "Pessoas diferentes" (`negative`, que persiste e impede nova sugestão do
+   par) ou "Não sei" (`unsure`). Para registros que não são pessoas, "Mesmo
+   registro" e "Registros diferentes".
+6. O merge só recalcula `canonical_id`; nenhuma linha é reescrita. "Desfazer"
+   marca o julgamento como excluído e recalcula, sem perder afirmações. As
+   afirmações de cada registro continuam com sua procedência.
 
-Regras: o agente pode propor um par (`proposed_by = 'agent:<run>'`), mas quem
-decide `positive` ou `negative` é sempre uma pessoa (`decided_by`). Um username
-idêntico sozinho nunca passa de "possível".
+Regras: o agente pode propor um par (`propose_match`, `proposed_by =
+'agent:<run>'`) e pedir a união (`request_merge`, que espera aprovação), mas
+quem decide `positive` ou `negative` é sempre uma pessoa (`decided_by`). Um
+username idêntico sozinho nunca passa de "possível": um sinal de username
+conta sempre como fraco (`signalStrength`).
 
 ### 3.6 Buscar
 
@@ -568,9 +603,9 @@ Página planejada (`/search?q=`):
 
 ### 3.7 Rodar uma ferramenta OSINT e triar os achados
 
-Status: implementado (M6) em `src/features/tools/`; a triagem pela Revisão e o
-pedido pelo agente (M7) não existem. Ainda não foi conferido em navegador nem
-com uma busca real. Os detalhes do checador estão em
+Status: implementado (M6) em `src/features/tools/`, e pelo agente (M7) com a
+ferramenta `username_scan` (`src/agent/tools/network.ts`). Ainda não foi
+conferido em navegador nem com uma busca real. Os detalhes do checador estão em
 [`ferramentas-osint.md`](ferramentas-osint.md).
 
 1. Ferramentas, "Nova busca". O usuário informa o nome, escolhe categorias,
@@ -615,15 +650,29 @@ comandos nativos: a página diz isso em uma linha, desliga "Nova busca" e mostra
 o histórico. Em painel estreito as tabelas trocam colunas por marcas sob o
 nome.
 
-Planejado (M7): quando o agente pede uma varredura, ela espera aprovação
-(`external_scan`).
+As contas que uma busca propõe também aparecem em Revisão, Pendentes (seção
+3.4), agrupadas pela execução.
+
+Pelo agente (M7): `username_scan` sempre espera aprovação (`external_scan`,
+crítica, com o diálogo nativo), porque cada pedido revela o nome a um
+terceiro. O cartão diz que o nome vai aos sites da lista do WhatsMyName.
+Aprovada, a busca abre a execução como a tela, com o mesmo registro, e
+devolve ao modelo as contagens e os perfis encontrados, marcados como
+conteúdo de fora. Parar a sessão cancela a busca.
+
+As duas formas gravam ao abrir a execução o SHA-256 da lista de sites que o
+app nunca consulta (`wmn-overrides.json`). Se a lista do app mudou antes de a
+busca começar, o Rust recusa: "A lista de sites que a busca nunca consulta
+mudou desde que esta busca foi aberta. Abra uma nova busca." Detalhes em
+[`ferramentas-osint.md`](ferramentas-osint.md), seção 3.
 
 ### 3.8 Gerar relatório
 
 Status: parcial (M8). As telas existem (`src/features/reports/`), sem
-conferência em navegador nem no app aberto. Faltam inserir a imagem do grafo a
-partir do canvas, a ferramenta do agente que escreve sugestões e o botão na
-página da investigação. Detalhes em [`relatorios.md`](relatorios.md).
+conferência em navegador nem no app aberto. A imagem do grafo vem do canvas
+(item 9) e o agente escreve sugestões (`report_suggest`, tarefa "Sugerir no
+relatório"). Falta o botão na página da investigação. Detalhes em
+[`relatorios.md`](relatorios.md).
 
 1. Relatórios lista os da investigação ativa, todos ou os excluídos. "Novo
    relatório" pede investigação e título e abre o rascunho já preenchido com o
@@ -648,6 +697,13 @@ página da investigação. Detalhes em [`relatorios.md`](relatorios.md).
 8. Finalizar confirma, aceita uma nota e grava uma `report_version` com hash. O
    relatório final mostra essa versão, sem editor. "Nova revisão" volta ao
    rascunho, e as versões ficam.
+9. No canvas, o botão Exportar abre um menu com "Exportar arquivo…" (PNG, SVG
+   ou JSON) e "Inserir em relatório…". Este põe uma imagem do canvas no fim da
+   seção Grafo de um rascunho da mesma investigação, com uma legenda que vira
+   o texto alternativo (`ReportDialog.tsx`). A imagem sai da vista Canvas, e
+   um canvas vazio não tem imagem; o diálogo diz isso. Sem rascunho, ele diz
+   como conseguir um (Novo relatório, ou Nova revisão de um final) e oferece
+   "Ir para Relatórios". Fechado antes do fim, um erro chega como aviso.
 
 ## 4. Padrões de tabela
 
@@ -691,10 +747,11 @@ Componentes existentes (`src/components/ui/misc.tsx`, `toast.tsx`,
 
 | Situação | Componente | Texto atual |
 |---|---|---|
-| Tela sem conteúdo | `EmptyState` (ícone em caixa hachurada) | "Em construção" nos placeholders |
+| Tela sem conteúdo | `EmptyState` (ícone em caixa hachurada) | o que a tela guarda e a próxima ação |
 | Nada selecionado | Inspector | "Nada selecionado" |
 | Paleta | cmdk | "Digite para buscar.", "Nada encontrado." |
 | Carregando | `Spinner` | `aria-label` "Carregando" |
+| Erro de leitura | `ReadError` (um `EmptyState`) | o título, "Nada foi alterado." e a mensagem; aceita uma ação opcional (`action`), como "Ver relatórios" quando um relatório não abre |
 | Erro de ação | `toast.error` | mensagem com ponto vermelho, some após 8 s |
 | Erro de campo | `Input` ou `Textarea` com `aria-invalid`, dentro de `Field` com `error` | contorno interno em `--destructive`; o `Field` mostra o texto de erro |
 | Erro de rota | `RouteError` | "Algo deu errado nesta tela" |
