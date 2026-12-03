@@ -296,6 +296,8 @@ export interface AccountData {
   handle?: string;
   url?: string;
   platform_id?: string;
+  /** Scheme of `platform_id`, `kind` or `kind@host` (see domain/platform-id). Absent: told from the id. */
+  id_scheme?: string;
   display_name?: string;
   status?: AccountStatus;
 }

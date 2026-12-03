@@ -317,7 +317,7 @@ excluídas.
 | `type` | Rótulo | Campos em `data` (`EntityData` em `src/domain/model.ts`) | `dedupe_key` |
 |---|---|---|---|
 | `person` | Pessoa | livre | nunca |
-| `account` | Conta | `platform`, `handle`, `url`, `platform_id`, `display_name`, `status` | `account:<platform>#<platform_id>` se houver id; senão `account:<platform>:<handle>`; sem `platform`, nenhuma |
+| `account` | Conta | `platform`, `handle`, `url`, `platform_id`, `id_scheme`, `display_name`, `status` | `account:<platform>#<id>` se o id estiver no esquema principal da plataforma, `account:<platform>#<esquema>:<id>` se estiver em outro; senão `account:<platform>:<handle>`; sem `platform`, nenhuma |
 | `organization` | Organização | livre | nunca |
 | `email` | E-mail | `address` | `email:<endereço em minúsculas>` |
 | `phone` | Telefone | `number` | `phone:<dígitos>`, com `+` na frente só se a entrada tinha; exige ao menos 5 dígitos |
@@ -335,6 +335,21 @@ padrão e barra final, e acrescenta `https://` quando falta esquema;
 começava com `+`. Para e-mail, telefone, domínio
 e URL, se `data` não tem o campo, a chave usa o rótulo; conta nunca usa o
 rótulo.
+
+**ID na plataforma** (`src/domain/platform-id.ts`). Um id só significa algo
+dentro do seu esquema: o GitHub dá à mesma conta um número e um `node_id`, um
+id local do Mastodon só é único no servidor dele, e o Steam escreve a mesma
+conta de três jeitos. `id_scheme` guarda o esquema como `tipo` ou
+`tipo@servidor` (`local@fosstodon.org`); vazio, `resolvePlatformId()` deduz o
+esquema pela forma do id, e um esquema que precisa de servidor nunca é
+deduzido. Cada id vai para uma grafia canônica: Steam ID2 e ID3 viram ID64,
+Telegram `-100N` vira o canal `N`, Reddit perde o `t2_`, a URI de ator do
+Mastodon passa por `normalizeUrl`. Plataformas fora da tabela `RULES` têm um
+esquema só, `id`, que aceita qualquer valor. Um id cujo esquema não se sabe
+(número solto no Mastodon, texto num campo numérico do GitHub) não forma chave
+nem entra na comparação de registros. O esquema principal de cada plataforma é
+escrito sem prefixo na chave, então as chaves gravadas antes dos esquemas
+continuam valendo.
 
 `data` guarda só o núcleo identificador do tipo. Todo o resto sobre a entidade
 é atributo, com status e citação. O banco só exige JSON válido; `EntityData`
@@ -1004,7 +1019,7 @@ Os que a comparação calcula sozinha estão em `compareProfiles`
 | Força | Sinal | Armadilha |
 |---|---|---|
 | Forte | vínculo verificado nos dois sentidos (Mastodon `rel="me"`, handle Bluesky por DNS `_atproto`, links mútuos nas bios) | link de um sentido só pode ser forjado |
-| Forte | mesmo id numérico da plataforma ou URL única compartilhada (domínio pessoal) | |
+| Forte | mesmo id da plataforma, no mesmo esquema e servidor, ou URL única compartilhada (domínio pessoal) | id de outro esquema (número e `node_id` do GitHub) ou de outro servidor (Mastodon) não compara: nem a favor nem contra |
 | Forte | mesmo e-mail ou telefone exibido publicamente nos dois perfis | contato de família ou empresa |
 | Médio | username exato e raro | usernames comuns ("john123") |
 | Médio | avatar idêntico não padrão (hash perceptual) | foto de banco, avatar padrão, foto roubada |

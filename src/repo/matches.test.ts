@@ -165,6 +165,27 @@ describe("computeSignals", () => {
     ]);
   });
 
+  it("compares ids only within one scheme and one server", async () => {
+    const make = async (platform: string, handle: string, platform_id: string, id_scheme?: string) =>
+      (await createEntity(user, { type: "account", data: { platform, handle, platform_id, id_scheme } })).entity;
+    // A number and a node id name an account two ways: neither for nor against.
+    const number = await make("github", "anadev", "583231");
+    const node = await make("github", "ana-nova", "MDQ6VXNlcjU4MzIzMQ==");
+    expect(names(await computeSignals(db, number.id, node.id))).toEqual([]);
+    // The same local id on two servers is two accounts, and so says nothing.
+    const one = await make("mastodon", "ana@a.social", "13179", "local@a.social");
+    const two = await make("mastodon", "bia@b.social", "13179", "local@b.social");
+    expect(one.id).not.toBe(two.id);
+    expect(names(await computeSignals(db, one.id, two.id))).toEqual([]);
+    const three = await make("mastodon", "carla@b.social", "6891", "local@b.social");
+    expect(names(await computeSignals(db, two.id, three.id))).toEqual(["against:different_platform_id:strong"]);
+    // Steam writes one account three ways.
+    const id64 = await make("steam", "ana", "76561197960287930");
+    const id3 = await make("steam", "ana-alt", "[U:1:22203]");
+    await addAttribute(user, { entityId: id3.id, prop: "platform_id", value: "STEAM_0:0:11101", qualifiers: { scheme: "id2" } });
+    expect(names(await computeSignals(db, id64.id, id3.id))).toEqual(["for:same_platform_id:strong"]);
+  });
+
   it("holds conflicting birth dates and places against, not a lower precision", async () => {
     const [a, b] = [await person("Ana"), await person("Beatriz")];
     const fact = (e: Entity, prop: string, value: string) =>

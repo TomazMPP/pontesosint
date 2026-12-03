@@ -19,6 +19,7 @@ import {
   type Relation,
   type Status,
 } from "@/domain/model";
+import { accountId, comparable, resolvePlatformId, type PlatformId as SchemedId } from "@/domain/platform-id";
 import { MANUAL_SIGNAL } from "@/domain/signals";
 import {
   assertHuman,
@@ -278,34 +279,41 @@ function sameName(a: MatchProfile, b: MatchProfile): Signal[] {
 const platformOf = (e: Entity) => (e.data.platform ? normalizePlatform(String(e.data.platform)) : null);
 const handleOf = (e: Entity) => (e.data.handle ? normalizeHandle(String(e.data.handle)) : null);
 
-interface PlatformId {
+interface PlatformId extends SchemedId {
   platform: string;
-  id: string;
   /** The record that carries the id. */
   account: string;
 }
 
-/** Ids given by platforms to the accounts of a record. */
+/**
+ * Ids given by platforms to the accounts of a record, in canonical form. An
+ * id whose scheme cannot be told stays out: it can be compared with nothing.
+ */
 function platformIds(p: MatchProfile): PlatformId[] {
   const out: PlatformId[] = [];
   for (const account of p.accounts) {
     const platform = platformOf(account);
-    if (!platform) continue;
-    if (account.data.platform_id) out.push({ platform, id: String(account.data.platform_id).trim(), account: account.id });
+    const ref = platform ? accountId(account.data) : null;
+    if (platform && ref) out.push({ platform, ...ref, account: account.id });
   }
   const own = platformOf(p.entity);
   if (own) {
-    for (const a of valuesOf(p, ["platform_id"])) out.push({ platform: own, id: a.value.trim(), account: p.entity.id });
+    for (const a of valuesOf(p, ["platform_id"])) {
+      const ref = resolvePlatformId(own, a.value, a.qualifiers.scheme);
+      if (ref) out.push({ platform: own, ...ref, account: p.entity.id });
+    }
   }
   return out;
 }
+
+const sameId = (x: PlatformId, y: PlatformId) => comparable(x, y) && x.id === y.id;
 
 /** One id on two account records. The same account on both sides is a shared link, not this. */
 function samePlatformId(a: MatchProfile, b: MatchProfile): Signal[] {
   const theirs = platformIds(b);
   const hits = platformIds(a).flatMap((x) =>
     theirs
-      .filter((y) => y.platform === x.platform && y.id === x.id && y.account !== x.account)
+      .filter((y) => sameId(x, y) && y.account !== x.account)
       .map((y) => ({ ...x, guess: a.guessed.has(x.account) || b.guessed.has(y.account) })),
   );
   const hit = hits.find((h) => !h.guess) ?? hits[0];
@@ -424,7 +432,11 @@ function conflict(
   return [makeSignal(signal, "against", strength(x, y), `${x.value} e ${y.value}`, evidence)];
 }
 
-/** An account on another platform, or with another id on the same one, is another account. */
+/**
+ * An account on another platform, or with another id on the same one, is
+ * another account. Ids of different schemes or servers say nothing about it:
+ * a GitHub number and a node id, or local ids of two Mastodon servers.
+ */
 function differentAccounts(a: MatchProfile, b: MatchProfile): Signal[] {
   if (a.entity.type !== "account") return [];
   const [pa, pb] = [platformOf(a.entity), platformOf(b.entity)];
@@ -432,8 +444,10 @@ function differentAccounts(a: MatchProfile, b: MatchProfile): Signal[] {
     return [makeSignal("different_platform", "against", "strong", `${platformLabel(pa)} e ${platformLabel(pb)}`)];
   }
   const [ia, ib] = [platformIds(a), platformIds(b)];
-  if (ia.length && ib.length && !ia.some((x) => ib.some((y) => y.id === x.id))) {
-    return [makeSignal("different_platform_id", "against", "strong", `${ia[0].id} e ${ib[0].id}`)];
+  const pairs = ia.flatMap((x) => ib.filter((y) => comparable(x, y)).map((y) => [x, y] as const));
+  const differ = pairs.find(([x, y]) => x.id !== y.id);
+  if (differ && !pairs.some(([x, y]) => x.id === y.id)) {
+    return [makeSignal("different_platform_id", "against", "strong", `${differ[0].id} e ${differ[1].id}`)];
   }
   return [];
 }

@@ -2,6 +2,7 @@
  * Normalization used for matching and deduplication. Pure functions, no I/O.
  */
 import type { EntityData, EntityType } from "./model";
+import { accountId, platformIdKey } from "./platform-id";
 
 /** NFKC + casefold + strip diacritics + collapse whitespace. */
 export function normalizeText(s: string): string {
@@ -87,7 +88,8 @@ export function dedupeKey(type: EntityType, label: string, data: EntityData): st
     case "account": {
       const platform = data.platform ? normalizePlatform(data.platform) : "";
       if (!platform) return null;
-      if (data.platform_id) return `account:${platform}#${String(data.platform_id).trim()}`;
+      const id = accountId(data);
+      if (id) return platformIdKey(platform, id);
       const handle = data.handle ? normalizeHandle(data.handle) : "";
       return handle ? `account:${platform}:${handle}` : null;
     }
