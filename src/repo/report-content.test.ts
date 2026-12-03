@@ -279,6 +279,30 @@ describe("resolver", () => {
     expect(cells).toEqual(["Localização", "Recife", "status, confiança 70%", "desde 05/2024", "manual, aceita", "ref"]);
   });
 
+  it("heads a card with its kind, and an account's platform in the same parenthesis", async () => {
+    const account = async (ctx: Ctx, data: Record<string, unknown>) => {
+      const { entity } = await createEntity(ctx, {
+        type: "account",
+        label: "@ana",
+        data,
+        investigationId: f.investigation.id,
+      });
+      return entity.id;
+    };
+    const ids = [f.ana.id, await account(f.user, { platform: "github" }), await account(agent, { platform: "gitlab" })];
+    ids.push(await account(f.user, {}));
+    const cards: BlockNode[] = ids.map((entityId) => ({ type: "entityCard", attrs: { entityId, fields: [] } }));
+    const ir = await resolve(docWith(f.investigation.id, { profile: cards }));
+    const headings = blocksOf(ir, "profile").filter((b) => b.type === "heading");
+    const text = (b: IRBlock) => ("inlines" in b ? b.inlines.map((i) => ("text" in i ? i.text : "")).join("") : "");
+    expect(headings.map(text)).toEqual([
+      "Ana (pessoa)",
+      "@ana (conta, GitHub)",
+      "@ana (conta, GitLab, pendente de revisão)",
+      "@ana (conta)",
+    ]);
+  });
+
   it("leaves what nobody accepted out of cards and suggestions out of the text", async () => {
     await addAttribute(agent, { entityId: f.ana.id, prop: "location", value: "Olinda" });
     const doc = docWith(f.investigation.id, {
@@ -489,12 +513,17 @@ describe("first document", () => {
       });
     await f.db.batch([
       insertStmt("match_judgement", match),
-      signal("s1", "for", "username_exact"),
-      signal("s2", "against", "other_city"),
+      signal("s1", "for", "same_username"),
+      signal("s2", "against", "location_conflict"),
+      signal("s3", "against", "different_platform_id"),
+      signal("s4", "against", "other_city"),
     ]);
     const doc = await build();
-    expect(textOf(doc, "identities")).toMatch(/Comparações de identidade\n.*\nA favor, username exact\. \nContra, other city\. /);
-    expect(textOf(doc, "inconsistencies")).toContain("Sinal contra");
+    // As the review names them, lower-case mid-sentence; a kind without words keeps its own.
+    expect(textOf(doc, "identities")).toMatch(
+      /Comparações de identidade\n.*\nA favor, mesmo nome de usuário\. \nContra, localizações diferentes\. \nContra, IDs de plataforma diferentes\. \nContra, other city\. /,
+    );
+    expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, localizações diferentes\. /);
   });
 
   it("says which signals a machine reported, as the review does", async () => {
@@ -514,14 +543,36 @@ describe("first document", () => {
     expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, other city, relatado pelo agente/);
   });
 
-  it("keeps naming a person's own signal by its kind", async () => {
+  it("names a computed kind a machine reported by who reported it alone", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    const pair = { aId: f.ana.id, bId: other.id };
+    await proposeMatch(agent, { ...pair, signals: [{ direction: "for", strength: "medium", detail: "Mesma foto" }] });
+    // Only the comparison of two records produces this kind; reported, it is stored as manual.
+    await addSignal(agent, pair, {
+      direction: "against",
+      strength: "weak",
+      detail: "Mora longe",
+      signal: "location_conflict",
+    });
+    const identities = textOf(await build(), "identities");
+    expect(identities).toContain("Contra, relatado pelo agente: Mora longe.");
+    expect(identities).not.toContain("localizações diferentes");
+  });
+
+  it("names a person's own signal as the review does", async () => {
     const { entity: other } = await createEntity(f.user, {
       type: "person",
       label: "Ana B",
       investigationId: f.investigation.id,
     });
     await addSignal(f.user, { aId: f.ana.id, bId: other.id }, { direction: "for", strength: "strong", detail: "Ela confirmou" });
-    expect(textOf(await build(), "identities")).toContain("A favor, manual: Ela confirmou.");
+    const identities = textOf(await build(), "identities");
+    expect(identities).toContain("A favor, registrado à mão: Ela confirmou.");
+    expect(identities).not.toContain("manual");
   });
 
   it("names each account with its platform, in the draft and the report", async () => {
@@ -549,7 +600,7 @@ describe("first document", () => {
     expect(identities).toContain("@ana (GitLab)");
     const card: BlockNode = { type: "entityCard", attrs: { entityId: github.id, fields: [] } };
     const ir = await resolve(docWith(f.investigation.id, { profile: [card] }));
-    expect(blocksOf(ir, "profile")[0]).toMatchObject({ inlines: [{ text: "@ana (GitHub) (conta)" }] });
+    expect(blocksOf(ir, "profile")[0]).toMatchObject({ inlines: [{ text: "@ana (conta, GitHub)" }] });
     expect(JSON.stringify(await resolve(doc))).toContain("Ana possui a conta @ana (GitLab)");
   });
 

@@ -19,6 +19,7 @@ import {
   type Relation,
   type Status,
 } from "@/domain/model";
+import { MANUAL_SIGNAL } from "@/domain/signals";
 import {
   assertHuman,
   auditStmt,
@@ -55,8 +56,8 @@ export type SignalStrength = (typeof SIGNAL_STRENGTHS)[number];
 /** Bits (log2 of the likelihood ratio) of each strength; against counts negative. */
 const STRENGTH_BITS: Record<SignalStrength, number> = { strong: 8, medium: 4, weak: 1 };
 
-/** Name of the signals a person writes by hand; the text is in `detail`. */
-export const MANUAL_SIGNAL = "manual";
+// The kind of a signal written by hand; its words live in the domain with the others.
+export { MANUAL_SIGNAL };
 
 /** Kinds that only the comparison of two records produces. */
 const COMPUTED_SIGNALS = new Set([
@@ -521,14 +522,17 @@ const liveJudgement = (db: SqlDriver, aId: string, bId: string) =>
   );
 
 /**
- * Who wrote down each signal of a judgement. A proposal audits its signals
- * and an added signal audits itself, under the actor our code set.
+ * Who wrote down each signal of these judgements, by signal id. A proposal
+ * audits its signals and an added signal audits itself, under the actor our
+ * code set; it is not a column. The review and the report both read it here.
  */
-async function signalReporters(db: SqlDriver, judgementId: string): Promise<Map<string, Actor>> {
+export async function signalReporters(db: SqlDriver, judgementIds: string[]): Promise<Map<string, Actor>> {
+  if (judgementIds.length === 0) return new Map();
   const entries = await db.select<{ actor: Actor; after: string | null }>(
     `SELECT actor, after FROM audit_log
-      WHERE tbl = 'match_judgement' AND row_id = ? AND action IN ('create', 'update') ORDER BY id`,
-    [judgementId],
+      WHERE tbl = 'match_judgement' AND row_id IN (${marks(judgementIds)}) AND action IN ('create', 'update')
+      ORDER BY id`,
+    judgementIds,
   );
   const out = new Map<string, Actor>();
   for (const { actor, after } of entries) {
@@ -541,7 +545,7 @@ async function signalReporters(db: SqlDriver, judgementId: string): Promise<Map<
 async function storedSignals(db: SqlDriver, judgementId: string): Promise<StoredSignal[]> {
   const [rows, reporters] = await Promise.all([
     db.select<StoredSignal>("SELECT * FROM match_signal WHERE judgement_id = ? ORDER BY id", [judgementId]),
-    signalReporters(db, judgementId),
+    signalReporters(db, [judgementId]),
   ]);
   return rows.map((s) => {
     const by = reporters.get(s.id);

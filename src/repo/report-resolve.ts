@@ -6,11 +6,13 @@ import {
   entityName,
   EVIDENCE_KIND_LABEL,
   ORIGIN_LABEL,
+  platformLabel,
   propLabel,
   relationLabel,
   RELIABILITY_LABEL,
   type AccountStatus,
   type Attribute,
+  type Entity,
   type Note,
   type Relation,
   type StatementBase,
@@ -218,16 +220,23 @@ function originCell(row: StatementBase): IRInline[] {
   return [plain(`${ORIGIN_TEXT[row.origin]}, ${REVIEW_TEXT[row.review_state]}`)];
 }
 
+/**
+ * The heading of a card: the name, then what it is in one parenthesis. An
+ * account says its platform there, as `entityName` would, so equal handles
+ * read apart without a second parenthesis: "@ana (conta, GitHub)".
+ */
+function cardTitle(entity: Entity): string {
+  // `entityName` adds the platform only when the label lacks it; then it is a name.
+  const platform = entityName(entity) === entity.label ? null : platformLabel(String(entity.data.platform).trim());
+  const review = entity.review_state === "accepted" ? null : REVIEW_TEXT[entity.review_state];
+  const about = [ENTITY_TYPE_LABEL[entity.type].toLowerCase(), platform, review].filter((v) => v !== null);
+  return `${entity.label} (${about.join(", ")})`;
+}
+
 function entityCard(scope: Scope, node: EntityCardNode): IRBlock[] {
   const entity = scope.data.entity.get(node.attrs.entityId);
   if (!entity) return [{ type: "paragraph", inlines: [plain("[entidade não encontrada]")] }];
-  const review = entity.review_state === "accepted" ? "" : `, ${REVIEW_TEXT[entity.review_state]}`;
-  const kind = ENTITY_TYPE_LABEL[entity.type].toLowerCase() + review;
-  const title: IRBlock = {
-    type: "heading",
-    level: 1,
-    inlines: [plain(`${entityName(entity)} (${kind})`)],
-  };
+  const title: IRBlock = { type: "heading", level: 1, inlines: [plain(cardTitle(entity))] };
   const rows = (scope.data.cards.get(entity.id) ?? []).filter((a) => node.attrs.fields.includes(a.prop));
   if (rows.length === 0) return [title, { type: "paragraph", inlines: [plain("Nenhum atributo aceito.")] }];
   return [

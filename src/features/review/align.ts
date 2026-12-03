@@ -1,5 +1,13 @@
 /** Puts two records side by side: equal values on the same row, differing values of one field facing each other. */
-import { platformLabel, propLabel, relationLabel, type Attribute, type EntityType, type Status } from "@/domain/model";
+import {
+  entityName,
+  platformLabel,
+  propLabel,
+  relationLabel,
+  type Attribute,
+  type EntityType,
+  type Status,
+} from "@/domain/model";
 import type { Origin, ReviewState } from "@/repo/core";
 import { normalizeHandle, normalizeText, normalizeUrl } from "@/domain/normalize";
 import { attributeText } from "@/features/entities/profile/statement";
@@ -118,6 +126,10 @@ function nameItems(p: MatchProfile): Item[] {
 
 const isAccount = (r: ProfileRelation) => r.type === "owns_account" && r.direction === "out";
 
+/** The other end by its on-screen name: an account says its platform, so equal handles read apart. */
+const otherName = (r: ProfileRelation) =>
+  entityName({ type: r.other_type, label: r.other_label, data: { platform: r.other_platform } });
+
 function accountItems(p: MatchProfile): Item[] {
   return p.relations.filter(isAccount).map((r) => {
     const label = r.other_platform ? platformLabel(r.other_platform) : "Conta";
@@ -126,7 +138,7 @@ function accountItems(p: MatchProfile): Item[] {
       label,
       key: r.other_id,
       side: {
-        text: r.other_label,
+        text: otherName(r),
         code: true,
         entity: { id: r.other_id, type: r.other_type },
         from: provenance(p, r),
@@ -142,7 +154,7 @@ function relationItems(p: MatchProfile): Item[] {
       group: `${r.type}:${r.direction}`,
       label: relationLabel(r.type, r.direction === "in"),
       key: r.other_id,
-      side: { text: r.other_label, entity: { id: r.other_id, type: r.other_type }, from: provenance(p, r) },
+      side: { text: otherName(r), entity: { id: r.other_id, type: r.other_type }, from: provenance(p, r) },
     }));
 }
 

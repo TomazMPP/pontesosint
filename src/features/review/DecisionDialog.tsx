@@ -12,11 +12,11 @@ import {
 } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { MATCH_TIER_LABEL } from "@/domain/model";
+import { MATCH_TIER_LABEL, entityName } from "@/domain/model";
 import { FormDialog, useDialogBusy } from "@/features/entities/profile/FormBody";
 import { userCtx } from "@/lib/db";
 import { assess, decideMatch, type MatchDecision, type PairView } from "@/repo/matches";
-import { TIER_RULE, decisionLabels } from "./identity";
+import { TIER_RULE, decisionLabels, endLabel } from "./identity";
 
 export type Decision = MatchDecision["judgement"];
 
@@ -116,7 +116,7 @@ function DecisionForm({
       <DialogBody className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-1">
           {[pair.a.entity, pair.b.entity].map((e) => (
-            <EntityChip key={e.id} id={e.id} type={e.type} label={e.label} link={false} className="bg-accent" />
+            <EntityChip key={e.id} id={e.id} type={e.type} label={entityName(e)} link={false} className="bg-accent" />
           ))}
         </div>
         {positive && pair.alsoJoins.length > 0 && (
@@ -124,7 +124,7 @@ function DecisionForm({
             <p>Estes registros, já unidos a um dos dois, entram no mesmo grupo:</p>
             <div className="flex flex-wrap gap-1">
               {pair.alsoJoins.map((e) => (
-                <EntityChip key={e.id} {...e} link={false} className="bg-accent" />
+                <EntityChip key={e.id} id={e.id} type={e.type} label={endLabel(e)} link={false} className="bg-accent" />
               ))}
             </div>
           </div>

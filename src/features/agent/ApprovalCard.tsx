@@ -113,6 +113,8 @@ export function ApprovalCard({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="default"
+              // Off, it stays reachable by Tab so the reason beside it is read.
+              focusableWhenDisabled
               disabled={decide.isPending || Boolean(noApprove)}
               aria-describedby={noApprove ? noApproveId : undefined}
               onClick={approve}

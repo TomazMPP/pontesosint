@@ -1,4 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { Button as BaseButton } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
@@ -37,11 +38,23 @@ export const buttonVariants = cva(
 
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {}
+    VariantProps<typeof buttonVariants> {
+  /**
+   * Keeps the button in the tab order while `disabled`: inert, marked
+   * `aria-disabled`, so a screen reader still reaches it and hears why it is
+   * off from its `aria-describedby`. Other buttons leave the tab order.
+   */
+  focusableWhenDisabled?: boolean;
+}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant, size, type = "button", ...props },
+  { className, variant, size, type = "button", focusableWhenDisabled, ...props },
   ref,
 ) {
-  return <button ref={ref} type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  const classes = cn(buttonVariants({ variant, size }), className);
+  // Base UI blocks the clicks and keys of a button it keeps focusable.
+  if (focusableWhenDisabled) {
+    return <BaseButton ref={ref} type={type} className={classes} focusableWhenDisabled {...props} />;
+  }
+  return <button ref={ref} type={type} className={classes} {...props} />;
 });

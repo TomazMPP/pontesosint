@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useDb } from "@/app/query";
-import { EntityPicker, type PickedEntity } from "@/components/domain/entity-picker";
+import { EntityPicker, pickedEntity, type PickedEntity } from "@/components/domain/entity-picker";
 import { Field } from "@/components/ui/input";
 import { ReadError } from "@/components/ui/misc";
-import { propLabel } from "@/domain/model";
+import { propLabel, type Entity } from "@/domain/model";
 import type { EntityCardNode } from "@/domain/report/doc";
 import { ATTRIBUTE_TABLES, listAttributes } from "@/repo/statements";
 import { useReportView } from "../editor/context";
@@ -22,12 +22,32 @@ function useAcceptedProps(investigationId: string, entityId: string | undefined)
   return { props: [...new Set(data.filter((a) => a.review_state === "accepted").map((a) => a.prop))], error };
 }
 
+/**
+ * The entity of the card being edited, told apart as a fresh pick is: an
+ * account with its platform beside the handle. Null for a new card.
+ */
+export function cardEntity(attrs: Attrs | null, entities: Map<string, Entity> | undefined): PickedEntity | null {
+  const known = attrs && entities?.get(attrs.entityId);
+  return known ? pickedEntity(known) : null;
+}
+
+/**
+ * What the picker shows: the person's pick, else the card's entity. The
+ * preview may load, or reach a card just added, after the form opens, so the
+ * card's entity is read again on each render rather than once.
+ */
+export function formEntity(
+  picked: PickedEntity | null,
+  attrs: Attrs | null,
+  entities: Map<string, Entity> | undefined,
+): PickedEntity | null {
+  return picked ?? cardEntity(attrs, entities);
+}
+
 export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormProps<Attrs>) {
   const { preview } = useReportView();
-  const [entity, setEntity] = useState<PickedEntity | null>(() => {
-    const known = attrs && preview?.data.entity.get(attrs.entityId);
-    return known ? { id: known.id, label: known.label, type: known.type } : null;
-  });
+  const [picked, setPicked] = useState<PickedEntity | null>(null);
+  const entity = formEntity(picked, attrs, preview?.data.entity);
   const [chosen, setChosen] = useState<string[] | null>(attrs?.fields ?? null);
   const { props, error } = useAcceptedProps(investigationId, entity?.id);
   const all = [...new Set([...(chosen ?? []), ...props])];
@@ -46,7 +66,7 @@ export function EntityCardForm({ attrs, investigationId, onSubmit }: NodeFormPro
         <EntityPicker
           value={entity}
           onChange={(next) => {
-            setEntity(next);
+            setPicked(next);
             setChosen(null);
           }}
           investigationId={investigationId}
