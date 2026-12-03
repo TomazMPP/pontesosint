@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MergeCard } from "@/agent/types";
-import { machineProposed, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
+import { machineNote, machineProposed, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
 
 const card: MergeCard = {
   a: "Ana Souza",
@@ -67,5 +67,11 @@ describe("signalLine", () => {
   it("knows a pair the agent proposed", () => {
     expect(machineProposed(card)).toBe(true);
     expect(machineProposed({ ...card, proposedBy: "user" })).toBe(false);
+  });
+
+  it("says the agent text may be among the signals, not that all of it is", () => {
+    // Computed signals and the ones the person adds sit on the same pair.
+    expect(machineNote(card)).toBe("O agente propôs o par, e parte do texto dos sinais pode ser dele.");
+    expect(machineNote({ ...card, proposedBy: "user" })).toBeNull();
   });
 });

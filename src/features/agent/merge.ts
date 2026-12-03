@@ -63,3 +63,10 @@ export const MERGE_WARNING =
   "Nome de usuário igual não prova que é a mesma pessoa.";
 
 export const machineProposed = (card: MergeCard) => card.proposedBy?.startsWith("agent") ?? false;
+
+/**
+ * Said when the agent proposed the pair. A signal has no author: some were
+ * computed by our code or added by the person, so only "may be" holds.
+ */
+export const machineNote = (card: MergeCard): string | null =>
+  machineProposed(card) ? "O agente propôs o par, e parte do texto dos sinais pode ser dele." : null;

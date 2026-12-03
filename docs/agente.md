@@ -713,8 +713,9 @@ O pedido de união tem um cartão próprio: o que se une a quê, qual registro r
 pelo grupo, quem mais entra, o nível e a probabilidade, os sinais a favor e contra
 com as evidências citadas, e um aviso de que unir não apaga nada e de que nome de
 usuário igual não prova que é a mesma pessoa. Quando o agente propôs o par, o
-cartão diz que o texto dos sinais é dele. O antes e depois do diálogo nativo fica
-num bloco que abre.
+cartão diz que parte do texto dos sinais pode ser dele: um sinal não guarda quem o
+escreveu, e o par também traz os que o nosso código calcula e os que a pessoa
+acrescenta. O antes e depois do diálogo nativo fica num bloco que abre.
 
 ## 8. Defesa contra prompt injection
 

@@ -16,7 +16,7 @@ import type { Approval, ApprovalDecision, ApprovalPayload } from "@/repo/approva
 import { Caption, Disclosure, Verbatim } from "./bits";
 import { diffRows } from "./diff";
 import { APPROVAL_STATUS, editableFields, egressPayload, fieldLabel, pretty, WHY } from "./format";
-import { machineProposed, MERGE_WARNING, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
+import { machineNote, MERGE_WARNING, mergeRows, shownTier, signalLine, tierOptions } from "./merge";
 import { loadRunner } from "./runtime";
 import { registry } from "./tools";
 
@@ -186,6 +186,7 @@ function Request({
 
 /** What a merge joins, the signals on both sides and a warning, apart from the before and after. */
 function Merge({ card, tier }: { card: MergeCard; tier: string }) {
+  const note = machineNote(card);
   return (
     <>
       <Section title="O que se une">
@@ -219,9 +220,7 @@ function Merge({ card, tier }: { card: MergeCard; tier: string }) {
           </ul>
         </Section>
       )}
-      {machineProposed(card) && (
-        <p className="text-xs text-muted-foreground">O agente propôs o par: os detalhes dos sinais são texto dele.</p>
-      )}
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <p role="note" className="rounded-md bg-warning/14 px-2.5 py-2 text-xs text-warning">
         {MERGE_WARNING}
       </p>
