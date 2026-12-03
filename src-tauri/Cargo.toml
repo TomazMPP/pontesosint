@@ -41,11 +41,13 @@ typst-as-lib = { version = "0.18.0", default-features = false }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# No `panic = "abort"`: a panic in Typst (or any blocking task) must become
+# an error for that command, not end the app. reports.rs refuses to build
+# without unwinding.
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
 
 [dev-dependencies]

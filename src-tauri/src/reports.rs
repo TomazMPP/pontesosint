@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
 use typst::foundations::{Datetime, Smart};
 use typst_as_lib::{TypstEngine, TypstTemplateMainFile};
 use typst_layout::PagedDocument;
@@ -18,6 +17,7 @@ use url::Url;
 
 use crate::commands::AppState;
 use crate::error::{AppError, AppResult};
+use crate::save::{self, Export};
 use crate::vault::{StoredBlob, Vault};
 
 const TEMPLATE: &str = include_str!("../resources/report/report.typ");
@@ -315,13 +315,22 @@ fn render(report: &Report, vault: &Vault) -> AppResult<Vec<u8>> {
         timestamp: Some(Timestamp::new_utc(date)),
         ..Default::default()
     };
-    let build = move || {
+    on_big_stack(move || {
         let document = compile(&files)?;
         typst_pdf::pdf(&document, &options).map_err(|e| invalid(&format!("o Typst não gerou o PDF ({e:?})")))
-    };
+    })
+}
+
+// A panic inside Typst must reach `on_big_stack` as an error. With
+// `panic = "abort"` it would end the app instead.
+const _: () = assert!(cfg!(panic = "unwind"), "reports need panic = \"unwind\" to survive a Typst panic");
+
+/// Runs `f` on a thread with a stack deep enough for Typst. A panic there ends
+/// only that thread and comes back as an error.
+fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     std::thread::Builder::new()
         .stack_size(STACK_BYTES)
-        .spawn(build)?
+        .spawn(f)?
         .join()
         .map_err(|_| invalid("o Typst parou no meio"))?
 }
@@ -344,34 +353,18 @@ impl TextFormat {
     }
 }
 
-fn file_name(name: &str, extension: &str) -> String {
-    let safe: String = name
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .take(120)
-        .collect();
-    let safe = safe.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    format!("{}.{extension}", if safe.is_empty() { "relatorio" } else { safe })
-}
-
-/// Asks where to save, writes the file and keeps a copy in the vault. The path
-/// comes from the native dialog only. `None` when the person cancelled.
-fn save(app: &AppHandle, bytes: &[u8], name: &str, extension: &str) -> AppResult<Option<StoredBlob>> {
-    let dialog = app.dialog().file().add_filter(extension.to_uppercase(), &[extension]);
-    let Some(dest) = dialog.set_file_name(file_name(name, extension)).blocking_save_file() else {
-        return Ok(None);
-    };
-    let path = dest.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
-    let blob = app.state::<AppState>().vault.put(bytes)?;
-    std::fs::write(path, bytes)?;
-    Ok(Some(blob))
+/// Asks where to save, writes the file and keeps a copy in the vault, through
+/// the one save helper. `None` when the person cancelled.
+fn save_report(app: &AppHandle, bytes: &[u8], name: &str, extension: &str) -> AppResult<Option<StoredBlob>> {
+    let export = Export::new(name, extension, "relatorio")?;
+    save::save(app, &export, bytes, || app.state::<AppState>().vault.put(bytes))
 }
 
 #[tauri::command]
 pub async fn report_export_pdf(app: AppHandle, report: Report, filename: String) -> AppResult<Option<StoredBlob>> {
     tauri::async_runtime::spawn_blocking(move || {
         let pdf = render(&report, &app.state::<AppState>().vault)?;
-        save(&app, &pdf, &filename, "pdf")
+        save_report(&app, &pdf, &filename, "pdf")
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
@@ -384,7 +377,7 @@ pub async fn report_save_file(
     format: TextFormat,
     filename: String,
 ) -> AppResult<Option<StoredBlob>> {
-    tauri::async_runtime::spawn_blocking(move || save(&app, text.as_bytes(), &filename, format.extension()))
+    tauri::async_runtime::spawn_blocking(move || save_report(&app, text.as_bytes(), &filename, format.extension()))
         .await
         .map_err(|e| AppError::msg(format!("task failed: {e}")))?
 }
@@ -764,18 +757,17 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_in_typst_is_an_error() {
+        let stopped = on_big_stack(|| -> AppResult<()> { panic!("typst bug") });
+        assert!(stopped.unwrap_err().to_string().contains("parou no meio"));
+        assert_eq!(on_big_stack(|| Ok(1)).unwrap(), 1);
+    }
+
+    #[test]
     fn reads_only_the_dates_the_app_writes() {
         assert!(parse_date("2026-12-02T10:05:59.000Z").is_some());
         for date in ["2026-12-02", "2026-12-02T10:05:59Z", "2026-13-02T10:05:59.000Z", "2026-12-02T10:05:59.00é", ""] {
             assert!(parse_date(date).is_none(), "{date}");
         }
-    }
-
-    #[test]
-    fn file_names_hold_no_path() {
-        assert_eq!(file_name("Perfil-Ana-v1", "pdf"), "Perfil-Ana-v1.pdf");
-        assert_eq!(file_name("../..\\C:a\n", "md"), "Ca.md");
-        assert_eq!(file_name(" .. ", "html"), "relatorio.html");
-        assert_eq!(file_name(&"é".repeat(500), "pdf").chars().count(), 124);
     }
 }

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value as Json;
 use tauri::ipc::{Channel, InvokeResponseBody, Response};
@@ -16,7 +17,7 @@ use tokio::sync::watch;
 
 use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
-use crate::egress::{Egress, Runs, ToolCall};
+use crate::egress::{self, Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
 use crate::llm::{self, LlmResponseMeta};
@@ -278,6 +279,8 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (_slot, _) = take_scan_slot(&state)?;
+        let ready = |live: &Connection| egress::ready_for_restore(live, &state.runs);
+        state.db.with_conn(|live| ready(live))?;
         let Some(picked) = app.dialog().file().set_title("Escolha a pasta do backup").blocking_pick_folder() else {
             return Ok(None);
         };
@@ -304,7 +307,9 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
         if !confirmed {
             return Ok(None);
         }
-        backup::restore(&state.db, &state.vault, &state.data_dir, &dir).map(Some)
+        // The agent may start while the dialogs are open or the backup is
+        // staged, so the restore checks again under the lock of the swap.
+        backup::restore(&state.db, &state.vault, &state.data_dir, &dir, ready).map(Some)
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
