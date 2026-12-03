@@ -184,8 +184,19 @@ Regras da fronteira:
   texto mais longo guarda o começo e o fim, com `[…]` entre eles, para que o
   aviso ou o lembrete do fim continue no diálogo. Nenhum corte parte um
   marcador. Título, texto e botão passam por isso; a restauração de backup
-  mostra a data e a versão lidas do manifesto pelo mesmo `visible`. Status:
-  implementado.
+  mostra a data e a versão lidas do manifesto pelo mesmo `visible`.
+  O botão de cancelar se chama "Cancelar" (`CANCEL_LABEL`). O plugin de
+  diálogo devolve esse botão, o Esc e o fechar da janela como "Cancelar", e
+  conta como "sim" um resultado igual ao rótulo de confirmar. Por isso
+  `confirm_button_label` recusa um rótulo de confirmar que, já escrito e
+  cortado em 40, diga "Cancelar" em qualquer caixa ou com espaços em volta.
+  O comando falha com "O botão de confirmar não pode se chamar Cancelar." e
+  nada é confirmado. Só o nosso código escolhe rótulos, então a recusa
+  aponta um erro a corrigir. Um teste em `commands.rs` confere a regra.
+  Antes do diálogo, o agente já corta a mensagem com `clip()`, de
+  `src/lib/confirm.ts`: a mesma conta de `quote()`, sem partir marcador nem
+  caractere, com teste em `confirm.test.ts` ([agente.md](agente.md),
+  seção 7). Status: implementado.
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
@@ -240,7 +251,9 @@ src/
     *.test.ts              testes sobre o MemoryDriver (better-sqlite3), que
                            aplica as migrações de src-tauri/migrations
   agent/                   loop (runner.ts), provedores (providers/), ferramentas
-                           (tools/, registry.ts), política de rede, preços, prompt
+                           (tools/, registry.ts), política de rede, preços, prompt,
+                           decisão dos pedidos (decide.ts), números pt-BR
+                           (numbers.ts)
   lib/
     db/                    driver.ts, tauri-driver.ts, index.ts, events.ts,
                            browser-driver.ts, demo-seed.ts, testing.ts
