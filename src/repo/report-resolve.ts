@@ -3,6 +3,7 @@ import type { SqlDriver } from "@/lib/db/driver";
 import {
   ACCOUNT_STATUS_LABEL,
   ENTITY_TYPE_LABEL,
+  entityName,
   EVIDENCE_KIND_LABEL,
   ORIGIN_LABEL,
   propLabel,
@@ -94,17 +95,19 @@ export function attributeValue(a: Pick<Attribute, "prop" | "value">): string {
   return a.prop === "account_status" ? (ACCOUNT_STATUS_LABEL[a.value as AccountStatus] ?? a.value) : a.value;
 }
 
-function entityName(data: ReportData, id: string): string {
-  return data.entity.get(id)?.label ?? "entidade não encontrada";
+/** An account also says its platform: two accounts often share a handle. */
+function nameOf(data: ReportData, id: string): string {
+  const entity = data.entity.get(id);
+  return entity ? entityName(entity) : "entidade não encontrada";
 }
 
 function attributeText(data: ReportData, a: Attribute): string {
-  return `${entityName(data, a.entity_id)}, ${propLabel(a.prop)}: ${attributeValue(a)}`;
+  return `${nameOf(data, a.entity_id)}, ${propLabel(a.prop)}: ${attributeValue(a)}`;
 }
 
 function relationText(data: ReportData, r: Relation): string {
   const verb = r.label ?? relationLabel(r.type);
-  return `${entityName(data, r.source_id)} ${verb} ${entityName(data, r.target_id)}`;
+  return `${nameOf(data, r.source_id)} ${verb} ${nameOf(data, r.target_id)}`;
 }
 
 export interface StatementView {
@@ -223,7 +226,7 @@ function entityCard(scope: Scope, node: EntityCardNode): IRBlock[] {
   const title: IRBlock = {
     type: "heading",
     level: 1,
-    inlines: [plain(`${entity.label} (${kind})`)],
+    inlines: [plain(`${entityName(entity)} (${kind})`)],
   };
   const rows = (scope.data.cards.get(entity.id) ?? []).filter((a) => node.attrs.fields.includes(a.prop));
   if (rows.length === 0) return [title, { type: "paragraph", inlines: [plain("Nenhum atributo aceito.")] }];
@@ -278,7 +281,7 @@ export function timelineEvent(data: ReportData, item: TimelineItem): TimelineEve
   if (!row) return null;
   const date = typeof row.data.date === "string" ? row.data.date : null;
   const origin = [plain(`${ORIGIN_TEXT[row.origin]}, ${REVIEW_TEXT[row.review_state]}`)];
-  return { date, text: row.label, status: [], origin, ref: null };
+  return { date, text: entityName(row), status: [], origin, ref: null };
 }
 
 function isDate(value: string): boolean {

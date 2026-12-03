@@ -16,6 +16,7 @@ import { toMarkdown } from "@/domain/report/markdown";
 import { insertStmt, newId, type Ctx } from "./core";
 import { createEntity } from "./entities";
 import { cite, createEvidence, deleteEvidence, setSourceReliability } from "./evidence";
+import { addSignal, proposeMatch } from "./matches";
 import { createNote, deleteNote, reviewNote } from "./notes";
 import { buildInitialDoc } from "./report-initial";
 import { ORIGIN_TEXT, resolveReport, REVIEW_TEXT } from "./report-resolve";
@@ -192,14 +193,25 @@ describe("validator: what it warns about", () => {
     await retractAttribute(f.user, backed.id, "engano");
     expect(await codes(sections)).toEqual(["warning:wmn_only_account"]);
   });
+
+  it("names the WhatsMyName-only account with its platform", async () => {
+    const { owns, capture } = await wmnAccount("github");
+    const sections = {
+      identities: [para(words("Conta"), cites(capture.id, { table: "relation", id: owns.id }))],
+    };
+    expect((await issues(sections)).map((i) => i.message)).toEqual([
+      'A conta "ana@exemplo (GitHub)" só tem o WhatsMyName como base; deixe em "Pontos não confirmados"',
+    ]);
+  });
 });
 
 /** An account that a WhatsMyName run found, linked by a person to the subject. */
-async function wmnAccount() {
+async function wmnAccount(platform?: string) {
   const tool = await wmnRun(f.db, f.investigation.id);
   const { entity: account } = await createEntity(tool, {
     type: "account",
     label: "ana@exemplo",
+    data: platform === undefined ? undefined : { platform },
     investigationId: f.investigation.id,
   });
   const capture = await createEvidence(tool, {
@@ -444,6 +456,12 @@ describe("first document", () => {
     expect((await resolve(doc)).attributions).toEqual([WMN_ATTRIBUTION]);
   });
 
+  it("names a WhatsMyName-only account with its platform in the first draft", async () => {
+    await wmnAccount("github");
+    const doc = await build();
+    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo (GitHub): a única base é o WhatsMyName.");
+  });
+
   it("shows identity comparisons with the signals for and against", async () => {
     const { entity: other } = await createEntity(f.user, {
       type: "person",
@@ -477,6 +495,62 @@ describe("first document", () => {
     const doc = await build();
     expect(textOf(doc, "identities")).toMatch(/Comparações de identidade\n.*\nA favor, username exact\. \nContra, other city\. /);
     expect(textOf(doc, "inconsistencies")).toContain("Sinal contra");
+  });
+
+  it("says which signals a machine reported, as the review does", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    const pair = { aId: f.ana.id, bId: other.id };
+    await proposeMatch(agent, { ...pair, signals: [{ direction: "for", strength: "medium", detail: "Mesma foto" }] });
+    await addSignal(agent, pair, { direction: "against", strength: "weak", detail: "Mora longe", signal: "other_city" });
+    const doc = await build();
+    const identities = textOf(doc, "identities");
+    expect(identities).toContain("A favor, relatado pelo agente: Mesma foto.");
+    expect(identities).toContain("Contra, other city, relatado pelo agente: Mora longe.");
+    expect(identities).not.toContain("manual");
+    expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, other city, relatado pelo agente/);
+  });
+
+  it("keeps naming a person's own signal by its kind", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    await addSignal(f.user, { aId: f.ana.id, bId: other.id }, { direction: "for", strength: "strong", detail: "Ela confirmou" });
+    expect(textOf(await build(), "identities")).toContain("A favor, manual: Ela confirmou.");
+  });
+
+  it("names each account with its platform, in the draft and the report", async () => {
+    const account = async (platform: string) => {
+      const { entity } = await createEntity(f.user, {
+        type: "account",
+        label: "@ana",
+        data: { platform },
+        investigationId: f.investigation.id,
+      });
+      await addRelation(f.user, {
+        sourceId: f.ana.id,
+        targetId: entity.id,
+        type: "owns_account",
+        investigationId: f.investigation.id,
+        evidenceIds: [f.page.id],
+      });
+      return entity;
+    };
+    const github = await account("github");
+    await account("gitlab");
+    const doc = await build();
+    const identities = textOf(doc, "identities");
+    expect(identities).toContain("@ana (GitHub)");
+    expect(identities).toContain("@ana (GitLab)");
+    const card: BlockNode = { type: "entityCard", attrs: { entityId: github.id, fields: [] } };
+    const ir = await resolve(docWith(f.investigation.id, { profile: [card] }));
+    expect(blocksOf(ir, "profile")[0]).toMatchObject({ inlines: [{ text: "@ana (GitHub) (conta)" }] });
+    expect(JSON.stringify(await resolve(doc))).toContain("Ana possui a conta @ana (GitLab)");
   });
 
   it("carries hypotheses from the notes", async () => {

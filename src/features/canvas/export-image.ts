@@ -66,7 +66,7 @@ export async function reportPicture(bounds: Rect): Promise<{ bytes: Uint8Array; 
 
 async function render(format: ImageFormat, { width, height, viewport: { x, y, zoom } }: Framing): Promise<Uint8Array> {
   const viewport = document.querySelector<HTMLElement>(".react-flow__viewport");
-  if (!viewport) throw new Error("Abra a vista Canvas para fazer a imagem.");
+  if (!viewport) throw new Error("Abra a vista Canvas para gerar a imagem.");
 
   const options = {
     width,

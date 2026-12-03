@@ -1,6 +1,6 @@
 /** The citation rule of reports (docs/relatorios.md, section 6). */
 import type { SqlDriver } from "@/lib/db/driver";
-import type { StatementBase } from "@/domain/model";
+import { entityName, type StatementBase } from "@/domain/model";
 import {
   inlineText,
   NOTHING_TO_REPORT,
@@ -177,7 +177,8 @@ async function checkIdentities(db: SqlDriver, scope: Scope, doc: ReportDoc) {
   scope.section = "identities";
   scope.path = [index];
   for (const id of await wmnOnlyAccounts(db, ids)) {
-    const label = scope.data.entity.get(id)?.label ?? id;
+    const account = scope.data.entity.get(id);
+    const label = account ? entityName(account) : id;
     const message = `A conta "${label}" só tem o WhatsMyName como base; deixe em "${SECTION_LABEL.unconfirmed}"`;
     add(scope, "warning", "wmn_only_account", message);
   }

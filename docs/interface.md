@@ -506,17 +506,30 @@ similares ([agente.md](agente.md), seção 7).
    botão torna ativa a investigação dela (ou a base global, se a sessão não tem
    investigação), e a dica diz isso. Só uma investigação aberta pode ser a
    ativa: para uma sessão de investigação encerrada, arquivada ou excluída, o
-   bloco diz isso no lugar do botão, e o pedido se decide na própria aba.
-4. Teclado e foco: os cartões seguem a ordem de tabulação, sem atalhos de uma
-   tecla, porque aprovar pode enviar dados para fora da máquina. Decidido um
-   pedido aqui, o foco vai para o cartão seguinte (o cartão, não o botão
-   Aprovar), e uma linha de status diz se foi aprovado, rejeitado ou expirou. Um
-   pedido decidido no painel não move o foco. O segundo clique de um clique
-   duplo não age sobre o cartão que tomou o lugar do decidido. O item da
-   lista não tem nome próprio: o leitor de tela anuncia só o do cartão
-   ("Pedido do agente: …"), uma vez.
-5. Vazia, a aba explica quando um pedido aparece e oferece "Abrir o agente".
-6. Os pedidos à espera entram no selo da sidebar (seção 2.2).
+   bloco diz isso no lugar do botão, e o pedido só pode ser rejeitado ali. O
+   cartão mostra a mesma nota ao lado de um Aprovar desligado (o leitor de
+   tela a lê como descrição do botão) e esconde Editar: a nota diz reabrir a
+   investigação (ou restaurá-la, se foi excluída) para aprovar. O app recusa
+   aprovar nesses casos (`closedCaseOfRun`), então a nota aparece exatamente
+   onde aprovar falharia. Se a investigação nem existe mais, a nota só diz
+   para rejeitar.
+4. Uma decisão por pedido, somando o painel e esta aba: o mesmo pedido pode
+   estar aberto nos dois. Repetir a mesma decisão, com a mesma nota e a mesma
+   edição, enquanto ela corre (clique duplo, Enter, o mesmo botão na outra
+   tela) se junta à que está em curso, sem um segundo diálogo nativo; uma
+   decisão diferente, ou a mesma com outra nota ou outra edição, é recusada
+   com "Este pedido já está sendo decidido.".
+5. Teclado e foco: os botões dos cartões seguem a ordem de tabulação, sem
+   atalhos de uma tecla, porque aprovar pode enviar dados para fora da
+   máquina. Decidido um pedido aqui, o foco vai para o cartão seguinte (o
+   cartão, não o botão Aprovar), e uma linha de status diz se foi aprovado,
+   rejeitado ou expirou. Um pedido decidido no painel não move o foco. O
+   segundo clique de um clique duplo não age sobre o cartão que tomou o lugar
+   do decidido. Quem recebe o foco é o próprio cartão (`article`, fora da
+   ordem de tabulação), que tem nome: o leitor de tela anuncia "Pedido do
+   agente: …", uma vez. O item da lista não tem nome próprio.
+6. Vazia, a aba explica quando um pedido aparece e oferece "Abrir o agente".
+7. Os pedidos à espera entram no selo da sidebar (seção 2.2).
 
 Regra do escopo, citada como está:
 
