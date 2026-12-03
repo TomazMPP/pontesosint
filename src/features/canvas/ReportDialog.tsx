@@ -18,6 +18,7 @@ import { ReadError, Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { canvasRoot } from "./commands";
+import { draftOptions } from "./report-options";
 
 export function ReportDialog({
   investigationId,
@@ -81,7 +82,7 @@ export function ReportDialog({
               setChosen(id);
               setProblem(null);
             }}
-            options={drafts.map((r) => ({ value: r.id, label: r.title }))}
+            options={draftOptions(drafts)}
             placeholder="Escolher relatório"
           />
         </Field>

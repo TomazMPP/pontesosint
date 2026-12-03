@@ -327,8 +327,10 @@ gerada pelo webview.
 - No canvas, o botão Exportar abre um menu com "Exportar arquivo…" e "Inserir
   em relatório…". O segundo lista os rascunhos não excluídos da mesma
   investigação; o usuário escolhe um (se houver só um, ele já vem escolhido) e
-  a legenda, que começa com o nome do canvas. Sem rascunho, o diálogo diz para
-  criar um em Relatórios.
+  a legenda, que começa com o nome do canvas. Rascunhos de título igual (todo
+  relatório novo começa como "Relatório: <investigação>") mostram também
+  quando mudaram pela última vez. Sem rascunho, o diálogo diz para criar um em
+  Relatórios.
 - A imagem sai da vista Canvas pela mesma rotina da exportação
   ([canvas.md](canvas.md), seção 9), sem seleção. O lado maior vai até
   1.600 px (o PNG tem o dobro de pixels, até 10,24 megapixels), para que um PDF
