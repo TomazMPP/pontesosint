@@ -932,8 +932,12 @@ Aceite (roadmap): o log mostra exatamente o que foi enviado ao provedor.
 ## 12. Controle do run
 
 Status: implementado em `src/agent/runner.ts` e no painel (parar, retomar, estender,
-editar o plano). `recover()` roda quando o painel ou um cartão de aprovação carrega o
-runtime, não na abertura do app. Não há exclusão de sessão.
+editar o plano). `recover()` roda uma vez, quando o runtime carrega. Na abertura do
+app, `src/app/shell/use-agent-recovery.ts` pergunta à base se ficou um run `running`
+ou uma varredura do agente aberta (`agentLeftOpen` em `src/app/agent-recovery.ts`);
+só então, depois da primeira pintura, carrega o runtime e fecha as varreduras
+órfãs. Se o painel ou um cartão de aprovação carregar o runtime antes, a
+recuperação roda ali. Não há exclusão de sessão.
 
 - **Cancelar.** `cancel` dispara o `AbortController`, que aborta o
   stream, chama `llm_cancel(run_id)` no Rust e sinaliza as ferramentas em

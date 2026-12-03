@@ -22,8 +22,10 @@ export function Workspace() {
   const showIn = usePanel((s) => s.show);
   const show = (next: string | undefined) => showIn(scope, next);
 
-  // Loading it also closes the runs that a process that is gone left open.
-  // A failure shows when the person acts.
+  // Loads the runtime before the person acts. The runs a closed window left
+  // open are recovered from the start of the app (src/app/shell/use-agent-recovery.ts);
+  // whichever loads the runtime first recovers them, once. A failure shows
+  // when the person acts.
   useEffect(() => {
     loadRunner().catch(() => {});
   }, []);
