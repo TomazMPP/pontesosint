@@ -713,9 +713,9 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    fechar, a aprovação fica `pending` e o run segue quando ela for decidida.
 6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
    instante continua decidida, mas nada dela é executado.
-7. Investigação que não está aberta: nada que o agente pediu roda nela. Aberta é
-   ativa ou pausada e não excluída, como na barra lateral (`closedCaseOfRun` em
-   `src/repo/agent.ts`).
+7. Investigação que não está aberta: nada que pede aprovação é aprovado nem
+   executado nela. Aberta é ativa ou pausada e não excluída, como na barra lateral
+   (`closedCaseOfRun` em `src/repo/agent.ts`).
    - Aprovar um pedido de investigação encerrada, arquivada ou excluída é recusado
      antes do diálogo nativo, e o pedido continua pendente. A mensagem diz o que
      fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar.
@@ -725,6 +725,11 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    - Se a investigação fechar depois do "sim" e antes da execução, a ação não roda
      e o modelo recebe "A investigação desta sessão não está aberta. Nada foi
      feito."
+   - A regra vale só para o que pede aprovação. Um run que já está rodando quando a
+     investigação fecha não é interrompido: as leituras (R0 e R1) e as escritas W1,
+     que entram sempre pendentes, seguem até o run terminar ou ser cancelado.
+     `AgentRunner.resume` também não olha a investigação; só o painel o oferece, e o
+     painel não lista sessões de investigação fechada.
 
 Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
 aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
