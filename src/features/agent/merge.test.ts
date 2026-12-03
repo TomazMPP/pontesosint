@@ -73,9 +73,8 @@ describe("signalLine", () => {
     expect(line({ reported_by: "tool:wmn" })).toBe("Relatado por uma ferramenta");
     // A kind the comparison computes is never the agent's: what it reports is kept as manual (signalFrom).
     expect(line({ reported_by: "agent:r1" })).toBe("Relatado pelo agente");
-    // The comparison's own kinds are named by their kind, by nobody or by the person who closed the pair.
+    // The comparison's own kinds have no reporter, even on a pair a person closed (matches.test.ts).
     expect(line({ signal: "same_avatar" })).toBe("Mesmo avatar");
-    expect(line({ signal: "same_avatar", reported_by: "user" })).toBe("Mesmo avatar");
   });
 
   it("knows a pair the agent proposed", () => {
