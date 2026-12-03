@@ -126,16 +126,40 @@ Regras da fronteira:
   `vault_export`, `export_save`, `report_export_pdf`, `report_save_file`,
   `backup_create`, `backup_restore`, `investigation_export`). Os arquivos
   salvos passam todos por `save.rs`: o webview só sugere um nome e uma das
-  extensões conhecidas ou, no `vault_export`, o nome com que o arquivo entrou.
-  `safe_name` tira do nome sugerido separadores de caminho, caracteres de
-  controle e reservados, e também os invisíveis: controles de direção do
+  extensões conhecidas ou, no `vault_export`, um nome para o arquivo do
+  cofre. `safe_name` tira do nome sugerido separadores de caminho, caracteres
+  de controle e reservados, e também os invisíveis: controles de direção do
   texto (bidi), caracteres de largura zero, de preenchimento e de tag, e os
   outros que o Unicode manda desenhar como nada. Assim `foto<RLO>gpj.exe`
-  não aparece como `fotoexe.jpg` no diálogo nem no disco.
+  não aparece como `fotoexe.jpg` no diálogo nem no disco. Também junta cada
+  sequência de espaços num espaço só, para que `fatura.pdf      .hta` não
+  esconda o `.hta` no fim da caixa do diálogo, e tira pontos e espaços das
+  pontas (os do fim o Windows tiraria ao salvar).
+  No `vault_export` o nome pode vir de texto de fora (título de página, URL,
+  nome de usuário). O Rust lê as linhas de `evidence` daquele arquivo,
+  removidas inclusive (`save::stored`), e confere a extensão do nome com o
+  mime gravado. Se não combinar, ou se for uma extensão que o Windows executa
+  (`.exe`, `.hta`, `.lnk`, `.js`, Office com macro e as outras da lista
+  `EXECUTABLE`), acrescenta a extensão do mime (`vault::extension_for`) ou
+  `.bin`: uma página HTML com título `fatura.hta` sai como
+  `fatura.hta.html`. A exceção é o arquivo que a pessoa importou (soltou na
+  janela ou escolheu no diálogo, linha com `origin = 'user'`) com aquele
+  nome e sem mime que diga outra coisa: ele sai com o nome com que entrou,
+  mesmo executável, porque o mime dele veio do próprio nome. No webview,
+  `exportName` (`src/features/evidence/view.ts`) já sugere a extensão do mime
+  para o que não tem nome de arquivo; o Rust confere de novo.
   Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
   `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
   ele só quantos chegaram e chama `vault_import_dropped`. Status:
   implementado.
+- `native_confirm` faz a pergunta num diálogo nativo. O texto pode trazer o
+  que veio de fora (título de evidência, trecho de uma afirmação do agente,
+  nome de entidade, título de fonte), então o Rust escreve cada caractere de
+  controle ou invisível como `[U+XXXX]` antes de cortar no tamanho máximo:
+  um controle bidi não reordena a frase e nada some da vista. Quebras de
+  linha e tabulação ficam. Título, texto e botão passam por isso; a
+  restauração de backup faz o mesmo com a data e a versão lidas do
+  manifesto. Status: implementado.
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
@@ -207,7 +231,8 @@ src-tauri/
                            comandos; testes que conferem comandos e capability
     commands.rs            comandos IPC
     db.rs                  conexão, PRAGMAs, migrações, authorizer, testes
-    vault.rs               cofre endereçado por conteúdo, testes
+    vault.rs               cofre endereçado por conteúdo, mime e extensão,
+                           testes
     secrets.rs             keychain
     egress.rs              saída do agente: execução em andamento, orçamento,
                            só-local por investigação, log em agent_egress,
@@ -224,7 +249,8 @@ src-tauri/
                            agent_egress
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
     save.rs                diálogo de salvar comum a export_save, vault_export
-                           e relatórios
+                           e relatórios; limpa o nome e confere a extensão
+                           de um arquivo do cofre com o mime gravado
     export.rs              uma investigação como pasta aberta, com SHA256SUMS
     backup.rs              backup e restauração do banco e do cofre
     testing.rs             só nos testes: pasta de dados e servidores locais
