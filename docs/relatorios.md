@@ -106,11 +106,13 @@ Como o documento inicial nomeia:
   linha do tempo e no aviso do WhatsMyName no validador.
 - O título do cartão de entidade diz o nome e, num só parêntese, o tipo e,
   se a entidade não está aceita, o estado de revisão: "Ana (pessoa)", "Ana
-  (pessoa, pendente de revisão)". Numa conta, a plataforma entra no mesmo parêntese,
-  logo depois do tipo: "@ana (conta, GitHub)", nunca "@ana (GitHub) (conta)".
-  A regra de quando a plataforma aparece é a de `entityName`. No editor, o
-  formulário do cartão mostra a conta já escolhida com a plataforma ao lado,
-  ao abrir e depois de trocar.
+  (pessoa, pendente de revisão)". Numa conta, a plataforma entra no mesmo
+  parêntese, logo depois do tipo: "@ana (conta, GitHub)", nunca "@ana
+  (GitHub) (conta)". A regra de quando a plataforma aparece é a de
+  `entityName`. No editor, o formulário do cartão mostra a conta já escolhida
+  com a plataforma ao lado, ao abrir e depois de trocar. Aberto antes de o
+  texto ser lido de novo, como logo depois de inserir o cartão, o formulário
+  mostra a conta assim que a leitura chega.
 - Cada sinal de uma comparação de identidade sai com o nome que a Revisão
   mostra (`signalName` em `src/domain/signals.ts`, a mesma lista de nomes),
   com a inicial minúscula no meio da frase; sigla fica como está: "A favor,
@@ -119,13 +121,17 @@ Como o documento inicial nomeia:
   registrado por uma pessoa, guardado como `manual`, sai como "registrado à
   mão" ("A favor, registrado à mão: …").
 - Se uma máquina relatou o sinal, o nome diz quem relatou, como na Revisão:
-  "relatado pelo agente" ou "relatado por uma ferramenta". Um sinal com tipo
-  leva o nome antes ("Contra, localizações diferentes, relatado pelo agente:
-  …"); o sinal sem tipo, guardado como `manual`, diz só quem relatou ("A
-  favor, relatado pelo agente: …"). Quem relatou vem do `audit_log` do
-  julgamento, não do sinal, e é lido por `signalReporters` em
-  `src/repo/matches.ts`, o mesmo leitor da Revisão. Sinal que o motor grava ao
-  decidir não tem quem relatou e sai só pelo nome.
+  "relatado pelo agente" ou "relatado por uma ferramenta". Um tipo que só a
+  comparação produz, como `same_username` ou `location_conflict`, é guardado
+  como `manual` quando alguém o relata (`signalFrom` em
+  `src/repo/matches.ts`), e o sinal `manual` diz só quem relatou ("A favor,
+  relatado pelo agente: …"). O agente só manda `same_username` ou um sinal
+  sem tipo, então todo sinal dele sai assim hoje.
+  Um tipo fora dessa lista levaria o nome antes ("Contra, other city,
+  relatado por uma ferramenta: …"), mas nenhuma máquina relata um hoje.
+  Quem relatou vem do `audit_log` do julgamento, não do sinal, e é lido por
+  `signalReporters` em `src/repo/matches.ts`, o mesmo leitor da Revisão.
+  Sinal que o motor grava ao decidir não tem quem relatou e sai só pelo nome.
 
 Partes extras, sugeridas pela pesquisa ([pesquisa/reports-editor.md](pesquisa/reports-editor.md)):
 

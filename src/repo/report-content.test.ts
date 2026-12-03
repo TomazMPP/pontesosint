@@ -543,6 +543,26 @@ describe("first document", () => {
     expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, other city, relatado pelo agente/);
   });
 
+  it("names a computed kind a machine reported by who reported it alone", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    const pair = { aId: f.ana.id, bId: other.id };
+    await proposeMatch(agent, { ...pair, signals: [{ direction: "for", strength: "medium", detail: "Mesma foto" }] });
+    // Only the comparison of two records produces this kind; reported, it is stored as manual.
+    await addSignal(agent, pair, {
+      direction: "against",
+      strength: "weak",
+      detail: "Mora longe",
+      signal: "location_conflict",
+    });
+    const identities = textOf(await build(), "identities");
+    expect(identities).toContain("Contra, relatado pelo agente: Mora longe.");
+    expect(identities).not.toContain("localizações diferentes");
+  });
+
   it("names a person's own signal as the review does", async () => {
     const { entity: other } = await createEntity(f.user, {
       type: "person",
