@@ -153,12 +153,12 @@ export function ApprovalsTab() {
             <section key={group.sessionId} aria-label={`Pedidos da sessão ${group.sessionTitle}`}>
               <SessionHeading group={group} />
               <ul className="flex max-w-3xl flex-col gap-3 px-6 pt-3">
+                {/* No name on the item: the card inside is named, and two names would be read twice. */}
                 {group.approvals.map((approval) => (
                   <li
                     key={approval.id}
                     data-approval={approval.id}
                     tabIndex={-1}
-                    aria-label={`Pedido do agente: ${approval.title}`}
                     className="rounded-md outline-none focus-visible:shadow-[0_0_0_1px_var(--ring)]"
                   >
                     <ApprovalCard approval={approval} />
