@@ -43,7 +43,6 @@ export const PLAN_STATE: Record<PlanStep["state"], string> = {
 export const WHY: Record<ApprovalSpec["why"], string> = {
   class: "Esta ferramenta sempre pede aprovação.",
   taint: "A execução leu conteúdo de fora, então a rede passou a pedir aprovação.",
-  budget: "O pedido passa do orçamento da execução.",
   policy: "O que sairia da máquina não passou nas checagens.",
 };
 
