@@ -223,8 +223,10 @@ pub async fn vault_read(state: State<'_, AppState>, sha256: String) -> AppResult
 /// Saves a copy of a blob wherever the user chooses in the native dialog,
 /// under the name the webview suggests. That name may come from untrusted
 /// text (a page title, a URL), so its extension is checked against what the
-/// evidence rows of the blob say it is (`save::Export::file`). The hash is
-/// checked before the dialog opens. `false` when the user closes the dialog.
+/// evidence rows of the blob say it is (`save::Export::file`); a captured
+/// page, drawing or XML gets `.txt`, as in the investigation export. The
+/// hash is checked before the dialog opens. `false` when the user closes the
+/// dialog.
 #[tauri::command]
 pub async fn vault_export(app: AppHandle, sha256: String, filename: String) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || {

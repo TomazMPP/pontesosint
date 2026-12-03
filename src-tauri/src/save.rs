@@ -4,6 +4,8 @@
 //! checked against what the file is; the path only ever comes from the
 //! native dialog. `export_save`, the report commands and `vault_export` all
 //! go through `save`, so names are cleaned and files written in one way.
+//! The investigation export (`export.rs`) names the files of the vault with
+//! the same rule (`fitting_extension`).
 
 use std::path::{Path, PathBuf};
 
@@ -74,6 +76,40 @@ impl Stored {
 /// What bytes are when no row says what they are.
 const UNKNOWN: &str = "application/octet-stream";
 
+/// Whether a browser, Windows or a mail program runs scripts or loads from
+/// the network when it opens bytes of this type as what they are: a page
+/// (HTML, XHTML), a drawing (SVG), XML, which a stylesheet can turn into a
+/// page, a saved page (MHTML) and an e-mail (EML). A captured page opened
+/// from disk could tell the person who made it that someone opened it.
+/// Mirrors `isActive` in src/features/evidence/view.ts.
+pub fn active(mime: &str) -> bool {
+    let mime = essence(mime);
+    matches!(mime.as_str(), "text/html" | "application/xml" | "text/xml" | "multipart/related" | "message/rfc822")
+        || mime.ends_with("+xml")
+}
+
+/// The extension bytes of this type are exported with when nobody vouches
+/// for their name: the one that fits them (`vault::extension_for`), but
+/// `txt` for active content, so it opens as text and runs nothing. Only the
+/// name changes: the bytes and their hash stay. Mirrors `exportExtension` in
+/// src/features/evidence/view.ts.
+pub fn export_extension(mime: &str) -> &'static str {
+    if active(mime) { "txt" } else { extension_for(mime) }
+}
+
+/// The extension that fits what the rows of a file say it is: that of the
+/// first type that has one other than `bin`. `vault_export` adds it to a
+/// name that does not fit, and the investigation export names its files of
+/// the vault with it.
+pub fn fitting_extension(stored: &[Stored]) -> &'static str {
+    stored
+        .iter()
+        .filter_map(|row| row.mime.as_deref())
+        .map(export_extension)
+        .find(|ext| *ext != "bin")
+        .unwrap_or("bin")
+}
+
 /// The evidence rows of the file `sha256`, removed ones too, oldest first.
 pub fn stored(conn: &Connection, sha256: &str) -> AppResult<Vec<Stored>> {
     let mut stmt =
@@ -105,13 +141,16 @@ impl Export {
     /// A file of the vault under the name the webview asks for, given the
     /// evidence rows of the file (`stored`). The name may come from untrusted
     /// text, such as a page title, a URL or a username, so its extension must
-    /// fit what the rows say the bytes are. When it does not, or Windows would
-    /// run the file, the fitting extension is added: an HTML page titled
-    /// `fatura.hta` is saved as `fatura.hta.html`. Bytes of unknown type (no
-    /// mime, or `application/octet-stream`) fit only `.bin`, so `acesso.rdp`
-    /// becomes `acesso.rdp.bin`: the list of what Windows runs cannot be
-    /// complete. A name the person imported keeps its extension, even one
-    /// Windows runs, unless its row says the bytes are something else.
+    /// fit what the rows say the bytes are (`export_extension`). When it does
+    /// not, or Windows would run the file, the fitting extension is added: an
+    /// HTML page titled `fatura.hta` is saved as `fatura.hta.txt`, and one
+    /// titled `perfil.html` as `perfil.html.txt`, since active content fits
+    /// only `.txt`. Bytes of unknown type (no mime, or
+    /// `application/octet-stream`) fit only `.bin`, so `acesso.rdp` becomes
+    /// `acesso.rdp.bin`: the list of what Windows runs cannot be complete. A
+    /// name the person imported keeps its extension, even one Windows runs
+    /// or one of active content, unless its row says the bytes are something
+    /// else.
     pub fn file(filename: &str, fallback: &str, stored: &[Stored]) -> Self {
         let name = vault_name(filename, fallback);
         let extension = extension_of(&name);
@@ -124,8 +163,7 @@ impl Export {
         if kept {
             return Self { name, format: None };
         }
-        let fitting = mimes.into_iter().map(extension_for).find(|ext| *ext != "bin").unwrap_or("bin");
-        Self { name: format!("{name}.{fitting}"), format: None }
+        Self { name: format!("{name}.{}", fitting_extension(stored)), format: None }
     }
 
     /// The name the dialog suggests.
@@ -177,9 +215,11 @@ fn extension_of(name: &str) -> String {
 /// Whether a file ending in `extension` opens as what `mime` says it is.
 /// Bytes of unknown type fit only `bin`: an extension the app has no type
 /// for may still be one a program runs or follows (`.rdp`, `.one`, `.iqy`).
+/// Active content fits only `txt`.
 fn fits(extension: &str, mime: &str) -> bool {
     let mime = essence(mime);
-    extension_for(&mime) == extension || (mime != UNKNOWN && mime_from_name(&format!("a.{extension}")) == mime)
+    export_extension(&mime) == extension
+        || (mime != UNKNOWN && !active(&mime) && mime_from_name(&format!("a.{extension}")) == mime)
 }
 
 /// A file name without path, control, reserved or invisible characters, at
@@ -388,7 +428,7 @@ mod tests {
         assert_eq!(safe_name("\u{2800}", "x"), "x");
         assert_eq!(safe_name("⠓⠑⠇⠇⠕⠀⠺⠕⠗⠇⠙", "x"), "⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙", "braille text stays");
         let page = [row(Some("text/html"), None, "agent")];
-        assert_eq!(vault_file(&format!("fatura.pdf{gap}.html"), &page), "fatura.pdf.html");
+        assert_eq!(vault_file(&format!("fatura.pdf{gap}.html"), &page), "fatura.pdf.html.txt");
         assert_eq!(export(&format!("fatura.pdf{gap}"), "html").file_name(), "fatura.pdf.html");
     }
 
@@ -440,11 +480,10 @@ mod tests {
     #[test]
     fn a_title_cannot_choose_the_extension() {
         let page = [row(Some("text/html"), None, "agent")];
-        assert_eq!(vault_file("fatura.hta", &page), "fatura.hta.html");
-        assert_eq!(vault_file("fatura.HTA", &page), "fatura.HTA.html");
-        assert_eq!(vault_file("fatura.pdf", &page), "fatura.pdf.html");
-        assert_eq!(vault_file("fatura.hta.html", &page), "fatura.hta.html");
-        assert_eq!(vault_file("pagina.htm", &page), "pagina.htm");
+        assert_eq!(vault_file("fatura.hta", &page), "fatura.hta.txt");
+        assert_eq!(vault_file("fatura.HTA", &page), "fatura.HTA.txt");
+        assert_eq!(vault_file("fatura.pdf", &page), "fatura.pdf.txt");
+        assert_eq!(vault_file("fatura.hta.txt", &page), "fatura.hta.txt");
         // A URL is the title of a capture that is not a page.
         let download = [row(Some("application/octet-stream"), None, "agent")];
         assert_eq!(vault_file("https://evil.example/fatura.scr", &download), "httpsevil.examplefatura.scr.bin");
@@ -515,7 +554,84 @@ mod tests {
         // The same bytes, also captured as a page.
         let both = [row(Some("text/html"), None, "agent"), row(Some("application/octet-stream"), Some("p.exe"), "user")];
         assert_eq!(vault_file("p.exe", &both), "p.exe");
-        assert_eq!(vault_file("p.hta", &both), "p.hta.html");
+        assert_eq!(vault_file("p.hta", &both), "p.hta.txt");
+        // A page the person brought in stays a page.
+        let page = [row(Some("text/html"), Some("pagina.html"), "user")];
+        assert_eq!(vault_file("pagina.html", &page), "pagina.html");
+        assert_eq!(vault_file("outra.html", &page), "outra.html.txt");
+        let drawing = [row(Some("image/svg+xml"), Some("logo.svg"), "user"), row(Some("image/svg+xml"), None, "tool")];
+        assert_eq!(vault_file("logo.svg", &drawing), "logo.svg");
+    }
+
+    /// The same table as `EXPORT_EXTENSIONS` in src/features/evidence/view.test.ts:
+    /// change both together.
+    const EXPORT_EXTENSIONS: [(&str, &str); 31] = [
+        ("text/html", "txt"),
+        ("Text/HTML; charset=utf-8", "txt"),
+        ("application/xhtml+xml", "txt"),
+        ("image/svg+xml", "txt"),
+        ("application/xml", "txt"),
+        ("text/xml", "txt"),
+        ("application/rss+xml", "txt"),
+        ("application/atom+xml", "txt"),
+        ("application/xslt+xml", "txt"),
+        ("application/vnd.ms-excel.sheet+xml", "txt"),
+        ("multipart/related", "txt"),
+        ("message/rfc822", "txt"),
+        ("text/plain", "txt"),
+        ("text/javascript", "txt"),
+        ("text/x-component", "txt"),
+        ("text/markdown", "md"),
+        ("text/csv", "csv"),
+        ("application/json", "json"),
+        ("application/ld+json", "json"),
+        ("image/png", "png"),
+        ("image/jpeg", "jpg"),
+        ("application/pdf", "pdf"),
+        ("application/msword", "doc"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
+        ("application/zip", "zip"),
+        ("video/mp4", "mp4"),
+        ("application/javascript", "bin"),
+        ("application/x-msdownload", "bin"),
+        ("application/hta", "bin"),
+        ("application/octet-stream", "bin"),
+        ("", "bin"),
+    ];
+
+    #[test]
+    fn active_content_is_exported_with_the_text_extension() {
+        for (mime, ext) in EXPORT_EXTENSIONS {
+            assert_eq!(export_extension(mime), ext, "{mime}");
+        }
+        // No extension that runs, renders a page or loads from the network.
+        for (mime, _) in EXPORT_EXTENSIONS {
+            let ext = export_extension(mime);
+            assert!(!EXECUTABLE.contains(&ext) && !["html", "htm", "svg", "xml", "mhtml", "mht", "eml"].contains(&ext));
+        }
+    }
+
+    #[test]
+    fn a_captured_page_is_saved_as_text() {
+        for (mime, name) in [
+            ("text/html", "pagina.html"),
+            ("text/html", "pagina.htm"),
+            ("application/xhtml+xml", "pagina.xhtml"),
+            ("image/svg+xml", "logo.svg"),
+            ("application/xml", "dados.xml"),
+            ("application/rss+xml", "feed.xml"),
+            ("multipart/related", "salva.mht"),
+            ("multipart/related", "salva.mhtml"),
+            ("message/rfc822", "recado.eml"),
+        ] {
+            let captured = [row(Some(mime), None, "agent")];
+            assert_eq!(vault_file(name, &captured), format!("{name}.txt"), "{mime}");
+            // What the webview offers (`exportName`) is kept.
+            assert_eq!(vault_file("Perfil.txt", &captured), "Perfil.txt", "{mime}");
+        }
+        // Text stays text; other types keep the extension that fits.
+        assert_eq!(vault_file("notas.log", &[row(Some("text/plain"), None, "tool")]), "notas.log");
+        assert_eq!(vault_file("tabela.csv", &[row(Some("text/csv"), None, "tool")]), "tabela.csv");
     }
 
     #[test]

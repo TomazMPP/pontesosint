@@ -3,7 +3,10 @@
 //! - `investigacao.json`: the rows that belong to the case, table by table,
 //!   with the column names of the database;
 //! - `arquivos/<sha256>.<ext>`: the evidence, the exported reports and the
-//!   canvas pictures the reports show;
+//!   canvas pictures the reports show. An evidence file takes its extension
+//!   from what its rows say it is, by the rule `vault_export` follows
+//!   (`save::fitting_extension`): pages, drawings, XML, saved pages and
+//!   e-mails go out as `.txt`;
 //! - `SHA256SUMS`: the hash of every file, as `sha256sum -c` reads it.
 //!
 //! Conversations with the agent, credentials and what other investigations
@@ -22,6 +25,7 @@ use serde_json::json;
 use crate::backup::{FileRef, PICTURE, copy_hashed, file_stamp, new_folder};
 use crate::db::{Db, MIGRATIONS, Row, Statement, select};
 use crate::error::{AppError, AppResult};
+use crate::save::{self, Stored};
 use crate::vault::{Vault, sha256_hex};
 
 const FORMAT: &str = "pontesosint-investigacao";
@@ -140,12 +144,26 @@ pub struct Exported {
 
 type Tables = BTreeMap<&'static str, Vec<Row>>;
 
+/// The evidence rows of each file the case cites, by hash: all of them,
+/// removed ones and those of other cases too, as `vault_export` reads them
+/// (`save::stored`), so a file gets the same name either way.
+type Rows = BTreeMap<String, Vec<Stored>>;
+
+/// What goes out: the rows of the case, the hashes of the pictures its
+/// reports show, and what the rows of each evidence file say about it.
+struct Case {
+    tables: Tables,
+    pictures: Vec<String>,
+    rows: Rows,
+}
+
 /// Writes the export folder inside `parent`. Nothing is left there on failure.
 pub fn create(db: &Db, vault: &Vault, id: &str, parent: &Path, app_version: &str) -> AppResult<Exported> {
     let now = db.now()?;
-    let (tables, pictures) = db.with_conn(|conn| read(conn, id))?;
+    let case = db.with_conn(|conn| read(conn, id))?;
+    let tables = &case.tables;
     let dest = parent.join(format!("pontesosint-investigacao-{}", file_stamp(&now)));
-    let (files, missing, sha256) = new_folder(&dest, |part| write(vault, &tables, &pictures, part, &now, app_version))?;
+    let (files, missing, sha256) = new_folder(&dest, |part| write(vault, &case, part, &now, app_version))?;
 
     let after = json!({ "files": files, "missing": missing, "sha256": sha256 });
     db.with_conn(|conn| {
@@ -164,8 +182,9 @@ pub fn create(db: &Db, vault: &Vault, id: &str, parent: &Path, app_version: &str
     })
 }
 
-/// The rows of the case and the hashes of the pictures its reports show.
-fn read(conn: &mut Connection, id: &str) -> AppResult<(Tables, Vec<String>)> {
+/// The rows of the case, the hashes of the pictures its reports show and
+/// the rows of its evidence files.
+fn read(conn: &mut Connection, id: &str) -> AppResult<Case> {
     // One transaction, so the rows agree with each other.
     let tx = conn.transaction()?;
     let mut out = Tables::new();
@@ -185,31 +204,31 @@ fn read(conn: &mut Connection, id: &str) -> AppResult<(Tables, Vec<String>)> {
          ORDER BY 1"
     );
     let pictures = tx.prepare(&sql)?.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
-    Ok((out, pictures))
+    let mut rows = Rows::new();
+    for sha in out["evidence"].iter().filter_map(|row| row["sha256"].as_str()) {
+        if !rows.contains_key(sha) {
+            rows.insert(sha.to_string(), save::stored(&tx, sha)?);
+        }
+    }
+    Ok(Case { tables: out, pictures, rows })
 }
 
-fn write(
-    vault: &Vault,
-    tables: &Tables,
-    pictures: &[String],
-    dir: &Path,
-    now: &str,
-    app_version: &str,
-) -> AppResult<(usize, usize, String)> {
+fn write(vault: &Vault, case: &Case, dir: &Path, now: &str, app_version: &str) -> AppResult<(usize, usize, String)> {
+    let tables = &case.tables;
     // A file cited twice is written once, under the first name found.
     let mut wanted = BTreeMap::new();
     for row in &tables["evidence"] {
         if let Some(sha) = row["sha256"].as_str() {
-            wanted.entry(sha).or_insert_with(|| extension(row["filename"].as_str(), row["mime"].as_str()));
+            wanted.entry(sha).or_insert_with(|| case.rows.get(sha).map_or("bin", |rows| save::fitting_extension(rows)));
         }
     }
     for row in &tables["report_export"] {
         if let Some(sha) = row["sha256"].as_str() {
-            wanted.entry(sha).or_insert_with(|| known(row["format"].as_str().unwrap_or_default()));
+            wanted.entry(sha).or_insert_with(|| report_extension(row["format"].as_str().unwrap_or_default()));
         }
     }
     // The app makes these itself, as PNG.
-    for sha in pictures {
+    for sha in &case.pictures {
         wanted.entry(sha).or_insert("png");
     }
 
@@ -254,39 +273,21 @@ fn write(
     Ok((files.len(), missing.len(), sha256))
 }
 
-/// Extension for a file nobody has vouched for. Pages and drawings can run
-/// code when opened, so they go out as text; what is not known goes as `bin`.
-fn extension(filename: Option<&str>, mime: Option<&str>) -> &'static str {
-    let named = filename.and_then(|n| n.rsplit_once('.')).map_or("bin", |(_, ext)| known(&ext.to_ascii_lowercase()));
-    if named != "bin" {
-        return named;
-    }
-    match mime.unwrap_or_default().split(';').next().unwrap_or_default().trim() {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "application/pdf" => "pdf",
-        "application/json" => "json",
-        mime if mime.starts_with("text/") => "txt",
+/// Extension of a report the app exported, by its format. An HTML report
+/// goes out as text, as it did before files of the vault had a shared rule.
+fn report_extension(format: &str) -> &'static str {
+    match format {
+        "md" => "md",
+        "pdf" => "pdf",
+        "html" => "txt",
         _ => "bin",
-    }
-}
-
-fn known(ext: &str) -> &'static str {
-    const SAFE: &[&str] = &[
-        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "pdf", "txt", "md", "csv", "json", "docx",
-        "xlsx", "mp4", "webm", "mp3", "zip", "warc",
-    ];
-    match ext {
-        "html" | "htm" | "mhtml" | "mht" | "svg" | "xml" | "log" => "txt",
-        _ => SAFE.iter().find(|safe| **safe == ext).copied().unwrap_or("bin"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vault::mime_from_name;
     use serde_json::Value as Json;
 
     const CASE: &str = "
@@ -325,11 +326,16 @@ mod tests {
     }
 
     impl Base {
+        /// A file the person imported: its mime comes from its name.
         fn evidence(&self, id: &str, filename: &str, content: &[u8]) -> String {
+            self.captured(id, Some(filename), mime_from_name(filename), "user", content)
+        }
+
+        fn captured(&self, id: &str, filename: Option<&str>, mime: &str, origin: &str, content: &[u8]) -> String {
             let sha = self.vault.put(content).unwrap().sha256;
-            let sql = "INSERT INTO evidence (id, kind, title, collected_at, sha256, filename, created_at, updated_at)
-                       VALUES (?1, 'text', 'T', 'n', ?2, ?3, 'n', 'n')";
-            self.db.with_conn(|c| Ok(c.execute(sql, params![id, sha, filename])?)).unwrap();
+            let sql = "INSERT INTO evidence (id, kind, title, collected_at, sha256, filename, mime, origin, created_at, updated_at)
+                       VALUES (?1, 'text', 'T', 'n', ?2, ?3, ?4, ?5, 'n', 'n')";
+            self.db.with_conn(|c| Ok(c.execute(sql, params![id, sha, filename, mime, origin])?)).unwrap();
             sha
         }
 
@@ -435,16 +441,66 @@ mod tests {
 
     #[test]
     fn extensions_never_come_from_the_evidence() {
-        for (filename, mime, ext) in [
-            (Some("a.exe"), None, "bin"),
-            (Some("a.PNG"), None, "png"),
-            (Some("a.lnk"), Some("image/png"), "png"),
-            (Some("x/../../a.js"), None, "bin"),
-            (None, Some("text/html; charset=utf-8"), "txt"),
-            (Some("a.svg"), Some("image/svg+xml"), "txt"),
-            (None, None, "bin"),
-        ] {
-            assert_eq!(extension(filename, mime), ext, "{filename:?} {mime:?}");
+        let base = base();
+        let mut expected = Vec::new();
+        for (n, (filename, mime, origin, ext)) in [
+            (Some("a.exe"), "application/octet-stream", "user", "bin"),
+            (Some("a.PNG"), "image/png", "user", "png"),
+            (Some("a.lnk"), "image/png", "tool", "png"),
+            (Some("x/../../a.js"), "application/octet-stream", "agent", "bin"),
+            (None, "application/javascript", "agent", "bin"),
+            (None, "", "tool", "bin"),
+            (Some("dados.json"), "application/json", "tool", "json"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("e{n}");
+            let sha = base.captured(&id, filename, mime, origin, format!("conteudo {n}").as_bytes());
+            base.run(&format!("INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at) VALUES ('i1', '{id}', 'n')"));
+            expected.push(format!("{sha}.{ext}"));
+        }
+        let (made, _) = base.export();
+        let mut names: Vec<String> = fs::read_dir(Path::new(&made.path).join(FILES))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        expected.sort();
+        assert_eq!(names, expected);
+    }
+
+    /// The same rule as `vault_export`: what a browser, Windows or a mail
+    /// program would run goes out as text, the person's own page too, since
+    /// here the name is the hash and nothing vouches for an extension.
+    #[test]
+    fn active_content_goes_out_as_text() {
+        let base = base();
+        let mut shas = Vec::new();
+        for (n, mime) in [
+            "text/html; charset=utf-8",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "application/xml",
+            "text/xml",
+            "application/rss+xml",
+            "multipart/related",
+            "message/rfc822",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("e{n}");
+            shas.push(base.captured(&id, None, mime, "agent", format!("<html>{n}</html>").as_bytes()));
+            base.run(&format!("INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at) VALUES ('i1', '{id}', 'n')"));
+        }
+        shas.push(base.evidence("own", "pagina.html", b"<html>da pessoa</html>"));
+        base.run("INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at) VALUES ('i1', 'own', 'n')");
+
+        let (made, _) = base.export();
+        assert_eq!(made.files, shas.len());
+        for sha in shas {
+            assert!(Path::new(&made.path).join(FILES).join(format!("{sha}.txt")).is_file(), "{sha}");
         }
     }
 
