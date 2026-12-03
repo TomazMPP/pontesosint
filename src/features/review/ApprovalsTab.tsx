@@ -9,13 +9,24 @@ import { useDb } from "@/app/query";
 import { useUi } from "@/app/store";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
+import { toast } from "@/components/ui/toast";
 import { Tip } from "@/components/ui/tooltip";
+import { isOpenInvestigation } from "@/domain/model";
 import { ApprovalCard } from "@/features/agent/ApprovalCard";
 import { usePanel } from "@/features/agent/panel-store";
 import { db } from "@/lib/db";
+import type { SqlDriver } from "@/lib/db/driver";
 import { formatDateTime } from "@/lib/utils";
 import { getApproval } from "@/repo/approvals";
-import { announcer, APPROVAL_TABLES, focusLeft, listApprovalQueue, type ApprovalGroup } from "./approvals";
+import { getInvestigation } from "@/repo/investigations";
+import {
+  announcer,
+  APPROVAL_TABLES,
+  closedNote,
+  focusLeft,
+  listApprovalQueue,
+  type ApprovalGroup,
+} from "./approvals";
 
 /** The queue, shared by the tab and its count. */
 export function useApprovalQueue() {
@@ -24,13 +35,32 @@ export function useApprovalQueue() {
 
 /**
  * The agent panel shows the sessions of the active investigation, so a session
- * of another one opens with that investigation made active.
+ * of another one opens with that investigation made active. The case is read
+ * again first: the queue can be older than a change made elsewhere, and only
+ * an open case (`isOpenInvestigation`) is made active. For one that is not,
+ * the current case and the panel stay as they are, and a toast says why.
  */
-function openInPanel(group: ApprovalGroup) {
+export async function openInPanel(
+  driver: SqlDriver,
+  group: Pick<ApprovalGroup, "investigationId" | "sessionId">,
+): Promise<void> {
+  const { investigationId, sessionId } = group;
+  if (investigationId !== null) {
+    const investigation = await getInvestigation(driver, investigationId);
+    if (!investigation || !isOpenInvestigation(investigation)) {
+      const note = closedNote({
+        investigation_id: investigationId,
+        investigation_status: investigation?.status ?? null,
+        investigation_deleted_at: investigation?.deleted_at ?? null,
+      });
+      toast.show("A sessão não abriu no painel", note ?? undefined);
+      return;
+    }
+  }
   const ui = useUi.getState();
-  if (ui.investigationId !== group.investigationId) ui.setInvestigation(group.investigationId);
-  // The panel's scope for "no investigation" (Workspace.tsx).
-  usePanel.getState().show(group.investigationId ?? "none", group.sessionId);
+  if (ui.investigationId !== investigationId) ui.setInvestigation(investigationId);
+  // The panel's scope for "no investigation" (features/agent/Workspace.tsx).
+  usePanel.getState().show(investigationId ?? "none", sessionId);
   ui.setRightPanel("agent");
 }
 
@@ -61,7 +91,9 @@ function SessionHeading({ group }: { group: ApprovalGroup }) {
             variant="ghost"
             size="xs"
             aria-label={`Abrir no painel: ${group.sessionTitle}`}
-            onClick={() => openInPanel(group)}
+            onClick={() =>
+              openInPanel(db, group).catch((e: unknown) => toast.error("Não foi possível abrir a sessão", e))
+            }
           >
             <PanelRight /> Abrir no painel
           </Button>
