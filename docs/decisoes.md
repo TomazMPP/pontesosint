@@ -19,13 +19,13 @@ está no código: implementado, parcial ou planejado (Mx).
 | 005 | Base UI em vez de shadcn/Radix | implementado |
 | 006 | Criptografia do banco adiada para o M9 | planejado (M9) |
 | 007 | Python fora do MVP | implementado (por ausência) |
-| 008 | Checador WMN nativo em Rust | planejado (M6) |
-| 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | parcial: falta a tela (M7) |
-| 010 | React Flow + elkjs no canvas; Sigma/graphology só pós-MVP | planejado (M3, pós-MVP) |
+| 008 | Checador WMN nativo em Rust | implementado |
+| 009 | Loop de agente próprio + SDK oficial da Anthropic via proxy Rust | implementado |
+| 010 | React Flow + elkjs no canvas; Sigma/graphology só pós-MVP | implementado (canvas); Sigma/graphology pós-MVP |
 | 011 | Pré-visualização no navegador com SQLite WASM | implementado |
 | 012 | Resolução de identidade só por decisão humana e reversível | parcial |
 | 013 | Chaves no keychain do SO, só escrita a partir do webview | implementado |
-| 014 | Rede só pelo núcleo Rust | planejado (M6, M7) |
+| 014 | Rede só pelo núcleo Rust | implementado |
 
 ---
 
@@ -51,8 +51,8 @@ depois, como helper externo opcional, fora do processo do app.
 
 **Consequências.**
 
-- O núcleo Rust é dono do disco, do keychain e, no futuro, da rede. O webview
-  fica sem Node.
+- O núcleo Rust é dono do disco, do keychain e da rede. O webview fica sem
+  Node.
 - O webview muda por SO (WebView2, WKWebView, WebKitGTK). Só o Windows foi
   usado até agora; macOS e Linux não foram testados.
 - O plugin Stronghold está descontinuado; os segredos usam o crate `keyring`
@@ -374,10 +374,12 @@ SDK funcione dentro do webview, e previu um sidecar Node como plano B.
   sobrevive a um reinício do app.
 - Adaptador Anthropic:
   - usa o SDK oficial `@anthropic-ai/sdk`, com um `fetch` customizado que
-    chama um comando Rust de proxy (nome provisório `llm_request`);
-  - o Rust confere o host numa allow-list, lê a chave do keychain e injeta o
-    cabeçalho. O webview só usa uma chave fictícia;
-  - o streaming volta por um canal do Tauri.
+    chama o comando Rust de proxy `llm_request` (`src-tauri/src/llm/`);
+  - o webview escolhe provedor e caminho de uma lista fixa no Rust; o Rust lê
+    a chave do keychain e monta os cabeçalhos. O webview só usa uma chave
+    fictícia;
+  - o streaming volta em pedaços de bytes por um `Channel` do Tauri;
+    `llm_cancel` corta a execução de vez.
 - Modelo padrão `claude-opus-5-5`, com adaptive thinking e streaming. Nesse
   modelo (fonte: documentação da API da Anthropic consultada em 2026-12-02,
   não as notas de `pesquisa/`; reconferir na spike do M7):
@@ -421,15 +423,18 @@ SDK funcione dentro do webview, e previu um sidecar Node como plano B.
 
 - Nós mantemos o loop: retries, streaming, formato de resultado de
   ferramenta por provedor e limites.
-- O SDK roda num ambiente de navegador e deve exigir
-  `dangerouslyAllowBrowser`. Aqui isso é aceitável porque a chave real nunca
-  está no webview. Conferir na spike do M7.
+- O SDK roda num ambiente de navegador e exige
+  `dangerouslyAllowBrowser: true` (`src/agent/providers/anthropic.ts`). Aqui
+  isso é aceitável porque a chave real nunca está no webview.
 - O proxy precisa repassar respostas em streaming (SSE) pelo canal.
 - O histórico enviado deve ser só-acréscimo: não editar turnos anteriores
   (os blocos de thinking dos modelos atuais dependem disso). A minimização
   acontece antes de o conteúdo entrar no histórico, não depois.
 - Como o loop roda no webview, um XSS poderia dirigir o proxy. Por isso a
-  allow-list e os orçamentos ficam no Rust, não no TS.
+  lista de destinos e os orçamentos ficam no Rust, não no TS: `egress.rs`
+  exige execução `running`, respeita o orçamento e o modo só-local da
+  investigação e registra o corpo exato de cada envio em `agent_egress`
+  antes de ele sair.
 
 ---
 
@@ -557,7 +562,7 @@ usando mecanismos seguros do sistema operacional."
   `openrouter`, `brave`, `tavily`, `exa`.
 - O webview pode gravar (`secret_set`), apagar (`secret_delete`) e ver se
   existe (`secret_status`); nunca lê o valor. `secrets::get` é só do Rust,
-  para o futuro proxy.
+  para o proxy de LLM (`llm_request`) e a busca (`web_search`).
 
 **Alternativas consideradas.**
 
@@ -582,13 +587,22 @@ ponto mais exposto do app.
 **Decisão.**
 
 - A CSP de produção não deixa o webview fazer rede (`connect-src ipc:
-  http://ipc.localhost`). Isso está implementado.
-- Toda chamada externa futura será um comando Rust com:
-  - allow-list de hosts por ferramenta ou provedor;
-  - orçamento por execução;
-  - sem seguir redirects quando a ferramenta exigir;
-  - registro de proveniência em `tool_run`, `tool_result` e
-    `agent_tool_call`.
+  http://ipc.localhost`).
+- Toda chamada externa é um comando Rust com:
+  - destino decidido no Rust: os hosts do dataset do checador, a lista fixa
+    de provedores e caminhos de LLM, a lista fixa de fornecedores de busca.
+    `fetch_url` aceita qualquer endereço público, nunca loopback, rede
+    privada, link-local ou metadados de nuvem, e conecta no endereço que
+    checou;
+  - orçamento por execução (`tool_run` no checador, `agent_run.budget` no
+    agente) e ritmo por host;
+  - nenhum redirect seguido pelo cliente; `fetch_url` segue até 5 à mão,
+    checando e registrando cada um;
+  - registro de proveniência: `tool_run` e `tool_result` no checador;
+    `agent_egress` (com o corpo exato no cofre) e `agent_tool_call` no
+    agente.
+- A capability da janela só libera os comandos do app, escutar eventos e
+  abrir links `http(s)` (ver arquitetura.md, "CSP e capabilities").
 
 **Alternativas consideradas.** Liberar `connect-src` para os provedores e
 chamar direto do webview. Seria mais simples, mas exporia as chaves ao webview
@@ -596,6 +610,13 @@ e tiraria do Rust o controle de orçamento e de destino.
 
 **Consequências.**
 
-- Cada nova integração precisa de um comando Rust.
-- Hoje não existe código de rede. `reqwest` 0.13.5 (rustls) está declarado
-  e só aparece na variante `AppError::Http` (`src-tauri/src/error.rs`).
+- Cada nova integração precisa de um comando Rust, de uma entrada em
+  `COMMANDS` (`src-tauri/build.rs`) e de uma permissão na capability.
+- O código de rede está em `tools/wmn.rs` (checador), `llm/` (proxy),
+  `tools/search.rs`, `tools/fetch.rs`, `tools/html.rs` e `tools/net.rs`
+  (ferramentas do agente) e `egress.rs` (regras de todo envio do agente),
+  sobre `reqwest` 0.13.5 com rustls.
+- `fetch_url` não tem allow-list de hosts: o agente pode pedir qualquer
+  página pública. O controle está nas checagens do TS
+  (`src/agent/network-policy.ts`), na aprovação de uma pessoa quando elas
+  falham, no orçamento, no ritmo por host e no registro.

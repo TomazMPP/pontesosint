@@ -11,7 +11,8 @@ de pesquisa que embasaram a stack estão em [pesquisa/](pesquisa/README.md).
 
 ## 1. Visão geral
 
-Status: parcial (fundação pronta, telas pendentes).
+Status: parcial (o MVP está no código; criptografia e empacotamento ficam
+para o M9).
 
 Pontes OSINT é um app desktop local para um único usuário. Ele transforma
 informação pública dispersa em perfis de pessoas, relações e relatórios, e
@@ -21,9 +22,12 @@ cofre de evidências e chaves no keychain do sistema. O webview fala com o núcl
 só por IPC. A lógica de domínio fica em repositórios TypeScript que escrevem SQL
 através de uma ponte protegida por um authorizer do SQLite e por triggers. Não
 há servidor, conta, nuvem nem multiusuário. Hoje existem o banco, os
-repositórios com testes, a busca, o cofre, o keychain, o shell da interface e
-a tela de Configurações; o restante das telas, o canvas, o checador de
-usernames, o agente e os relatórios estão planejados.
+repositórios com testes, a busca, o cofre, o keychain, o shell e as telas
+(investigações, entidades, canvas, evidências, notas, busca, revisão,
+ferramentas, relatórios, agente e Configurações). O núcleo Rust também faz a
+rede do checador de usernames e do agente, gera o PDF dos relatórios, faz
+backup, restauração e exportação de uma investigação. Criptografia do banco e
+instalador estão planejados (M9).
 
 ## 2. Avaliação da stack pedida
 
@@ -39,9 +43,9 @@ em 2026-12-02. "Adotado" é usado como pedido; "adaptado" é usado com mudança;
 | Tailwind | adotado. Status: implementado | `tailwindcss` e `@tailwindcss/vite` 4.3.5 | Tokens em `src/styles/globals.css` (tema escuro por padrão, um só acento, cores `--cat-*` por categoria de entidade). |
 | shadcn/ui | adaptado: Base UI no lugar. Status: implementado | `@base-ui/react` 1.9.0 | Primitivas próprias em `src/components/ui` sobre Base UI, sem CLI do shadcn e sem Radix como dependência direta. `cmdk` 1.1.1 (paleta) ainda traz pacotes `@radix-ui/*` como dependência transitiva. Ver ADR-005. |
 | SQLite | adotado. Status: implementado | `rusqlite` 0.43.0 com `bundled`, `serde_json`, `hooks`; `libsqlite3-sys` 0.40.0 | Um arquivo, transações, triggers, FTS5, JSON. A versão do SQLite embutido não foi conferida em execução: a pesquisa diz 3.54.1, e Configurações mostra o valor real (`app_info.sqliteVersion`). |
-| React Flow / XYFlow | adotado para o canvas. Status: planejado (M3) | não instalado; pesquisa cita `@xyflow/react` 13.0.3 | Nós são componentes React, bom para cartões de entidade editáveis. Layout com `elkjs` ~0.12.2 num Worker. Ver ADR-010. |
+| React Flow / XYFlow | adotado para o canvas. Status: implementado | `@xyflow/react` 13.0.3, `elkjs` 0.12.2 | Nós são componentes React, bom para cartões de entidade editáveis. Layout com `elkjs` num Web Worker (`src/lib/elk.ts`). Ver ADR-010. |
 | Cytoscape / Sigma | Cytoscape descartado; Sigma adiado. Status: planejado (pós-MVP) | não instalados; pesquisa cita Sigma 4.0.6 e graphology 0.26.0 | O canvas da investigação não precisa de WebGL. Sigma + graphology ficam para o explorador global de grafo. graphology cobre os algoritmos que motivariam o Cytoscape. |
-| Agentes multi-provedor | adaptado: loop próprio. Status: planejado (M7) | nenhum SDK instalado | Loop pequeno em TS sobre uma interface de provedor; adaptador Anthropic com `@anthropic-ai/sdk` e adaptador compatível com OpenAI (OpenAI, OpenRouter, Ollama). As tabelas `agent_session`, `agent_message`, `agent_run`, `agent_tool_call` e `approval` já existem. Ver ADR-009. |
+| Agentes multi-provedor | adaptado: loop próprio. Status: implementado | `@anthropic-ai/sdk` 1.16.0 | Loop pequeno em TS (`src/agent/`) sobre uma interface de provedor; adaptador Anthropic com `@anthropic-ai/sdk` e adaptador compatível com OpenAI (OpenAI, OpenRouter, Ollama). Os dois mandam o corpo pronto ao proxy Rust (`llm_request`), que escolhe o host, injeta a chave e registra o envio. Ver ADR-009. |
 | Playwright | adiado. Status: planejado (pós-MVP) | não instalado | Só como helper externo opcional para captura de páginas. Não roda dentro do app e não é fallback do checador de usernames. |
 | FTS5 | adotado. Status: implementado | parte do SQLite embutido | Dois índices sobre a mesma tabela `search_doc`: `search_fts` (unicode61) e `search_tri` (trigram). Ver ADR-004. |
 | Armazenamento local de evidências | adotado. Status: implementado | `sha2` 0.11.3 | Cofre endereçado por conteúdo em `vault/ab/cd/<sha256>`, hash conferido em toda leitura (`src-tauri/src/vault.rs`). |
@@ -60,18 +64,20 @@ Outras dependências relevantes:
 | `ulid` | 3.0.2 | IDs ordenáveis (`monotonicFactory` em `src/repo/core.ts`) | implementado |
 | `keyring` | 4.2.0 (`keyring-core` 1.1.0) | chaves de API no keychain do SO (`src-tauri/src/secrets.rs`). Testado só no Windows. | implementado |
 | `tauri-plugin-dialog` | 2.9.0 | seletor de arquivo, diálogo de salvar e confirmação nativa, usados só pelo Rust | implementado |
-| `tauri-plugin-opener` | 2.7.3 | registrado no Rust; o pacote JS está instalado mas não é usado em `src` | parcial |
-| `reqwest` | 0.13.5 (rustls) | declarada; aparece só na variante `AppError::Http` (`src-tauri/src/error.rs`); nenhuma chamada de rede | planejado (M6, M7) |
-| `tokio` | 1.54.1 | declarado (`rt`, `macros`, `sync`, `time`, `process`) sem uso direto; os comandos usam `tauri::async_runtime::spawn_blocking`, que roda no tokio do Tauri. `process` fica para helpers externos | parcial |
-| `futures-util`, `url` | 0.3.34, 2.5.9 | declarados, ainda sem uso em `src-tauri/src` | planejado (M6, M7) |
-| `zod` | 4.6.7 | instalado, ainda não usado em `src` | planejado (M7, validação de entrada de ferramentas) |
+| `tauri-plugin-opener` | 2.7.3 | abre links `http(s)` no navegador do sistema, depois de um clique (`src/features/agent/open-link.ts`, `src/features/reports/open-link.ts`). A capability só libera `open_url` para `http://` e `https://` | implementado |
+| `reqwest` | 0.13.5 (rustls) | toda a rede do app: checador (`tools/wmn.rs`), proxy de LLM (`llm/`), busca e leitura de páginas do agente (`tools/search.rs`, `tools/fetch.rs` sobre `tools/net.rs`). Redirects desligados no cliente; `fetch_url` segue até 5 à mão, conferindo cada um | implementado |
+| `tokio` | 1.54.1 | `watch` para cancelar as execuções do agente (`egress.rs`), prazos das requisições e servidores locais dos testes. Os comandos bloqueantes usam `tauri::async_runtime::spawn_blocking`. A feature `process` ainda não tem uso | implementado |
+| `futures-util`, `url` | 0.3.34, 2.5.9 | leitura das respostas em pedaços (`llm/`, `tools/net.rs`, `tools/wmn.rs`); análise e checagem de endereços | implementado |
+| `encoding_rs` | 0.8.44 | decodifica os corpos do checador (`tools/wmn.rs`) | implementado |
+| `typst`, `typst-as-lib` | 0.15.1, 0.18.0 | PDF dos relatórios (`reports.rs`): modelo fixo no binário, sem pacotes, rede ou fontes do sistema | implementado |
+| `zod` | 4.6.7 | valida a entrada das ferramentas do agente (`src/agent/registry.ts`, `src/agent/tools/`) | implementado |
 | `vitest` | 5.1.2 | testes dos repositórios | implementado |
 | `better-sqlite3` | 13.2.0 | driver SQLite dos testes (`src/lib/db/testing.ts`) | implementado |
 | `@sqlite.org/sqlite-wasm` | 3.54.1-build1 | driver da pré-visualização no navegador | implementado |
 
 ## 3. Fronteiras de processo
 
-Status: parcial. O que está marcado `[planejado]` não existe.
+Status: implementado.
 
 ```
 +--------------------------------------------------------------------+
@@ -82,9 +88,10 @@ Status: parcial. O que está marcado `[planejado]` não existe.
 |  Repositórios TS: src/repo/*  recebem Ctx { db, actor, reason }    |
 |  Drivers: src/lib/db  (TauriDriver no app)                         |
 |  IPC tipado à mão: src/lib/ipc.ts                                  |
-|  [planejado M7] src/agent: loop, adaptadores LLM, ferramentas      |
+|  src/agent: loop, adaptadores LLM, ferramentas e política          |
 +-------------------------------+------------------------------------+
-                                |  IPC do Tauri (invoke)
+                                |  IPC do Tauri (invoke, Channel)
+                                |  capability: só os comandos do app
                                 |  CSP: connect-src ipc: http://ipc.localhost
 +-------------------------------v------------------------------------+
 | NÚCLEO RUST (src-tauri/src)                                        |
@@ -92,34 +99,44 @@ Status: parcial. O que está marcado `[planejado]` não existe.
 |  commands.rs  db_select | db_execute | db_batch                    |
 |     -> db.rs  Mutex<Connection>, authorizer authorize_bridge,      |
 |               triggers do schema, migrações próprias               |
-|  commands.rs  vault_import_files | vault_put_text | vault_read |   |
-|               vault_export  -> vault.rs (sha256, verifica leitura) |
-|  commands.rs  secret_set | secret_delete | secret_status           |
-|               -> secrets.rs (keyring; valor nunca volta ao webview)|
+|  commands.rs  vault_*  -> vault.rs (sha256, verifica leitura)      |
+|  commands.rs  secret_* -> secrets.rs (valor nunca volta ao webview)|
+|  commands.rs  wmn_*    -> tools/wmn.rs (checador de usernames)     |
+|  commands.rs  llm_request | llm_cancel -> llm/ (proxy, chave)      |
+|               web_search | fetch_url -> tools/ (busca, páginas)    |
+|               todos passam por egress.rs: execução, orçamento, log |
+|  commands.rs  backup_* -> backup.rs, investigation_export          |
+|               -> export.rs; save.rs: export_save e relatórios      |
+|  reports.rs   report_export_pdf (Typst) | report_save_file         |
 |  commands.rs  native_confirm | app_info                            |
-|  [planejado M7] llm/: proxy LLM, injeta a chave do keychain        |
-|  [planejado M6] tools/: checador WMN, allow-list, orçamento, log   |
 +---------+----------------+------------------+----------------------+
           |                |                  |                |
           v                v                  v                v
-  app_data_dir/      app_data_dir/vault/   keychain do SO   rede
-  pontesosint.db     ab/cd/<sha256>        serviço          [planejado]
-  (WAL, texto claro  (texto claro          com.pontes.osint só pelo Rust
+  app_data_dir/      app_data_dir/vault/   keychain do SO   rede, só pelo
+  pontesosint.db     ab/cd/<sha256>        serviço          Rust e com
+  (WAL, texto claro  (texto claro          com.pontes.osint registro
    até M9)            até M9)
 ```
 
 Regras da fronteira:
 
-- O webview nunca escolhe caminhos de arquivo. Importação e exportação abrem o
-  diálogo nativo no Rust (`vault_import_files`, `vault_export`). Status:
-  implementado.
+- O webview nunca escolhe caminhos de arquivo. Importação, exportação, backup
+  e restauração abrem o diálogo nativo no Rust (`vault_import_files`,
+  `vault_export`, `export_save`, `report_export_pdf`, `report_save_file`,
+  `backup_create`, `backup_restore`, `investigation_export`). O webview só
+  sugere um nome e uma das extensões conhecidas (`save.rs`). Arquivos soltos
+  na janela ficam guardados no Rust (`keep_dropped`); o webview recebe só
+  quantos chegaram (`files-dropped`) e chama `vault_import_dropped`. Status:
+  implementado, com a ressalva de "CSP e capabilities".
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
 - O webview não tem rede: a CSP só permite `connect-src ipc:
-  http://ipc.localhost`. Toda chamada externa futura (LLM, checador, busca) vai
-  passar por comandos Rust com allow-list, orçamento e registro de
-  proveniência. Status: planejado (M6, M7).
+  http://ipc.localhost`. Toda chamada externa (LLM, checador, busca, leitura de
+  páginas) é um comando Rust com destino decidido no Rust, orçamento e
+  registro (ver "Rede"). Status: implementado.
+- O webview só chama o que a capability `default` lista: os comandos do app,
+  escutar eventos e abrir links `http(s)`. Status: implementado.
 
 ## 4. Estrutura de pastas
 
@@ -147,7 +164,8 @@ src/
                            ATTRIBUTE_PROPS, PLATFORMS e interfaces
     normalize.ts           normalizeEmail, normalizePhone, normalizeUrl, dedupeKey,
                            detectSelector e afins
-    wmn.ts                 da entrada do WhatsMyName à conta
+    wmn.ts, wmn-dataset.ts da entrada do WhatsMyName à conta
+    canvas.ts, canvas-layout.ts, report/
   repo/
     core.ts                Actor, Ctx, commit(), auditStmt(), helpers de SQL
     entities.ts            entidades e deduplicação de seletores
@@ -155,49 +173,64 @@ src/
     investigations.ts      investigações e membros
     evidence.ts            evidências, citações, fontes
     notes.ts               notas e hipóteses
-    review.ts              contagem de pendências
+    review.ts, matches.ts  pendências; resolução de identidade
     audit.ts               histórico e configurações
     search.ts              busca FTS e candidatos a duplicata
     tools.ts               execuções e resultados das ferramentas, triagem
-    repo.test.ts           20 testes
-    guards.test.ts         14 testes: o que máquina não faz, cobertura da auditoria
+    canvas*.ts, report*.ts canvas e relatórios
+    agent.ts, approvals.ts sessões, execuções, chamadas e aprovações do agente
+    *.test.ts              testes sobre o MemoryDriver (better-sqlite3), que
+                           aplica as migrações de src-tauri/migrations
+  agent/                   loop (runner.ts), provedores (providers/), ferramentas
+                           (tools/, registry.ts), política de rede, preços, prompt
   lib/
     db/                    driver.ts, tauri-driver.ts, index.ts, events.ts,
                            browser-driver.ts, demo-seed.ts, testing.ts
     ipc.ts                 wrappers dos comandos não SQL
-    utils.ts
-  features/                settings/ e inspector/ funcionam; as demais telas
-                           (investigations, entities, canvas, evidence, tools,
-                           reports, search, review, agent) são placeholders
-                           (features/placeholder.tsx; o painel do agente usa
-                           EmptyState)
+    confirm.ts, elk.ts, utils.ts
+  features/                telas: investigations, entities, canvas, evidence,
+                           notes, search, review, tools, reports, agent,
+                           settings, inspector
   styles/globals.css
 
 src-tauri/
   src/
-    main.rs, lib.rs        setup: abre o banco, migra, cria o cofre, registra comandos
+    main.rs, lib.rs        setup: abre o banco, migra, cria o cofre, registra
+                           comandos; testes que conferem comandos e capability
     commands.rs            comandos IPC
     db.rs                  conexão, PRAGMAs, migrações, authorizer, testes
     vault.rs               cofre endereçado por conteúdo, testes
     secrets.rs             keychain
+    egress.rs              saída do agente: execução em andamento, orçamento,
+                           só-local por investigação, log em agent_egress,
+                           cancelamento e regras por host
+    llm/mod.rs             proxy de LLM: provedores e caminhos fixos, chave do
+                           keychain, resposta em pedaços por Channel
+    tools/net.rs           uma requisição do agente: só endereços públicos,
+                           endereço fixado depois da checagem, sem redirect
+    tools/fetch.rs         fetch_url: corpo no cofre, só texto e metadados voltam
+    tools/html.rs          texto de uma página HTML, sem executar nada
+    tools/search.rs        web_search: Brave, Tavily ou Exa, com a chave do usuário
     tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre
+    reports.rs             PDF dos relatórios (Typst) e arquivos de texto
+    save.rs                diálogo de salvar comum a export_save e relatórios
+    export.rs              uma investigação como pasta aberta, com SHA256SUMS
+    backup.rs              backup e restauração do banco e do cofre
+    testing.rs             só nos testes: pasta de dados e servidores locais
     error.rs               AppError (serializado como texto)
   migrations/0001_init.sql schema completo, triggers e índices de busca
-  migrations/0002 a 0007   travas, canvas, ferramentas, relatórios e agente
-  capabilities/default.json
-  tauri.conf.json, build.rs, Cargo.toml
+  migrations/0002 a 0008   travas, canvas, ferramentas, relatórios, agente e
+                           busca em citações
+  migrations/0009          uma execução aberta por sessão; contaminação permanente
+  capabilities/default.json  o que a janela main pode chamar
+  build.rs                 lista dos comandos do app (COMMANDS) para o ACL
+  tauri.conf.json, Cargo.toml
 ```
 
 ### Planejada
 
-Status: planejado. Nomes provisórios.
-
-```
-src/agent/                 loop do agente, interface de provedor, adaptadores
-                           (anthropic, openai-compatível), ferramentas e política (M7)
-src/features/<x>/          telas reais no lugar dos placeholders (M1 a M8)
-src-tauri/src/llm/         proxy LLM com allow-list de hosts e chave do keychain (M7)
-```
+Status: nada pendente. `src/agent/`, as telas e `src-tauri/src/llm/`, que
+estavam planejados aqui, existem (ver acima).
 
 ## 5. Fluxo de uma escrita
 
@@ -302,6 +335,18 @@ Status: implementado.
 - `*_cleanup_citations`: limpam citações quando o alvo é apagado.
 - `*_search_ai/au/ad` e `search_doc_ai/ad/au`: mantêm os índices de busca;
   linhas apagadas logicamente ou retratadas saem do índice.
+- `agent_run_taint_stays` (0009): aborta um `UPDATE` que leve
+  `agent_run.tainted` de marcado para `0` ("run taint is permanent"). Uma
+  execução que leu conteúdo de fora continua marcada, e a marca passa adiante.
+- Índice único parcial `agent_run_one_open` (0009): no máximo uma execução
+  `running` ou `waiting_approval` por sessão. `createRun` e `reopenRun` já
+  conferem a regra; o índice a mantém também contra corrida ou bug. Numa base
+  antiga com duas abertas na mesma sessão, a migração deixa aberta só a mais
+  nova (maior ULID). As outras terminam como `failInterruptedRuns` termina uma
+  execução perdida (`failed`, `interrompido`): aprovações pendentes expiram,
+  chamadas `running` viram `error` e as que esperavam aprovação viram
+  `denied`. Cada execução e aprovação alterada ganha uma linha de auditoria
+  com ator `system`. Testes: `db.rs` e `src/repo/migration-0009.test.ts`.
 
 ### Authorizer da ponte SQL
 
@@ -332,12 +377,30 @@ Status: implementado (`src-tauri/tauri.conf.json`,
   http://ipc.localhost`. `style-src` aceita `'unsafe-inline'`. A `devCsp`
   libera scripts inline e o servidor do Vite em `localhost:1420`.
 - `withGlobalTauri: false` e `freezePrototype: true`.
-- A janela `main` recebe só `core:default` e `opener:default`. Nenhuma
-  permissão do plugin de diálogo vai para o webview; os diálogos são abertos
-  pelos comandos Rust.
-- `build.rs` chama `tauri_build::build()` sem `AppManifest::commands`, então
-  todos os comandos registrados ficam disponíveis para a janela. Restringir
-  por capability entra no M9 (`roadmap.md`).
+- `build.rs` passa a lista `COMMANDS` ao `tauri_build` como manifesto do app
+  (`AppManifest::commands`). Cada comando ganha uma permissão
+  `allow-<nome>`, e o Tauri recusa um comando que nenhuma capability libera.
+- A janela `main` recebe só:
+  - `allow-*` de cada comando do app;
+  - `core:event:allow-listen` e `core:event:allow-unlisten`, para o aviso
+    `files-dropped`;
+  - `opener:allow-open-url`, com escopo `http://*` e `https://*`.
+  Nada de `core:default` (janela, webview, menu, bandeja, caminhos) nem de
+  `opener:default` (`open_path`, `reveal_item_in_dir`). Nenhuma permissão do
+  plugin de diálogo vai para o webview; os diálogos são abertos pelos
+  comandos Rust.
+- Um comando novo entra em três lugares: `generate_handler!` em `lib.rs`,
+  `COMMANDS` em `build.rs` e `capabilities/default.json`. O `tauri_build`
+  recusa uma permissão que não existe, e os testes de `lib.rs` conferem que
+  as três listas batem e que o webview não ganhou outra permissão do core ou
+  de plugin.
+- Ressalva: o Tauri manda todo arquivo solto na janela ao webview como
+  `tauri://drag-drop`, com os caminhos, para quem escutar. Enquanto
+  `event:allow-listen` estiver liberado (o ACL não tem escopo por nome de
+  evento), o script do webview pode ler esses caminhos. Nenhum comando aceita
+  caminho vindo do webview, e a CSP só roda o script do app. Fechar isso
+  pede trocar o evento `files-dropped` por um `Channel` (comandos do cofre e
+  `src/lib/ipc.ts`) e tirar `core:event:allow-listen`.
 
 ### Keychain e cofre
 
@@ -347,19 +410,50 @@ Status: implementado.
   os nomes de `secrets::ALLOWED` são aceitos (`anthropic`, `openai`,
   `openrouter`, `brave`, `tavily`, `exa`). `secrets::set` apara espaços e aceita
   de 1 a 4096 bytes.
-- O cofre grava em arquivo temporário, faz sync e renomeia. Aceita até 200 MB
-  por blob (`MAX_BLOB_BYTES`). `valid_hash` exige 64 hex minúsculos, o que
+- O cofre grava num arquivo temporário só seu (`tmp/<sha256>.<pid>.<n>.part`,
+  criado com `create_new`), faz sync e renomeia. Duas gravações do mesmo
+  conteúdo ao mesmo tempo dão certo. Aceita até 200 MB por blob
+  (`MAX_BLOB_BYTES`). `valid_hash` exige 64 hex minúsculos, o que
   impede path traversal. `read()` recalcula o hash e falha se não bater.
 - `content_text` de evidência é texto não confiável e nunca é renderizado
   como HTML.
 
 ### Rede
 
-Status: parcial. Toda rede sai do Rust. A única chamada que existe é a do
-checador de nomes de usuário (`src-tauri/src/tools/wmn.rs`): os hosts vêm do
-dataset fixado por hash, há orçamento por execução, redirects não são
-seguidos, o user-agent é honesto e nada sai sem um `tool_run` em
-`status = 'running'`. Provedores de IA entram no M7.
+Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
+
+- Checador de nomes de usuário (`tools/wmn.rs`): os hosts vêm do dataset
+  fixado por hash, há orçamento por execução, redirects não são seguidos, o
+  user-agent é honesto e nada sai sem um `tool_run` em `status = 'running'`.
+- Proxy de LLM (`llm/`, comandos `llm_request` e `llm_cancel`): o webview
+  escolhe um provedor e um caminho de uma lista fixa (Anthropic, OpenAI,
+  OpenRouter na nuvem; Ollama em `localhost:11434`) e manda o corpo pronto.
+  O Rust lê a chave do keychain e monta os cabeçalhos; do webview só passam
+  `accept`, `anthropic-version` e `anthropic-beta`. Limites: 10 MB de
+  pedido, 20 MB de resposta, 120 s no total e 30 s sem bytes. A resposta
+  volta em pedaços por um `Channel`. Erros não levam chave, corpo nem
+  endereço.
+- Ferramentas de rede do agente: `web_search` (`tools/search.rs`: Brave,
+  Tavily ou Exa, com a chave que o usuário guardou; até 10 resultados, só
+  título, endereço e trecho; a resposta não é guardada) e `fetch_url`
+  (`tools/fetch.rs`: o corpo vai ao cofre e só voltam texto e metadados).
+  `tools/net.rs` só deixa chegar a endereços públicos (nada de loopback,
+  rede privada, link-local ou metadados de nuvem), fixa o endereço checado
+  para a conexão e não segue redirect; `fetch_url` segue até 5 à mão,
+  checando e registrando cada um. As duas marcam a execução e a chamada como
+  `tainted` antes de o conteúdo chegar ao loop.
+- `egress.rs` vale para todo envio do agente. Antes de sair, numa transação:
+  a execução tem de estar `running` e a chamada de ferramenta também; uma
+  investigação só-local (`agent.local_only.<id>`) recusa provedor de nuvem; o
+  orçamento da execução (passos de LLM, padrão 25; chamadas de rede, padrão
+  40) tem de ter folga; o corpo exato vai ao cofre e uma linha a
+  `agent_egress`. Depois, a linha recebe o status e o tamanho da resposta.
+  Em memória, por execução: cancelamento (`llm_cancel` corta o que está em
+  andamento e o que viria), balde de fichas por host (3 de cada vez, uma por
+  segundo), `Retry-After` respeitado e host que recusou fica fechado.
+- `backup_restore` recusa enquanto o agente trabalha: uma requisição em
+  andamento ou uma execução `running` no banco. Confere antes dos diálogos e
+  de novo depois da confirmação. Uma execução esperando aprovação não conta.
 
 ### Regras do escopo que a arquitetura precisa garantir
 
@@ -367,19 +461,25 @@ seguidos, o user-agent é honesto e nada sai sem um `tool_run` em
   Mudanças destrutivas, consolidação de identidades e operações externas
   sensíveis deverão exigir aprovação." Hoje: fato bloqueado para máquina (TS +
   triggers); exclusão, revisão, retratação e desvinculação bloqueadas para
-  máquina (TS). Aprovações (`approval`): planejado
-  (M7). Consolidação: planejado (M5).
+  máquina (TS). As aprovações do agente existem (`approval`,
+  `src/repo/approvals.ts`; regras em [agente.md](agente.md)); uma busca ou
+  leitura de página que falhe nas checagens de `src/agent/network-policy.ts`
+  também espera uma pessoa. O Rust só deixa sair a rede de uma chamada
+  `running`. Consolidação: ver "Resolução de identidade".
 - "As consultas devem respeitar as permissões das fontes, evitar contornar
   autenticação ou bloqueios e limitar a coleta a informações públicas
-  legitimamente acessíveis." Planejado (M6): sem rotação de user-agent, sem
-  imitação de TLS, sem navegador headless de fallback; bloqueio vira resultado
-  `blocked`, não nova tentativa.
+  legitimamente acessíveis." Implementado no checador e nas ferramentas do
+  agente: sem rotação de user-agent, sem imitação de TLS, sem navegador
+  headless de fallback; bloqueio vira resultado `blocked`, não nova tentativa,
+  e um host que recusou fica fechado para a execução.
 - "As credenciais de APIs devem ser protegidas usando mecanismos seguros do
   sistema operacional." Implementado (keychain).
 - "O acesso dos agentes aos dados deve ser limitado às ações necessárias.
   Pesquisas externas não devem enviar automaticamente o conteúdo integral de
-  uma investigação a terceiros." Planejado (M7). O provedor de LLM também é
-  terceiro: o contexto enviado a ele deve ser mínimo e visível ao usuário.
+  uma investigação a terceiros." O provedor de LLM também é terceiro. O que
+  entra no contexto é decidido no TS (`src/agent/`); o Rust guarda o corpo
+  exato de cada envio (`agent_egress` e cofre), aplica o orçamento e o modo
+  só-local da investigação.
 
 ### Resolução de identidade
 
@@ -422,6 +522,16 @@ futuros.
 8. **Uma conexão atrás de um `Mutex`.** Leituras longas bloqueiam escritas.
    Suficiente para um usuário; reavaliar se o checador (M6) escrever muito em
    paralelo.
+9. **Caminhos de arquivos soltos chegam ao webview se ele escutar.** O Tauri
+   manda `tauri://drag-drop` com os caminhos, e a capability libera escutar
+   eventos (ver "CSP e capabilities"). Nenhum comando aceita esses caminhos
+   de volta.
+10. **Um pânico com o banco travado.** O perfil de release não usa
+    `panic = "abort"`: um pânico vira erro do comando em vez de fechar o app.
+    O Typst roda numa thread própria e `reports.rs` não compila com
+    `panic = "abort"`. Mas um pânico com o `Mutex` do banco travado o
+    envenena, e toda consulta falha com "database lock poisoned" até o app
+    reiniciar.
 
 ## 7. Pré-visualização no navegador
 
@@ -448,15 +558,12 @@ Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 
 | Comando | O que cobre | Resultado em 2026-12-02 |
 |---|---|---|
-| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, normalização, busca) | tsc limpo; 34 de 34 testes passaram |
-| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 731 kB |
-| `cargo test` | migrações, authorizer, triggers, índice de busca, cofre | 7 de 7 testes passaram (5 em `db.rs`, 2 em `vault.rs`) |
-| `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos (a saída pode ter vindo de cache) |
+| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 859 testes em 80 arquivos passaram |
+| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 915 kB |
+| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 98 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
+| `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos |
+| `cargo build` | build script: gera as permissões dos comandos e valida a capability | ok |
 
 Para rodar o app: `pnpm tauri dev`. O Tauri chama `pnpm dev` antes
 (`beforeDevCommand`) e `pnpm build` antes do empacotamento
 (`beforeBuildCommand`).
-
-Pendência conhecida: o placeholder do agente
-(`src/features/agent/AgentPanel.tsx`) diz "chega na etapa 8 do MVP". Isso
-corresponde ao M7 se o M0 for a etapa 1; o texto deveria citar o marco.
