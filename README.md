@@ -357,6 +357,16 @@ Gera o build de release e os instaladores do Windows em português: MSI (WiX,
 | Agente | loop próprio em TypeScript; `@anthropic-ai/sdk` e um adaptador compatível com OpenAI |
 | Testes | Vitest com better-sqlite3, `cargo test`; prévia no navegador com SQLite WASM |
 
+## Licença
+
+O código do Pontes OSINT está sob a
+[PolyForm Noncommercial 1.0.0](LICENSE.md): pode usar, estudar, modificar e
+redistribuir para fins não comerciais (uso pessoal, pesquisa, ensino,
+organizações sem fins lucrativos e órgãos públicos). Uso comercial precisa de
+uma licença à parte; fale comigo. Não é uma licença open source no sentido da
+OSI. Os dados e as fontes de terceiros listados em Créditos mantêm as
+próprias licenças.
+
 ## Créditos
 
 - **WhatsMyName.** O verificador de nomes de usuário usa o dataset final do
@@ -389,3 +399,8 @@ unencrypted for now (use full-disk encryption), and nothing leaves it without
 you knowing; the app shows a search's reach before it runs and logs what the
 agent sends out. The UI and docs are in Brazilian Portuguese, and no real LLM
 provider, search API or site has been called yet.
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md):
+free for personal, research, educational, nonprofit and government use;
+commercial use requires a separate license. Third-party data and fonts keep
+their own licenses (see Créditos).
