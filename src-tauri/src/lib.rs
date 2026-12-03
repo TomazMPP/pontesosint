@@ -31,14 +31,14 @@ pub fn run() {
                 vault,
                 data_dir,
                 scan: Default::default(),
-                dropped: Default::default(),
+                drops: Default::default(),
                 runs: Default::default(),
             });
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                commands::keep_dropped(window.app_handle(), paths);
+                window.state::<commands::AppState>().drops.keep(paths);
             }
         })
         // A command added here also goes in COMMANDS in build.rs and in
@@ -49,6 +49,7 @@ pub fn run() {
             commands::db_batch,
             commands::vault_import_files,
             commands::vault_import_dropped,
+            commands::drop_watch,
             commands::vault_put_text,
             commands::vault_put_bytes,
             commands::vault_read,
@@ -132,12 +133,14 @@ mod tests {
         assert_eq!(set(&app), set(&allowed), "capabilities/default.json and the commands differ");
     }
 
-    /// The webview gets only the drop notice and opening web links from Tauri
-    /// and its plugins. Widening this is a decision, not a side effect.
+    /// The webview gets only opening web links from Tauri and its plugins. It
+    /// listens to no event: Tauri sends the paths of a drop to any page that
+    /// listens, so the drop count comes through `drop_watch` instead. Widening
+    /// this is a decision, not a side effect.
     #[test]
     fn the_webview_gets_nothing_else() {
         let other: Vec<String> = granted().into_iter().filter(|p| p.contains(':')).collect();
-        assert_eq!(other, ["core:event:allow-listen", "core:event:allow-unlisten", "opener:allow-open-url"]);
+        assert_eq!(other, ["opener:allow-open-url"]);
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
         let opener = capability["permissions"].as_array().unwrap().last().unwrap();

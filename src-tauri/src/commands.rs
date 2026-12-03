@@ -5,13 +5,13 @@
 //! through these commands, which validate their inputs.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value as Json;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::watch;
 
@@ -21,18 +21,22 @@ use crate::egress::{self, Egress, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
 use crate::llm::{self, LlmResponseMeta};
+use crate::save;
 use crate::secrets;
 use crate::tools::{fetch, net, search, wmn};
 use crate::vault::{StoredBlob, Vault, mime_from_name};
 
+/// The locks around the state kept in memory (`scan`, `drops`, `runs`) are
+/// taken back after a panic poisoned them: every change under them is one
+/// assignment or one push, so a panic cannot leave a change half made.
 pub struct AppState {
     pub db: Db,
     pub vault: Vault,
     pub data_dir: PathBuf,
     /// Stops the username scan in progress, if any.
     pub scan: Mutex<Option<watch::Sender<bool>>>,
-    /// Files dropped on the window, waiting for `vault_import_dropped`. The last drop is at the end.
-    pub dropped: Mutex<Vec<PathBuf>>,
+    /// Files dropped on the window and where to say how many came.
+    pub drops: Drops,
     /// Agent runs with requests in this session of the app.
     pub runs: Runs,
 }
@@ -104,8 +108,7 @@ pub async fn vault_import_files(app: AppHandle) -> AppResult<Imported> {
 pub async fn vault_import_dropped(app: AppHandle, count: usize) -> AppResult<Imported> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let dropped = std::mem::take(&mut *state.dropped.lock().map_err(|_| AppError::msg("drop lock poisoned"))?);
-        Ok(import_paths(&state.vault, &dropped[dropped.len().saturating_sub(count)..]))
+        Ok(import_paths(&state.vault, &state.drops.take(count)))
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
@@ -127,16 +130,48 @@ fn import_paths(vault: &Vault, paths: &[PathBuf]) -> Imported {
     imported
 }
 
-/// Keeps the files of a drop until they are imported and tells the webview how
-/// many there are. Which paths get imported is not its choice.
-pub fn keep_dropped(app: &AppHandle, paths: &[PathBuf]) {
-    let files = without_dirs(paths);
-    let count = files.len();
-    match app.state::<AppState>().dropped.lock() {
-        Ok(mut dropped) => dropped.extend(files),
-        Err(_) => return,
+/// Files dropped on the window, kept here until `vault_import_dropped` takes
+/// them. The webview learns only how many came, through the channel it gave
+/// `drop_watch`: it never sees the paths, and it listens to no Tauri event.
+#[derive(Default)]
+pub struct Drops {
+    /// The files waiting to be imported. The last drop is at the end.
+    files: Mutex<Vec<PathBuf>>,
+    /// Where to send the count. The latest `drop_watch` wins.
+    notice: Mutex<Option<Channel<usize>>>,
+}
+
+impl Drops {
+    /// Keeps the files of a drop, folders left out, and sends how many there
+    /// are. With no channel yet the files are still kept.
+    pub fn keep(&self, paths: &[PathBuf]) {
+        let files = without_dirs(paths);
+        let count = files.len();
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).extend(files);
+        let notice = self.notice.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(channel) = notice {
+            let _ = channel.send(count);
+        }
     }
-    let _ = app.emit("files-dropped", count);
+
+    /// Sends the next counts to `channel` instead of the one before it.
+    fn watch(&self, channel: Channel<usize>) {
+        *self.notice.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
+    }
+
+    /// The last `count` files dropped. The others go: they were dropped where
+    /// nothing was going to import them.
+    fn take(&self, count: usize) -> Vec<PathBuf> {
+        let mut files = std::mem::take(&mut *self.files.lock().unwrap_or_else(PoisonError::into_inner));
+        files.split_off(files.len().saturating_sub(count))
+    }
+}
+
+/// Where the webview hears how many files a drop on the window brought.
+#[tauri::command]
+pub async fn drop_watch(state: State<'_, AppState>, on_drop: Channel<usize>) -> AppResult<()> {
+    state.drops.watch(on_drop);
+    Ok(())
 }
 
 fn without_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -185,20 +220,15 @@ pub async fn vault_read(state: State<'_, AppState>, sha256: String) -> AppResult
     Ok(Response::new(state.vault.read(&sha256)?))
 }
 
-/// Saves a copy of a blob wherever the user chooses in the native dialog.
+/// Saves a copy of a blob wherever the user chooses in the native dialog,
+/// under the name it came with. The hash is checked before the dialog opens.
+/// `false` when the user closes the dialog.
 #[tauri::command]
 pub async fn vault_export(app: AppHandle, sha256: String, filename: String) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let bytes = state.vault.read(&sha256)?;
-        let safe_name: String =
-            filename.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-        let Some(dest) = app.dialog().file().set_file_name(safe_name).blocking_save_file() else {
-            return Ok(false);
-        };
-        let path = dest.into_path().map_err(|e| AppError::msg(format!("invalid path: {e}")))?;
-        std::fs::write(path, bytes)?;
-        Ok(true)
+        let bytes = app.state::<AppState>().vault.read(&sha256)?;
+        let export = save::Export::file(&filename, "evidencia");
+        Ok(save::save(&app, &export, &bytes, || Ok(()))?.is_some())
     })
     .await
     .map_err(|e| AppError::msg(format!("task failed: {e}")))?
@@ -245,14 +275,12 @@ struct ScanSlot<'a>(&'a Mutex<Option<watch::Sender<bool>>>);
 
 impl Drop for ScanSlot<'_> {
     fn drop(&mut self) {
-        if let Ok(mut scan) = self.0.lock() {
-            *scan = None;
-        }
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
 fn take_scan_slot(state: &AppState) -> AppResult<(ScanSlot<'_>, watch::Receiver<bool>)> {
-    let mut scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    let mut scan = state.scan.lock().unwrap_or_else(PoisonError::into_inner);
     if scan.is_some() {
         return Err(AppError::msg("Já há uma busca por nome de usuário em andamento."));
     }
@@ -280,7 +308,7 @@ pub async fn wmn_scan(
 /// Asks the scan in progress to stop. Sites not yet asked are reported as skipped.
 #[tauri::command]
 pub async fn wmn_cancel(state: State<'_, AppState>) -> AppResult<bool> {
-    let scan = state.scan.lock().map_err(|_| AppError::msg("scan lock poisoned"))?;
+    let scan = state.scan.lock().unwrap_or_else(PoisonError::into_inner);
     Ok(scan.as_ref().is_some_and(|stop| stop.send(true).is_ok()))
 }
 
@@ -512,6 +540,94 @@ mod tests {
         let file = &imported.files[0];
         assert_eq!((file.filename.as_str(), file.mime.as_str()), ("nota.txt", "text/plain"));
         assert_eq!(vault.read(&file.sha256).unwrap(), b"evidence");
+    }
+
+    /// A channel that keeps what is sent through it, as the webview would get it.
+    fn heard() -> (Channel<usize>, std::sync::Arc<Mutex<Vec<String>>>) {
+        let sent = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let kept = sent.clone();
+        let channel = Channel::new(move |body| {
+            let InvokeResponseBody::Json(json) = body else { panic!("the count is not JSON") };
+            kept.lock().unwrap().push(json);
+            Ok(())
+        });
+        (channel, sent)
+    }
+
+    fn files(dir: &std::path::Path, names: &[&str]) -> Vec<PathBuf> {
+        names
+            .iter()
+            .map(|name| {
+                let path = dir.join(name);
+                std::fs::write(&path, name.as_bytes()).unwrap();
+                path
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_drop_sends_only_how_many_files_came() {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, second] = <[PathBuf; 2]>::try_from(files(dir.path(), &["a.txt", "b.txt"])).unwrap();
+        let folder = dir.path().join("pasta");
+        std::fs::create_dir(&folder).unwrap();
+        let drops = Drops::default();
+        let (channel, sent) = heard();
+        drops.watch(channel);
+
+        drops.keep(&[first.clone(), folder.clone()]);
+        drops.keep(&[folder]);
+        drops.keep(std::slice::from_ref(&second));
+        assert_eq!(*sent.lock().unwrap(), ["1", "0", "1"]);
+        // The paths stay here for the import, which takes the last drop and
+        // forgets the one before it.
+        assert_eq!(drops.take(1), [second]);
+        assert!(drops.take(1).is_empty());
+    }
+
+    #[test]
+    fn a_drop_before_any_channel_is_still_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let dropped = files(dir.path(), &["a.txt", "b.txt"]);
+        let drops = Drops::default();
+        drops.keep(&dropped);
+        assert_eq!(drops.take(5), dropped);
+    }
+
+    #[test]
+    fn a_panic_holding_the_drops_loses_no_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let drops = Drops::default();
+        let (channel, sent) = heard();
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _files = drops.files.lock().unwrap();
+                let _notice = drops.notice.lock().unwrap();
+                panic!("a bug while holding the drops");
+            })
+            .join()
+        });
+        assert!(drops.files.is_poisoned() && drops.notice.is_poisoned());
+
+        drops.watch(channel);
+        let dropped = files(dir.path(), &["a.txt"]);
+        drops.keep(&dropped);
+        assert_eq!(*sent.lock().unwrap(), ["1"]);
+        assert_eq!(drops.take(1), dropped);
+    }
+
+    #[test]
+    fn only_the_latest_channel_hears_a_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let drops = Drops::default();
+        let (first, first_sent) = heard();
+        let (second, second_sent) = heard();
+        drops.watch(first);
+        drops.watch(second);
+
+        drops.keep(&files(dir.path(), &["a.txt", "b.txt"]));
+        assert!(first_sent.lock().unwrap().is_empty());
+        assert_eq!(*second_sent.lock().unwrap(), ["2"]);
     }
 
     #[test]

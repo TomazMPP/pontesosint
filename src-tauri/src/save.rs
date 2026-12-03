@@ -1,8 +1,9 @@
-//! Saves what the webview exported (a canvas, a report) where the user
-//! chooses. The webview suggests a name and one of the known extensions; the
-//! path only ever comes from the native dialog. `export_save` and the report
-//! commands all go through `save`, so names are cleaned and files written in
-//! one way.
+//! Saves what the webview exported (a canvas, a report) or a file of the
+//! vault where the user chooses. The webview suggests a name and one of the
+//! known extensions, or the name the file came with; the path only ever comes
+//! from the native dialog. `export_save`, the report commands and
+//! `vault_export` all go through `save`, so names are cleaned and files
+//! written in one way.
 
 use std::path::{Path, PathBuf};
 
@@ -26,28 +27,52 @@ const MAX_NAME: usize = 120;
 
 const TITLE: &str = "Exportar: o arquivo contém dados da investigação";
 
-/// What is saved: a name without path, a known extension and the name the
-/// dialog shows for that extension.
+/// What is saved: a name without path and, for what the app made, a known
+/// extension with the name the dialog shows for it.
 #[derive(Debug, PartialEq)]
 pub struct Export {
     name: String,
-    extension: &'static str,
-    kind: &'static str,
+    /// The extension and its name in the dialog. A file of the vault has none:
+    /// its name keeps the extension it came with, and nothing is added.
+    format: Option<(&'static str, &'static str)>,
 }
 
 impl Export {
     /// `fallback` names the file when nothing of `name` is left.
     pub fn new(name: &str, extension: &str, fallback: &str) -> AppResult<Self> {
-        let (extension, kind) = KINDS
+        let format = KINDS
             .into_iter()
             .find(|(ext, _)| *ext == extension)
             .ok_or_else(|| AppError::msg("Formato de exportação desconhecido"))?;
-        Ok(Self { name: safe_name(name, fallback), extension, kind })
+        Ok(Self { name: safe_name(name, fallback), format: Some(format) })
+    }
+
+    /// A file of the vault under the name it came with. Its extension stays
+    /// when it is a plain one (letters and digits); the rest of the name is
+    /// cleaned like any other, so a long name does not lose its extension.
+    pub fn file(filename: &str, fallback: &str) -> Self {
+        let plain = |ext: &str| (1..=16).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric());
+        let name = match filename.rsplit_once('.') {
+            Some((stem, ext)) if plain(ext) => format!("{}.{ext}", safe_name(stem, fallback)),
+            _ => safe_name(filename, fallback),
+        };
+        Self { name, format: None }
     }
 
     /// The name the dialog suggests.
     fn file_name(&self) -> String {
-        format!("{}.{}", self.name, self.extension)
+        match self.format {
+            Some((extension, _)) => format!("{}.{extension}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
+    /// Where the file goes: the chosen path, ending in the known extension.
+    fn path(&self, chosen: &Path) -> PathBuf {
+        match self.format {
+            Some((extension, _)) => with_extension(chosen, extension),
+            None => chosen.to_path_buf(),
+        }
     }
 }
 
@@ -88,7 +113,7 @@ fn with_extension(path: &Path, extension: &str) -> PathBuf {
 /// Writes `bytes` at the chosen path, after `keep`. `keep` runs only once the
 /// path is known to be usable, and the file is written only if `keep` worked.
 fn write<T>(chosen: &Path, export: &Export, bytes: &[u8], keep: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
-    let path = with_extension(chosen, export.extension);
+    let path = export.path(chosen);
     // The dialog asked about replacing the path it returned, not this one.
     if path != chosen && path.exists() {
         return Err(AppError::msg("Já existe um arquivo com este nome e esta extensão"));
@@ -108,12 +133,10 @@ pub fn save<T>(
     bytes: &[u8],
     keep: impl FnOnce() -> AppResult<T>,
 ) -> AppResult<Option<T>> {
-    let dialog = app
-        .dialog()
-        .file()
-        .set_title(TITLE)
-        .set_file_name(export.file_name())
-        .add_filter(export.kind, &[export.extension]);
+    let mut dialog = app.dialog().file().set_title(TITLE).set_file_name(export.file_name());
+    if let Some((extension, kind)) = export.format {
+        dialog = dialog.add_filter(kind, &[extension]);
+    }
     let Some(dest) = dialog.blocking_save_file() else {
         return Ok(None);
     };
@@ -149,7 +172,7 @@ mod tests {
     #[test]
     fn reads_a_percent_encoded_name() {
         let export = parse("name=Caso+Jo%C3%A3o+%2B+1&extension=png").unwrap();
-        assert_eq!(export, Export { name: "Caso João + 1".into(), extension: "png", kind: "Imagem PNG" });
+        assert_eq!(export, Export { name: "Caso João + 1".into(), format: Some(("png", "Imagem PNG")) });
     }
 
     #[test]
@@ -175,6 +198,34 @@ mod tests {
         assert_eq!(export("../..\\C:a\n", "md").file_name(), "Ca.md");
         assert_eq!(export(" .. ", "html").file_name(), "relatorio.html");
         assert_eq!(export(&"é".repeat(500), "pdf").file_name().chars().count(), MAX_NAME + 4);
+    }
+
+    #[test]
+    fn a_vault_file_keeps_its_name_and_extension() {
+        let file = |name: &str| Export::file(name, "evidencia").file_name();
+        assert_eq!(file("foto.JPG"), "foto.JPG");
+        assert_eq!(file("captura.de.tela.png"), "captura.de.tela.png");
+        assert_eq!(file("LEIAME"), "LEIAME");
+        assert_eq!(file("../../etc/passwd"), "etcpasswd");
+        assert_eq!(file("C:\\Users\\a\u{0}.txt"), "CUsersa.txt");
+        assert_eq!(file("a.tar/gz"), "a.targz");
+        assert_eq!(file(".pdf"), "evidencia.pdf");
+        assert_eq!(file(" .. "), "evidencia");
+        assert_eq!(file(""), "evidencia");
+        let long = file(&format!("{}.pdf", "é".repeat(500)));
+        assert_eq!(long.chars().count(), MAX_NAME + 4);
+        assert!(long.ends_with(".pdf"));
+    }
+
+    #[test]
+    fn a_vault_file_is_written_where_the_dialog_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = Export::file("foto.jpg", "evidencia");
+        for name in ["foto.jpg", "sem extensao", "outra.png"] {
+            write(&dir.path().join(name), &photo, b"jpg", || Ok(())).unwrap();
+            assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), b"jpg");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //!
 //! - `manifest.json`: what is inside, with the SHA-256 of every file;
 //! - `pontesosint.db`: the database;
-//! - `vault/ab/cd/<sha256>`: the evidence files.
+//! - `vault/ab/cd/<sha256>`: every file of the vault (evidence, exported
+//!   reports, the canvas pictures of reports, request bodies).
 //!
 //! API keys are never included: they stay in the OS keychain.
 //!
@@ -34,11 +35,18 @@ const MANIFEST: &str = "manifest.json";
 const DATABASE: &str = "pontesosint.db";
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Rows that promise a file in the vault.
+/// Rows that promise a file in the vault. A manifest lists each one, as
+/// copied or as missing, or the restore refuses it.
 const REFERENCES: &str = "SELECT sha256 FROM evidence WHERE sha256 IS NOT NULL
      UNION SELECT sha256 FROM report_export
      UNION SELECT body_sha256 FROM agent_egress
      ORDER BY 1";
+
+/// Picks, in `json_tree(doc) j`, a picture a report document shows: the PNG of
+/// a canvas, which the document keeps by its hash under `assetSha256`. Only
+/// what reads as a SHA-256 counts.
+pub(crate) const PICTURE: &str =
+    "j.key = 'assetSha256' AND j.type = 'text' AND length(j.value) = 64 AND j.value NOT GLOB '*[^0-9a-f]*'";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct FileRef {
@@ -169,7 +177,24 @@ fn snapshot(live: &Connection, dest: &Path) -> AppResult<()> {
 }
 
 fn references(conn: &Connection) -> AppResult<Vec<String>> {
-    let mut stmt = conn.prepare(REFERENCES)?;
+    hashes(conn, REFERENCES)
+}
+
+/// The pictures of every report and of every saved version of one. They are
+/// in the vault like any file, so the copy already takes them; this is what
+/// tells a lost one apart. A manifest may leave them out: backups made before
+/// pictures were counted did not list a lost one, and a picture is not worth
+/// refusing the whole restore for.
+fn pictures(conn: &Connection) -> AppResult<Vec<String>> {
+    let sql = format!(
+        "SELECT j.value FROM report r, json_tree(r.doc) j WHERE {PICTURE}
+         UNION SELECT j.value FROM report_version v, json_tree(v.doc) j WHERE {PICTURE}"
+    );
+    hashes(conn, &sql)
+}
+
+fn hashes(conn: &Connection, sql: &str) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -252,7 +277,8 @@ fn write(db: &Db, vault: &Vault, dir: &Path, created_at: &str, app_version: &str
 
     let conn = open_checked(&database)?;
     let present: BTreeSet<&str> = blobs.iter().map(|b| b.sha256.as_str()).collect();
-    let missing = references(&conn)?.into_iter().filter(|sha| !present.contains(sha.as_str())).collect();
+    let wanted: BTreeSet<String> = references(&conn)?.into_iter().chain(pictures(&conn)?).collect();
+    let missing = wanted.into_iter().filter(|sha| !present.contains(sha.as_str())).collect();
     let manifest = Manifest {
         format: FORMAT.into(),
         version: VERSION,
@@ -605,6 +631,39 @@ mod tests {
         edit_manifest(&dir, |m| m.blobs.push(FileRef { sha256: "../../../../segredo".into(), size: 1 }));
         assert!(verify(&dir).is_err());
         assert!(error(verify(out.path())).contains("não é um backup"));
+    }
+
+    /// A report document with the canvas pictures `shas`.
+    fn report_doc(shas: &[&str]) -> Json {
+        let pictures = shas.iter().map(|sha| json!({ "type": "graphImage", "attrs": { "assetSha256": sha, "caption": "" } }));
+        json!({ "type": "doc", "content": pictures.collect::<Vec<_>>() }).to_string().into()
+    }
+
+    #[test]
+    fn report_pictures_are_copied_and_a_lost_one_is_counted() {
+        let base = Base::new();
+        let shown = base.vault.put(b"png do grafo").unwrap().sha256;
+        let older = base.vault.put(b"png de uma versao").unwrap().sha256;
+        let lost = sha256_hex(b"png que sumiu");
+        base.run("INSERT INTO investigation (id, title, created_at, updated_at) VALUES ('i1', 'Caso', ?1, ?1)", vec![json!(NOW)])
+            .unwrap();
+        let sql = "INSERT INTO report (id, investigation_id, title, doc, created_at, updated_at) VALUES ('r1', 'i1', 'R', ?1, ?2, ?2)";
+        base.run(sql, vec![report_doc(&[&shown, &lost, "../../fora"]), json!(NOW)]).unwrap();
+        let sql = "INSERT INTO report_version (id, report_id, version, doc, sha256, created_at) VALUES ('v1', 'r1', 1, ?1, 'x', ?2)";
+        base.run(sql, vec![report_doc(&[&older]), json!(NOW)]).unwrap();
+
+        let out = tempfile::tempdir().unwrap();
+        let made = create(&base.db, &base.vault, out.path(), "0.1.0").unwrap();
+        assert_eq!((made.blobs, made.missing), (2, 1));
+        let dir = PathBuf::from(made.path);
+        assert_eq!(fs::read(blob_in(&dir, &older).unwrap()).unwrap(), b"png de uma versao");
+        let manifest: Manifest = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+        assert_eq!(manifest.missing, [lost]);
+        assert_eq!(verify(&dir).unwrap().missing, 1);
+
+        // A backup made before pictures were counted did not list a lost one.
+        edit_manifest(&dir, |manifest| manifest.missing.clear());
+        assert_eq!(verify(&dir).unwrap().missing, 0);
     }
 
     #[test]
