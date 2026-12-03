@@ -688,8 +688,8 @@ MCP com aprovação por padrão; fica para depois do MVP.
 ## 7. Fila de aprovação
 
 Status: implementado em `src/repo/approvals.ts`, `src/agent/decide.ts`, no loop e no
-cartão do painel (`src/features/agent/ApprovalCard.tsx`). A aba Aprovações da
-Revisão ainda não existe; o cartão está pronto para ela.
+cartão (`src/features/agent/ApprovalCard.tsx`), usado no painel e na aba Aprovações
+da Revisão (`src/features/review/ApprovalsTab.tsx`).
 
 1. A ferramenta pede aprovação: grava `approval` (`pending`), põe
    `agent_tool_call.status = 'awaiting_approval'` com `approval_id` e
@@ -713,6 +713,18 @@ Revisão ainda não existe; o cartão está pronto para ela.
    fechar, a aprovação fica `pending` e o run segue quando ela for decidida.
 6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
    instante continua decidida, mas nada dela é executado.
+7. Investigação que não está aberta: nada que o agente pediu roda nela. Aberta é
+   ativa ou pausada e não excluída, como na barra lateral (`closedCaseOfRun` em
+   `src/repo/agent.ts`).
+   - Aprovar um pedido de investigação encerrada, arquivada ou excluída é recusado
+     antes do diálogo nativo, e o pedido continua pendente. A mensagem diz o que
+     fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar.
+   - Rejeitar sempre vale. O "não" fica registrado, mas o run não segue e o modelo
+     não recebe nada até a investigação voltar a ser ativa ou pausada e a pessoa
+     retomar o run no painel.
+   - Se a investigação fechar depois do "sim" e antes da execução, a ação não roda
+     e o modelo recebe "A investigação desta sessão não está aberta. Nada foi
+     feito."
 
 Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
 normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
@@ -987,6 +999,9 @@ Depende de uma chamada real, que ainda não foi feita:
   `src/agent/network-policy.test.ts`.
 - Aprovação rejeitada não executa nada e o modelo recebe o erro. Coberto por
   `src/agent/approval.test.ts` e `src/repo/approvals.test.ts`.
+- Pedido de investigação encerrada, arquivada ou excluída não é aprovado nem
+  executado, e o run não segue enquanto ela não reabre. Coberto por
+  `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
   `src/agent/runner.test.ts`. No Rust, o pedido é recusado
   (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).

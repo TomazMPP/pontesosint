@@ -4,6 +4,7 @@
  */
 import {
   cancelRun,
+  closedCaseOfRun,
   closeOpenCalls,
   closeRun,
   createRun,
@@ -187,18 +188,23 @@ export class AgentRunner {
     for (const listener of this.listeners) listener(runId, event);
   }
 
-  /** A stopped run goes on when a request of its was decided. */
+  /**
+   * A stopped run goes on when a request of its was decided. In a case that is
+   * not open it waits: a "no" there sends nothing to the model until the case
+   * is reopened and the person resumes the run.
+   */
   private async resumeIfDecided(runId: string): Promise<void> {
     const { db } = this.deps;
-    const [run, calls, approvals] = await Promise.all([
+    const [run, calls, approvals, closed] = await Promise.all([
       mustGetRun(db, runId),
       listToolCalls(db, runId),
       listRunApprovals(db, runId),
+      closedCaseOfRun(db, runId),
     ]);
     const open = new Set(approvals.filter((a) => a.status === "pending").map((a) => a.id));
     const decided = calls.some((c) => c.status === "awaiting_approval" && c.approval_id && !open.has(c.approval_id));
     const free = !this.drives.has(runId) && !this.cancelling.has(runId);
-    if (decided && run.status !== "running" && free) await this.resume(runId);
+    if (decided && run.status !== "running" && free && !closed) await this.resume(runId);
   }
 }
 

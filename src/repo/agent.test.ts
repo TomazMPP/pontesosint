@@ -4,6 +4,7 @@ import { MemoryDriver } from "@/lib/db/testing";
 import {
   appendMessage,
   cancelRun,
+  closedCaseOfRun,
   closeRun,
   createRun,
   createSession,
@@ -31,11 +32,12 @@ import {
   humanizeDbError,
   insertStmt,
   newId,
+  NotFoundError,
   PermissionError,
   updateStmt,
   type Ctx,
 } from "./core";
-import { createInvestigation } from "./investigations";
+import { createInvestigation, deleteInvestigation, updateInvestigation } from "./investigations";
 import { createReport, deleteReport } from "./reports";
 
 let db: MemoryDriver;
@@ -216,6 +218,32 @@ describe("runs", () => {
     const wasm = humanizeDbError(new Error("SQLITE_CONSTRAINT_TRIGGER: sqlite3 result code 1811: run taint is permanent"));
     expect(wasm).toBeInstanceOf(PermissionError);
     expect(humanizeDbError("database: canvas version conflict")).toBeInstanceOf(ConflictError);
+  });
+
+  it("say why the case of their session is not open", async () => {
+    const global = await newRun();
+    expect(await closedCaseOfRun(db, global.id)).toBeNull();
+    const caseId = (await createInvestigation(user, { title: "Caso" })).id;
+    const inCase = await createSession(user, { investigationId: caseId, title: "S", provider: "anthropic", model: "m" });
+    const run = await createRun(user, { sessionId: inCase.id, task: "username_search", budget: DEFAULT_BUDGET });
+    const states: [string, () => Promise<void>][] = [
+      ["active", async () => {}],
+      ["paused", () => updateInvestigation(user, caseId, { status: "paused" })],
+      ["closed", () => updateInvestigation(user, caseId, { status: "closed" })],
+      ["archived", () => updateInvestigation(user, caseId, { status: "archived" })],
+      ["deleted", () => deleteInvestigation(user, caseId)],
+    ];
+    const seen: (string | null)[] = [];
+    for (const [, change] of states) {
+      await change();
+      seen.push(await closedCaseOfRun(db, run.id));
+    }
+    expect(seen).toEqual([null, null, "closed", "archived", "deleted"]);
+    // Only with the foreign keys off can a session outlive its case.
+    db.raw.pragma("foreign_keys = OFF");
+    db.raw.prepare("DELETE FROM investigation WHERE id = ?").run(caseId);
+    expect(await closedCaseOfRun(db, run.id)).toBe("missing");
+    await expect(closedCaseOfRun(db, "nada")).rejects.toThrow(NotFoundError);
   });
 
   it("left running by a closed app become interrupted, with their open calls", async () => {

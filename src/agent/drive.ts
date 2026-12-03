@@ -10,6 +10,7 @@ import { isRunLimit, type SearchProvider } from "@/lib/ipc";
 import {
   activeMs,
   appendMessage,
+  closedCaseOfRun,
   finishStep,
   finishToolCall,
   getSession,
@@ -384,6 +385,10 @@ export class Drive {
     await restartToolCall(this.ctx(), row.id, parsed.data);
     const reason = `aprovação ${approval.id}`;
     await this.execute(row.id, async () => {
+      // The case may have been closed after the "yes": nothing runs in a case that is not open.
+      if (await closedCaseOfRun(this.deps.db, this.run.id)) {
+        throw new Error("A investigação desta sessão não está aberta. Nada foi feito.");
+      }
       const output =
         tool.permission === "W2"
           ? await this.runAsPerson(tool, parsed.data, approval, reason)

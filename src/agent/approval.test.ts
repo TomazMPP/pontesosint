@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ipc, type WmnEvent, type WmnInfo, type WmnSummary } from "@/lib/ipc";
 import { listToolCalls, mustGetRun } from "@/repo/agent";
-import { getApproval, listRunApprovals } from "@/repo/approvals";
+import { decideApproval, getApproval, listRunApprovals } from "@/repo/approvals";
 import { setSetting } from "@/repo/audit";
 import { createEntity, getEntity } from "@/repo/entities";
 import { createEvidence } from "@/repo/evidence";
+import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
 import { addAttribute, updateAttribute } from "@/repo/statements";
 import { calls, Harness, says, type Turn } from "./testing";
 
@@ -230,6 +231,73 @@ describe("rejecting", () => {
     await h.runner.wait(first);
     const second = await ask(calls([askFact()]));
     expect(await statusOf(second)).toBe("waiting_approval");
+  });
+});
+
+describe("a request of a case that is not open", () => {
+  let caseId: string;
+  let runId: string;
+
+  beforeEach(async () => {
+    caseId = (await createInvestigation(h.user, { title: "Caso" })).id;
+    const { entity } = await createEntity(h.user, { type: "person", label: "Bia Lima", investigationId: caseId });
+    attributeId = (await addAttribute(h.user, { entityId: entity.id, prop: "city", value: "Recife" })).id;
+    runId = await h.run({ task: "summarize_evidence", investigationId: caseId, prompt: "Resuma" }, calls([askFact()]));
+  });
+
+  const CLOSING: [string, () => Promise<void>, string][] = [
+    ["closed", () => updateInvestigation(h.user, caseId, { status: "closed" }), "está encerrada. Reabra-a"],
+    ["archived", () => updateInvestigation(h.user, caseId, { status: "archived" }), "está arquivada. Reabra-a"],
+    ["deleted", () => deleteInvestigation(h.user, caseId), "foi excluída. Restaure-a"],
+  ];
+
+  it.each(CLOSING)("is not approved when the case is %s, and stays open", async (_, close, words) => {
+    await close();
+    const approval = await onlyApproval(runId);
+    await expect(h.runner.decide(approval.id, { status: "approved" })).rejects.toThrow(words);
+    expect(h.dialogs).toEqual([]);
+    expect((await getApproval(h.db, approval.id))?.status).toBe("pending");
+    expect(await statusOf(runId)).toBe("waiting_approval");
+    expect(await attributeStatus()).toBe("claim");
+  });
+
+  it("may be rejected, and the run waits until the case is open again", async () => {
+    await updateInvestigation(h.user, caseId, { status: "closed" });
+    const approval = await onlyApproval(runId);
+    expect(await h.runner.decide(approval.id, { status: "rejected" })).toBe(true);
+    await h.runner.wait(runId);
+    expect((await getApproval(h.db, approval.id))?.status).toBe("rejected");
+    expect(await statusOf(runId)).toBe("waiting_approval");
+    expect(h.provider.requests).toHaveLength(1);
+
+    await updateInvestigation(h.user, caseId, { status: "active" });
+    h.provider.add(says("Entendi."));
+    await h.runner.resume(runId);
+    await h.runner.wait(runId);
+    expect(await statusOf(runId)).toBe("completed");
+    expect((await h.results(runId))[0]).toMatchObject({ isError: true, content: "rejeitado pelo usuário" });
+  });
+
+  it("does not run when the case closed after the yes", async () => {
+    const approval = await onlyApproval(runId);
+    await decideApproval(h.user, approval.id, { status: "approved" });
+    await updateInvestigation(h.user, caseId, { status: "archived" });
+    h.provider.add(says("Entendi."));
+    await h.runner.resume(runId);
+    await h.runner.wait(runId);
+    expect(await attributeStatus()).toBe("claim");
+    expect((await h.results(runId))[0]).toMatchObject({
+      isError: true,
+      content: "A investigação desta sessão não está aberta. Nada foi feito.",
+    });
+  });
+
+  it("is approved as before in a paused case", async () => {
+    await updateInvestigation(h.user, caseId, { status: "paused" });
+    h.provider.add(says("Pronto."));
+    expect(await h.runner.decide((await onlyApproval(runId)).id, { status: "approved" })).toBe(true);
+    await h.runner.wait(runId);
+    expect(await attributeStatus()).toBe("fact");
   });
 });
 

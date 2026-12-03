@@ -16,6 +16,7 @@ import {
   insertStmt,
   mustGet,
   newId,
+  NotFoundError,
   one,
   parseJson,
   updateStmt,
@@ -110,6 +111,36 @@ export function getSession(db: SqlDriver, id: string): Promise<AgentSession | nu
 export function targetOfSession(session: Pick<AgentSession, "canvas_id" | "report_id">): SessionTarget {
   const { canvas_id: canvasId, report_id: reportId } = session;
   return { ...(canvasId && { canvasId }), ...(reportId && { reportId }) };
+}
+
+/** Why the investigation of a session is not open. */
+export type ClosedCase = "closed" | "archived" | "deleted" | "missing";
+
+/**
+ * Why the investigation of the run's session is not open, or `null` when it is
+ * or the session has none. Open means active or paused and not deleted, as in
+ * the sidebar. Nothing the agent asked runs in a case that is not open.
+ */
+export async function closedCaseOfRun(db: SqlDriver, runId: string): Promise<ClosedCase | null> {
+  const row = await one<{
+    investigation_id: string | null;
+    found: string | null;
+    status: string | null;
+    deleted_at: string | null;
+  }>(
+    db,
+    `SELECT s.investigation_id, i.id AS found, i.status, i.deleted_at
+     FROM agent_run r
+     JOIN agent_session s ON s.id = r.session_id
+     LEFT JOIN investigation i ON i.id = s.investigation_id
+     WHERE r.id = ?`,
+    [runId],
+  );
+  if (!row) throw new NotFoundError("agent_run", runId);
+  if (row.investigation_id === null) return null;
+  if (row.found === null) return "missing";
+  if (row.deleted_at !== null) return "deleted";
+  return row.status === "active" || row.status === "paused" ? null : (row.status as ClosedCase);
 }
 
 export interface SessionItem extends AgentSession {
