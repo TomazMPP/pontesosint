@@ -9,7 +9,14 @@ import { EntityAvatar } from "@/components/domain/entity-icon";
 import { OriginBadge, ReviewBadge } from "@/components/domain/status";
 import { Badge } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
-import { ENTITY_TYPE_LABEL, MEMBER_ROLE_LABEL, MEMBER_ROLES, type Entity, type MemberRole } from "@/domain/model";
+import {
+  ENTITY_TYPE_LABEL,
+  entityName,
+  MEMBER_ROLE_LABEL,
+  MEMBER_ROLES,
+  type Entity,
+  type MemberRole,
+} from "@/domain/model";
 import { cn, formatDateTime, formatRelative } from "@/lib/utils";
 import { investigationCounts } from "@/repo/entities";
 import { TAG_TABLES, tagsByItem, type Tag } from "@/repo/tags";
@@ -139,7 +146,7 @@ export function EntityTable({
               value={role}
               onValueChange={(v) => onRoleChange(e.id, v)}
               options={ROLE_OPTIONS}
-              aria-label={`Papel de ${e.label}`}
+              aria-label={`Papel de ${entityName(e)}`}
               className="h-7"
             />
           );
