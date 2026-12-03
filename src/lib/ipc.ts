@@ -267,9 +267,38 @@ export const ipc = {
   exportInvestigation: (id: string) => invoke<InvestigationExported | null>("investigation_export", { id }),
   appInfo: () => invoke<AppInfo>("app_info"),
   wmnInfo: () => invoke<WmnInfo>("wmn_info"),
-  /** Runs the scan a `running` tool_run row describes, reporting each site as it answers. */
-  wmnScan: (runId: string, onEvent: (event: WmnEvent) => void) =>
-    invoke<WmnSummary>("wmn_scan", { runId, onEvent: new Channel<WmnEvent>(onEvent) }),
+  /**
+   * Runs the scan a `running` tool_run row describes, reporting each site as it
+   * answers. The command can answer before its last results arrive, so this
+   * waits for one result per site the summary counts, for up to 10 seconds.
+   */
+  wmnScan: async (runId: string, onEvent: (event: WmnEvent) => void) => {
+    // A Channel cannot be built outside the app: say so before making one.
+    if (!isTauri()) throw new Error(DESKTOP_ONLY);
+    let results = 0;
+    let check = () => {};
+    const channel = new Channel<WmnEvent>((event) => {
+      // Counted before the handler runs: a handler that throws must not stall the wait.
+      if (event.type === "result") results += 1;
+      check();
+      onEvent(event);
+    });
+    const summary = await invoke<WmnSummary>("wmn_scan", { runId, onEvent: channel });
+    const expected = Object.values(summary.stats).reduce((sum, n) => sum + (n ?? 0), 0);
+    await new Promise<void>((resolve, reject) => {
+      const late = setTimeout(
+        () => reject(new Error("A busca terminou, mas o app não recebeu a resposta de todos os sites.")),
+        10_000,
+      );
+      check = () => {
+        if (results < expected) return;
+        clearTimeout(late);
+        resolve();
+      };
+      check();
+    });
+    return summary;
+  },
   /** Stops the scan in progress. `false` when there is none. */
   wmnCancel: () => invoke<boolean>("wmn_cancel"),
   /** Builds the PDF, asks where to save it and keeps a copy in the vault. `null` when cancelled. */

@@ -27,15 +27,25 @@ import { addAttribute, reviewAttribute } from "./statements";
 
 export const TOOL_TABLES = ["tool_run", "tool_result"];
 
+const SHA256 = /^[0-9a-f]{64}$/;
+
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type Triage = "new" | "accepted" | "dismissed";
 
-/** Same fields, with the same names, as `ScanInput` in Rust: it reads this column. */
+/**
+ * Same fields, with the same names, as `ScanInput` in Rust: it reads this
+ * column while the run is `running`, and refuses fields it does not know.
+ */
 export interface WmnInput {
   username: string;
   /** `null` means every category. */
   categories: string[] | null;
   nsfw: boolean;
+  /**
+   * SHA-256 of the `wmn-overrides.json` the scan used. Written when the run
+   * closes, once Rust has read the rest; absent in runs that did not say it.
+   */
+  overridesSha?: string;
 }
 
 export interface ToolRun {
@@ -95,6 +105,21 @@ export interface RunFilter {
   limit?: number;
 }
 
+/**
+ * The overrides SHA each WhatsMyName run recorded, `null` where it did not,
+ * in no set order. Reports summarize the overrides from these.
+ */
+export async function wmnOverrides(db: SqlDriver, runIds: Iterable<string>): Promise<(string | null)[]> {
+  const ids = [...new Set(runIds)];
+  if (ids.length === 0) return [];
+  const rows = await db.select<{ sha: string | null }>(
+    `SELECT json_extract(input, '$.overridesSha') AS sha FROM tool_run
+     WHERE tool = 'wmn' AND id IN (${ids.map(() => "?").join(", ")})`,
+    ids,
+  );
+  return rows.map((r) => (typeof r.sha === "string" && SHA256.test(r.sha) ? r.sha : null));
+}
+
 /** Newest first. */
 export async function listRuns(db: SqlDriver, f: RunFilter = {}): Promise<ToolRun[]> {
   const where = f.investigationId ? "WHERE investigation_id = ?" : "";
@@ -129,7 +154,7 @@ export interface NewWmnRun {
   categories?: string[] | null;
   nsfw?: boolean;
   investigationId?: string | null;
-  info: Pick<WmnInfo, "version" | "datasetSha">;
+  info: Pick<WmnInfo, "version" | "datasetSha"> & Partial<Pick<WmnInfo, "overridesSha">>;
 }
 
 /** Opens a run. Rust only scans what a `running` row describes. */
@@ -164,27 +189,68 @@ export async function startWmnRun(ctx: Ctx, input: NewWmnRun): Promise<ToolRun> 
   return row;
 }
 
-function closeStmts(ctx: Ctx, runId: string, values: Record<string, SqlParam>): Statement[] {
-  const after = { finished_at: nowIso(), ...values };
+/**
+ * Closes the run. `overridesSha` joins its input only now: Rust no longer
+ * reads the input of a run that is not `running`.
+ */
+function closeStmts(ctx: Ctx, run: ToolRun, values: Record<string, SqlParam>, overridesSha?: string): Statement[] {
+  const input = overridesSha && SHA256.test(overridesSha) ? { input: JSON.stringify({ ...run.input, overridesSha }) } : {};
+  const after = { finished_at: nowIso(), ...values, ...input };
   return [
-    updateStmt("tool_run", { id: runId }, after),
-    auditStmt(ctx, "update", "tool_run", runId, { status: "running" }, after),
+    updateStmt("tool_run", { id: run.id }, after),
+    auditStmt(ctx, "update", "tool_run", run.id, { status: "running" }, after),
   ];
 }
 
-/** Closes a run that did not get to the end. Its requests are not undone. */
-export async function failRun(ctx: Ctx, runId: string, error: string): Promise<void> {
+/**
+ * Closes a run that did not get to the end. Its requests are not undone.
+ * `overridesSha` is the one `wmnInfo` gave when the run started.
+ */
+export async function failRun(ctx: Ctx, runId: string, error: string, overridesSha?: string): Promise<void> {
   const run = await getRun(ctx.db, runId);
   if (run?.status !== "running") return;
-  await commit(ctx, closeStmts(ctx, runId, { status: "failed", error }), ["tool_run"]);
+  await commit(ctx, closeStmts(ctx, run, { status: "failed", error }, overridesSha), ["tool_run"]);
 }
 
-/** Runs left open by a closed or reloaded window. `exceptId` is the one in progress. */
+const INTERRUPTED = "Interrompida: o app foi fechado ou recarregado durante a busca.";
+
+/**
+ * True for a run that an agent run still in progress drives. The agent opens
+ * its scans as `agent:<run id>`; while that run is `running` the scan is its
+ * own, and only the agent or its recovery closes it.
+ */
+const DRIVEN_BY_AGENT = `EXISTS (SELECT 1 FROM agent_run a WHERE a.status = 'running' AND t.initiated_by = 'agent:' || a.id)`;
+
+/**
+ * Runs left open by a closed or reloaded window. `exceptId` is the one in
+ * progress. A scan of an agent run that is still running is left alone.
+ */
 export async function failOrphanRuns(ctx: Ctx, exceptId?: string): Promise<void> {
-  const rows = await ctx.db.select<{ id: string }>("SELECT id FROM tool_run WHERE status = 'running'");
+  const rows = await ctx.db.select<{ id: string }>(
+    `SELECT t.id FROM tool_run t WHERE t.status = 'running' AND NOT ${DRIVEN_BY_AGENT}`,
+  );
   for (const { id } of rows) {
-    if (id !== exceptId) await failRun(ctx, id, "Interrompida: o app foi fechado ou recarregado durante a busca.");
+    if (id !== exceptId) await failRun(ctx, id, INTERRUPTED);
   }
+}
+
+/** Whether an agent run in progress is scanning now. Rust has one scan slot. */
+export async function agentScanning(db: SqlDriver): Promise<boolean> {
+  const row = await one(db, `SELECT 1 FROM tool_run t WHERE t.status = 'running' AND ${DRIVEN_BY_AGENT} LIMIT 1`);
+  return row !== null;
+}
+
+/**
+ * Scans of agent runs that no longer run: the agent's recovery failed them,
+ * or they ended without closing their scan. Returns how many were closed.
+ */
+export async function failAgentOrphanRuns(ctx: Ctx): Promise<number> {
+  const rows = await ctx.db.select<{ id: string }>(
+    `SELECT t.id FROM tool_run t
+     WHERE t.status = 'running' AND t.initiated_by LIKE 'agent:%' AND NOT ${DRIVEN_BY_AGENT}`,
+  );
+  for (const { id } of rows) await failRun(ctx, id, INTERRUPTED);
+  return rows.length;
 }
 
 /**
@@ -226,12 +292,14 @@ async function claimAccount(
 /**
  * Writes what a scan found: the manifest and the kept bodies as evidence, one
  * result per site, and a pending account for each profile found.
+ * `overridesSha` is the one `wmnInfo` gave when the run started.
  */
 export async function recordWmnRun(
   db: SqlDriver,
   runId: string,
   observations: WmnObservation[],
   summary: WmnSummary,
+  overridesSha?: string,
 ): Promise<void> {
   const run = await getRun(db, runId);
   if (run?.status !== "running") throw new Error("Esta execução não existe ou já terminou.");
@@ -303,13 +371,18 @@ export async function recordWmnRun(
     ctx,
     [
       ...rows.map((r) => insertStmt("tool_result", r as unknown as Record<string, SqlParam>)),
-      ...closeStmts(ctx, run.id, {
-        status: summary.stopped ? "cancelled" : "completed",
-        error: summary.stopped === "run_timeout" ? "Tempo máximo da execução atingido." : null,
-        stats: JSON.stringify(summary.stats),
-        started_at: summary.startedAt,
-        finished_at: summary.finishedAt,
-      }),
+      ...closeStmts(
+        ctx,
+        run,
+        {
+          status: summary.stopped ? "cancelled" : "completed",
+          error: summary.stopped === "run_timeout" ? "Tempo máximo da execução atingido." : null,
+          stats: JSON.stringify(summary.stats),
+          started_at: summary.startedAt,
+          finished_at: summary.finishedAt,
+        },
+        overridesSha,
+      ),
     ],
     TOOL_TABLES,
   );

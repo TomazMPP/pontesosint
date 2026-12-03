@@ -38,7 +38,7 @@ Cada seção traz uma destas marcas:
 | Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; falta a imagem vinda do canvas (seção 3.8) |
 | Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; não conferido no navegador nem no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
 | Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | planejado (M1, M2, M4 e M5) | hoje cada uma mostra `Placeholder` "Em construção" (`src/features/placeholder.tsx`) |
-| Painel do agente e cartão de aprovação | parcial | `src/features/agent/`; falta a aba Aprovações da Revisão |
+| Painel do agente e cartão de aprovação | implementado; não conferido no navegador nem no app | `src/features/agent/`; o cartão também na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) |
 
 ## 1. Princípios visuais
 
@@ -425,37 +425,72 @@ Imagens abrem por `blobUrl` (a CSP permite `img-src blob:`).
 
 ### 3.4 Revisar propostas do agente e das ferramentas
 
-Status: parcial (M5). O selo e os repositórios existem; a página é
-placeholder.
+Status: implementado (M5 e M7) em `src/features/review/`, com testes da lógica
+pura; ainda não conferido no navegador nem no app. A página `/review` tem três
+abas, em `?tab=`: Pendentes (`pending`, a padrão), Aprovações (`approvals`) e
+Duplicatas (`duplicates`, seção 3.5). Cada aba mostra a contagem ao lado do
+nome.
 
-O que existe:
+Base:
 
-- `pendingCounts` alimenta o selo da sidebar.
-- `pendingReview(db, investigationId?)` lista atributos e relações pendentes.
+- `pendingCounts` alimenta o selo da sidebar e a contagem de Pendentes.
+- `listPending(db)` lista entidades, atributos, relações e notas pendentes,
+  agrupados por execução (`src/repo/review.ts`).
 - `reviewEntity`, `reviewAttribute`, `reviewRelation` e `reviewNote` recusam
   ator de máquina (`PermissionError` "Revisão é uma decisão humana").
 - Entidades, atributos, relações e notas gravados pelo agente ou por uma
   ferramenta nascem com `review_state = 'pending'` (`defaultReviewState`).
   Evidência não tem `review_state`.
 
-Passos planejados:
+**Pendentes** (`PendingTab.tsx`):
 
 1. O selo mostra o total; `g q` abre a Revisão.
 2. A fila agrupa por origem: cada run do agente (`agent:<run>`) ou da
-   ferramenta (`tool:<run>`) vira um bloco com data, objetivo e quantidade.
+   ferramenta (`tool:<run>`) vira uma tabela com origem, título da sessão ou da
+   busca, data e quantidade. A execução mais recente vem primeiro.
 3. Cada linha mostra a proposta em linguagem natural ("Ana possui a conta
-   @anadev no Mastodon"), status, confiança, `OriginBadge`, a justificativa do
-   agente como texto simples e as citações.
-4. Ações por linha: Aceitar, Rejeitar, Editar e aceitar. Ações em lote na
-   seleção (ver seção 4).
+   @anadev no Mastodon"), status, confiança, `OriginBadge`, as citações, a
+   justificativa do agente como texto simples e um aviso quando um registro
+   ligado a ela também aguarda revisão ou foi rejeitado.
+4. Ações por linha: Aceitar (`A`), Rejeitar com motivo opcional (`R`) e Editar e
+   aceitar (`Enter`; numa entidade, Editar abre o perfil). Aceitar e Rejeitar
+   também em lote, na seleção (ver seção 4).
 5. Aceitar não muda o status: uma alegação aceita continua `claim`. Promover a
    fato é outra ação, só do usuário.
-6. Uma segunda aba, Aprovações, lista a tabela `approval` (pedidos do agente
-   para `promote_fact`, `merge`, `delete`, `external_scan` e similares).
-   Aprovar executa a operação com o usuário como ator. Status: o cartão existe
-   (`src/features/agent/ApprovalCard.tsx`: título do app, ferramenta, entrada, antes e
-   depois, o que sai e para quem, motivo; aprovar, rejeitar com nota, editar os campos
-   seguros) e funciona no painel do agente; a aba é planejada (M7).
+6. Decidida uma linha, o foco vai para a seguinte. Um `Enter` segurado e um
+   clique duplo não agem sobre a linha que tomou o lugar da decidida. Uma nota
+   com rascunho não salvo pede confirmação antes de ser aceita como foi
+   proposta. Vazia, a aba explica o que guarda e leva a Ferramentas.
+
+**Aprovações** (`ApprovalsTab.tsx`, `approvals.ts`). Status: implementado
+(M7). Lista os pedidos `pending` da tabela `approval` (`pendingApprovals`):
+pedidos do agente para `promote_fact`, `merge`, `delete`, `external_scan` e
+similares ([agente.md](agente.md), seção 7).
+
+1. Um bloco por sessão do agente, na ordem do pedido mais antigo, com título da
+   sessão, investigação (ou "Sem investigação"), data e quantidade.
+2. Cada pedido aparece no mesmo cartão do painel do agente
+   (`src/features/agent/ApprovalCard.tsx`): título do app, ferramenta,
+   entrada, antes e depois, o que sai e para quem, motivo; aprovar, rejeitar
+   com nota, editar os campos seguros. Aprovar executa a operação com o usuário
+   como ator, e os pedidos críticos abrem também o diálogo nativo. O run segue
+   de onde parou, como quando se decide no painel.
+3. "Abrir no painel" abre a sessão no painel do agente. O painel mostra as
+   sessões da investigação ativa; para uma sessão de outra investigação, o
+   botão torna ativa a investigação dela (ou a base global, se a sessão não tem
+   investigação), e a dica diz isso. Só uma investigação aberta pode ser a
+   ativa: para uma sessão de investigação encerrada, arquivada ou excluída, o
+   bloco diz isso no lugar do botão, e o pedido se decide na própria aba.
+4. Teclado e foco: os cartões seguem a ordem de tabulação, sem atalhos de uma
+   tecla, porque aprovar pode enviar dados para fora da máquina. Decidido um
+   pedido aqui, o foco vai para o cartão seguinte (o cartão, não o botão
+   Aprovar), e uma linha de status diz se foi aprovado, rejeitado ou expirou. Um
+   pedido decidido no painel não move o foco. O segundo clique de um clique
+   duplo não age sobre o cartão que tomou o lugar do decidido.
+5. Vazia, a aba explica quando um pedido aparece e oferece "Abrir o agente".
+
+Não feito: o selo da sidebar ainda conta só as propostas pendentes, não os
+pedidos do agente.
 
 Regra do escopo, citada como está:
 
