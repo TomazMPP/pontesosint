@@ -131,7 +131,10 @@ export function ReportDialog({
         <DialogBody className="flex flex-col gap-3">
           {body}
           <p role="status" className="text-sm empty:hidden">
-            {noImage ?? problem}
+            {noImage}
+          </p>
+          <p role="alert" className="selectable text-sm break-words text-destructive empty:hidden">
+            {problem !== null && `Não foi possível inserir a imagem. ${problem}`.trim()}
           </p>
         </DialogBody>
         <DialogFooter>
