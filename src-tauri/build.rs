@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "vault_import_files",
     "vault_import_dropped",
     "vault_put_text",
+    "vault_put_bytes",
     "vault_read",
     "vault_export",
     "export_save",

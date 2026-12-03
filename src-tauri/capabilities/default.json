@@ -10,6 +10,7 @@
     "allow-vault-import-files",
     "allow-vault-import-dropped",
     "allow-vault-put-text",
+    "allow-vault-put-bytes",
     "allow-vault-read",
     "allow-vault-export",
     "allow-export-save",
