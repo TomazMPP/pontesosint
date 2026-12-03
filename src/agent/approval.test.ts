@@ -326,18 +326,20 @@ describe("a request of a case that is not open", () => {
     expect((await h.results(runId))[0]).toMatchObject({ isError: true, content: "rejeitado pelo usuário" });
   });
 
-  it("does not run when the case closed after the yes", async () => {
+  it("does not run when the case closed after the yes, until it is reopened", async () => {
     const approval = await onlyApproval(runId);
     await decideApproval(h.user, approval.id, { status: "approved" });
     await updateInvestigation(h.user, caseId, { status: "archived" });
+    await expect(h.runner.resume(runId)).rejects.toThrow("está arquivada. Reabra-a");
+    expect(await statusOf(runId)).toBe("waiting_approval");
+    expect(await attributeStatus()).toBe("claim");
+    expect(h.provider.requests).toHaveLength(1);
+
+    await updateInvestigation(h.user, caseId, { status: "active" });
     h.provider.add(says("Entendi."));
     await h.runner.resume(runId);
     await h.runner.wait(runId);
-    expect(await attributeStatus()).toBe("claim");
-    expect((await h.results(runId))[0]).toMatchObject({
-      isError: true,
-      content: "A investigação desta sessão não está aberta. Nada foi feito.",
-    });
+    expect(await attributeStatus()).toBe("fact");
   });
 
   it("is approved as before in a paused case", async () => {

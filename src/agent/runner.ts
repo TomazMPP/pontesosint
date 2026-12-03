@@ -21,6 +21,7 @@ import {
 } from "@/repo/agent";
 import { getApproval, listRunApprovals, type ApprovalDecision } from "@/repo/approvals";
 import { ConflictError, NotFoundError } from "@/repo/core";
+import { CANNOT_GO_ON } from "./closed-case";
 import { decideRequest, type DecideDeps } from "./decide";
 import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
 import { DEFAULT_MODEL } from "./run-state";
@@ -103,6 +104,7 @@ export class AgentRunner {
     const session = await getSession(this.deps.db, sessionId);
     const last = (await listRuns(this.deps.db, sessionId)).at(-1);
     if (!session || !last) throw new NotFoundError("agent_session", sessionId);
+    await this.assertOpenCase(last.id);
     const run = await createRun(this.deps.userCtx(), {
       sessionId,
       task: getTask(last.task).id,
@@ -117,9 +119,16 @@ export class AgentRunner {
   async resume(runId: string, budget?: Budget): Promise<void> {
     if (this.drives.has(runId)) throw new ConflictError("Esta execução já está em andamento");
     if (this.cancelling.has(runId)) throw new ConflictError("Esta execução está sendo cancelada");
-    const opened = reopenRun(this.deps.userCtx(), runId, budget);
+    // The place is taken before anything is awaited; a refusal leaves the run as it was.
+    const opened = this.assertOpenCase(runId).then(() => reopenRun(this.deps.userCtx(), runId, budget));
     this.launch(runId, null, opened);
     await opened;
+  }
+
+  /** A run goes on only while the case of its session is open, or when it has none. */
+  private async assertOpenCase(runId: string): Promise<void> {
+    const closed = await closedCaseOfRun(this.deps.db, runId);
+    if (closed) throw new ConflictError(CANNOT_GO_ON[closed]);
   }
 
   async cancel(runId: string): Promise<void> {

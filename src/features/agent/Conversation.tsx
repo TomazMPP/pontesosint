@@ -6,7 +6,7 @@ import { cn, formatDateTime } from "@/lib/utils";
 import type { AgentToolCall, ToolCallStatus } from "@/repo/agent";
 import { ApprovalCard } from "./ApprovalCard";
 import { Caption, Disclosure, Verbatim } from "./bits";
-import { CALL_STATUS, PERMISSION_LABEL, pretty, runEnd } from "./format";
+import { CALL_STATUS, PERMISSION_LABEL, pretty, runEnd, runEndTone } from "./format";
 import { usePanel } from "./panel-store";
 import { RichText } from "./RichText";
 import { conversation, type Item, type SessionData } from "./session";
@@ -90,8 +90,8 @@ function ItemView({ item }: { item: Item }) {
         <p
           className={cn(
             "border-t border-border pt-2 text-xs break-words text-faint-foreground",
-            item.run.status === "failed" && "text-destructive",
-            item.run.status === "limit_reached" && "text-warning",
+            runEndTone(item.run) === "error" && "text-destructive",
+            runEndTone(item.run) === "warning" && "text-warning",
           )}
         >
           {runEnd(item.run)} {formatDateTime(item.run.finished_at)}

@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRun, AgentStep } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
-import { budgetLimits, budgetParts, editableFields, egressPayload, egressStatus, formatCost, pretty, runEnd, stepTokens } from "./format";
+import { RUN_STOPPED } from "@/agent/closed-case";
+import {
+  budgetLimits,
+  budgetParts,
+  editableFields,
+  egressPayload,
+  egressStatus,
+  formatCost,
+  pretty,
+  runEnd,
+  runEndTone,
+  stepTokens,
+} from "./format";
 
 const run: AgentRun = {
   id: "r",
@@ -66,6 +78,15 @@ it("says how a run ended", () => {
   expect(runEnd({ ...run, status: "failed", error: "sem chave" })).toBe("Falhou: sem chave");
   expect(runEnd({ ...run, status: "limit_reached", error: "25 passos" })).toBe("25 passos");
   expect(runEnd({ ...run, status: "cancelled" })).toBe("Cancelada.");
+});
+
+it("tells a run stopped by its case from one that failed", () => {
+  const stopped = { ...run, status: "failed" as const, error: RUN_STOPPED.closed };
+  expect(runEnd(stopped)).toBe("A investigação foi encerrada. A execução parou; reabra-a para continuar.");
+  expect(runEndTone(stopped)).toBe("warning");
+  expect(runEndTone({ ...run, status: "failed", error: "sem chave" })).toBe("error");
+  expect(runEndTone({ ...run, status: "limit_reached", error: "25 passos" })).toBe("warning");
+  expect(runEndTone({ ...run, status: "completed" })).toBeNull();
 });
 
 it("tells a request without an answer from one still waiting", () => {

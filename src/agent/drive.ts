@@ -34,6 +34,7 @@ import { createApproval, getApproval, wasRejected, type Approval } from "@/repo/
 import { getSetting } from "@/repo/audit";
 import { newId, NotFoundError, type Ctx } from "@/repo/core";
 import { getInvestigation } from "@/repo/investigations";
+import { NOTHING_DONE, RUN_STOPPED } from "./closed-case";
 import { costMicroUsd } from "./pricing";
 import { systemPrompt } from "./prompt";
 import type { ToolRegistry } from "./registry";
@@ -162,7 +163,7 @@ export class Drive {
     }
     let unreadable = 0;
     while (!end && !this.signal.aborted) {
-      end = await this.overBudget();
+      end = (await this.caseClosed()) ?? (await this.overBudget());
       if (end) break;
       await this.giveNotices();
       try {
@@ -180,6 +181,16 @@ export class Drive {
   }
 
   // ---------------------------------------------------------------- asking the model
+
+  /**
+   * Ends the run when its case is no longer open. Checked before each answer
+   * and each batch of calls; what was asked and not run stays in the history,
+   * so a resume after the case reopens carries it out.
+   */
+  private async caseClosed(): Promise<DriveEnd | null> {
+    const closed = await closedCaseOfRun(this.deps.db, this.run.id);
+    return closed ? { status: "failed", error: RUN_STOPPED[closed] } : null;
+  }
 
   private async overBudget(): Promise<DriveEnd | null> {
     this.run = await mustGetRun(this.deps.db, this.run.id);
@@ -295,6 +306,8 @@ export class Drive {
 
     // Calls of an earlier run, which stopped for good, only get their results.
     if (last.runId === this.run.id) {
+      const closed = await this.caseClosed();
+      if (closed) return closed;
       await this.runCalls(last, calls);
       const waits = await this.awaitsPerson(last, calls);
       if (this.signal.aborted) return null;
@@ -325,7 +338,12 @@ export class Drive {
       const job = await this.admit(id, call, state, rationale(call, last.message));
       if (!job) continue;
       const queue = job.tool.permission === "W1" ? writes : reads;
-      queue.push(() => this.execute(id, () => job.tool.run(job.input, this.toolCtx(id))));
+      queue.push(() =>
+        this.execute(id, async () => {
+          await this.assertOpenCase();
+          return job.tool.run(job.input, this.toolCtx(id));
+        }),
+      );
     }
     await inParallel(reads, PARALLEL_TOOLS);
     await inParallel(writes, 1);
@@ -385,10 +403,8 @@ export class Drive {
     await restartToolCall(this.ctx(), row.id, parsed.data);
     const reason = `aprovação ${approval.id}`;
     await this.execute(row.id, async () => {
-      // The case may have been closed after the "yes": nothing runs in a case that is not open.
-      if (await closedCaseOfRun(this.deps.db, this.run.id)) {
-        throw new Error("A investigação desta sessão não está aberta. Nada foi feito.");
-      }
+      // The case may have been closed after the "yes".
+      await this.assertOpenCase();
       const output =
         tool.permission === "W2"
           ? await this.runAsPerson(tool, parsed.data, approval, reason)
@@ -397,6 +413,11 @@ export class Drive {
       const forModel = `O usuário aprovou com outra entrada: ${JSON.stringify(parsed.data)}\n${output.forModel}`;
       return { ...output, forModel };
     });
+  }
+
+  /** Refuses a call when the case is no longer open: it may close during a batch, or after a "yes". */
+  private async assertOpenCase(): Promise<void> {
+    if (await closedCaseOfRun(this.deps.db, this.run.id)) throw new Error(NOTHING_DONE);
   }
 
   /** Nothing leaves to somebody the card did not name, as when the search service changed meanwhile. */

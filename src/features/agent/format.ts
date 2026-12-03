@@ -1,4 +1,5 @@
 /** Labels and short lines of the agent screens. */
+import { stoppedByCase } from "@/agent/closed-case";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
 import type { AgentEgress, AgentRun, AgentStep, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
@@ -109,12 +110,19 @@ export function stepTokens(step: AgentStep): string {
 export function runEnd(run: AgentRun): string {
   switch (run.status) {
     case "failed":
+      if (stoppedByCase(run)) return run.error ?? "";
       return run.error === "interrompido" ? "Interrompida: o app fechou no meio." : `Falhou: ${run.error ?? "sem detalhes"}`;
     case "limit_reached":
       return run.error ?? "Limite da execução atingido.";
     default:
       return `${RUN_STATUS[run.status]}.`;
   }
+}
+
+/** How the end of a run is shown: a stop because the case closed is a notice, not a failure. */
+export function runEndTone(run: AgentRun): "error" | "warning" | null {
+  if (run.status === "limit_reached" || stoppedByCase(run)) return "warning";
+  return run.status === "failed" ? "error" : null;
 }
 
 export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {
