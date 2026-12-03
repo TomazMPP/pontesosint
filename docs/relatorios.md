@@ -372,6 +372,11 @@ no cofre, e o validador segue sem conferir o PNG (seção 6). Custos:
   `report.doc` e `report_version.doc` nas duas listas (planejado).
 - Se a gravação falhar depois de guardar o PNG, o arquivo fica no cofre sem
   referência. O cofre não apaga arquivos soltos.
+- A imagem sai com as cores do tema da tela (`render` em
+  `src/features/canvas/export-image.ts` copia o DOM como está). No tema
+  escuro, entra no relatório um PNG de fundo escuro, e o PDF é claro. Para uma
+  imagem clara, troque o tema antes de inserir (planejado: gerar sempre no
+  tema claro).
 
 ## 6. Regra de citação
 
