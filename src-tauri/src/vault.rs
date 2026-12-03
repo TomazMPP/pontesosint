@@ -122,6 +122,9 @@ impl Vault {
         if self.read(sha).is_ok() {
             return Ok(());
         }
+        if fs::metadata(path)?.len() > MAX_BLOB_BYTES {
+            return Err(AppError::msg("artifact exceeds the 200 MB limit"));
+        }
         let bytes = fs::read(path)?;
         if sha256_hex(&bytes) != sha {
             return Err(AppError::msg("artifact failed integrity check"));
@@ -307,5 +310,15 @@ mod tests {
         let v = Vault::new(dir.path().to_path_buf()).unwrap();
         assert!(v.read("../../etc/passwd").is_err());
         assert!(v.read(&"A".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn adopt_refuses_a_file_over_the_limit_before_reading_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path().join("vault")).unwrap();
+        let big = dir.path().join("grande");
+        fs::File::create(&big).unwrap().set_len(MAX_BLOB_BYTES + 1).unwrap();
+        let refused = v.adopt(&big, &"a".repeat(64)).unwrap_err().to_string();
+        assert!(refused.contains("200 MB"), "{refused}");
     }
 }
