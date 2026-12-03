@@ -42,6 +42,13 @@ describe("budgetLimits", () => {
       "25 passos, 40 chamadas de rede, 15 min, 200.000 tokens, US$ 1,50 estimados",
     );
   });
+
+  it("writes one of a kind in the singular and large counts with a thousands separator", () => {
+    expect(budgetLimits({ steps: 1, networkCalls: 1, minutes: 1 })).toBe("1 passo, 1 chamada de rede, 1 min");
+    expect(budgetLimits({ steps: 1_000, networkCalls: 2_500, minutes: 90 })).toBe(
+      "1.000 passos, 2.500 chamadas de rede, 90 min",
+    );
+  });
 });
 
 describe("stepTokens", () => {
@@ -72,6 +79,13 @@ describe("budgetParts", () => {
     expect(budgetParts({ ...run, budget, cost_micro_usd: 31_200 }, 0).slice(4)).toEqual([
       "US$ 0,0312 de US$ 2,00 estimados",
     ]);
+  });
+
+  it("agrees each noun with its limit and separates thousands", () => {
+    const one = { ...run, steps: 0, network_calls: 0, budget: { steps: 1, networkCalls: 1, minutes: 1 } };
+    expect(budgetParts(one, 0).slice(0, 2)).toEqual(["0 de 1 passo", "0 de 1 chamada de rede"]);
+    const many = { ...run, steps: 1_200, network_calls: 0, budget: { steps: 2_000, networkCalls: 40, minutes: 15 } };
+    expect(budgetParts(many, 0)[0]).toBe("1.200 de 2.000 passos");
   });
 });
 
@@ -124,6 +138,10 @@ it("formats cost and values", () => {
   // A plain space after US$, and no other space: the limit message of a run says the same.
   expect(formatCost(1_234_567_000)).toBe("US$ 1.234,567");
   expect(formatCost(1_500)).toBe("US$ 0,0015");
+  // Micro-dollars are whole numbers, so six decimals write any cost exactly; none rounds down to zero.
+  expect(formatCost(30)).toBe("US$ 0,00003");
+  expect(formatCost(1)).toBe("US$ 0,000001");
+  expect(formatCost(0)).toBe("US$ 0,00");
   expect(formatCount(12_345)).toBe("12.345");
   expect(pretty("texto")).toBe("texto");
   expect(pretty({ a: 1 })).toBe('{\n  "a": 1\n}');

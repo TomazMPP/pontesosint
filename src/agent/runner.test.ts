@@ -179,9 +179,11 @@ describe("limits", () => {
 
   it.each([
     ["minutes", { minutes: 0 }, "0 minutos"],
+    ["steps", { steps: 1 }, "1 passo"],
     ["tokens", { tokens: 12_345 }, "12.345 tokens"],
     ["cost", { costMicroUsd: 500_000 }, "US$ 0,50"],
     ["cost below a cent", { costMicroUsd: 1_500 }, "US$ 0,0015"],
+    ["cost below a hundredth of a cent", { costMicroUsd: 30 }, "US$ 0,00003"],
   ])("stops at the %s of the budget, written as the panel writes it", async (_name, budget, text) => {
     const runId = await h.run({ budget }, heavy(calls([SEARCH])), says("Fim."));
     expect(await statusOf(runId)).toBe("limit_reached");

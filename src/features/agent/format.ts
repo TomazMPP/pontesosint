@@ -1,6 +1,6 @@
 /** Labels and short lines of the agent screens. */
 import { stoppedByCase } from "@/agent/closed-case";
-import { formatCost, formatCount } from "@/agent/numbers";
+import { formatCost, formatCount, formatQuantity } from "@/agent/numbers";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
 import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
@@ -65,7 +65,11 @@ export { formatCost, formatCount };
 
 /** The limits of a run before it starts. */
 export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUsd }: Budget): string {
-  const parts = [`${steps} passos`, `${networkCalls} chamadas de rede`, `${minutes} min`];
+  const parts = [
+    formatQuantity(steps, "passo", "passos"),
+    formatQuantity(networkCalls, "chamada de rede", "chamadas de rede"),
+    `${formatCount(minutes)} min`,
+  ];
   if (tokens !== undefined) parts.push(`${formatCount(tokens)} tokens`);
   if (costMicroUsd !== undefined) parts.push(`${formatCost(costMicroUsd)} estimados`);
   return parts.join(", ");
@@ -77,9 +81,9 @@ export function budgetParts(run: AgentRun, spentMs: number): string[] {
   const minutes = (spentMs / 60_000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   const tokens = formatCount(input_tokens + output_tokens);
   const parts = [
-    `${steps} de ${budget.steps} passos`,
-    `${network_calls} de ${budget.networkCalls} chamadas de rede`,
-    `${minutes} de ${budget.minutes} min`,
+    `${formatCount(steps)} de ${formatQuantity(budget.steps, "passo", "passos")}`,
+    `${formatCount(network_calls)} de ${formatQuantity(budget.networkCalls, "chamada de rede", "chamadas de rede")}`,
+    `${minutes} de ${formatCount(budget.minutes)} min`,
     budget.tokens === undefined ? `${tokens} tokens` : `${tokens} de ${formatCount(budget.tokens)} tokens`,
   ];
   if (cost_micro_usd !== null) {

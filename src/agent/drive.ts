@@ -35,7 +35,7 @@ import { getSetting } from "@/repo/audit";
 import { newId, NotFoundError, type Ctx } from "@/repo/core";
 import { getInvestigation } from "@/repo/investigations";
 import { NOTHING_DONE, RUN_STOPPED } from "./closed-case";
-import { formatCost, formatCount } from "./numbers";
+import { formatCost, formatCount, formatQuantity } from "./numbers";
 import { costMicroUsd } from "./pricing";
 import { systemPrompt } from "./prompt";
 import type { ToolRegistry } from "./registry";
@@ -197,8 +197,10 @@ export class Drive {
     this.run = await mustGetRun(this.deps.db, this.run.id);
     const { budget, steps, input_tokens, output_tokens, cost_micro_usd } = this.run;
     const reached = (what: string): DriveEnd => ({ status: "limit_reached", error: `Limite da execução atingido: ${what}.` });
-    if (steps >= budget.steps) return reached(`${budget.steps} passos`);
-    if (this.spentMs + Date.now() - this.startedAt >= budget.minutes * 60_000) return reached(`${budget.minutes} minutos`);
+    if (steps >= budget.steps) return reached(formatQuantity(budget.steps, "passo", "passos"));
+    if (this.spentMs + Date.now() - this.startedAt >= budget.minutes * 60_000) {
+      return reached(formatQuantity(budget.minutes, "minuto", "minutos"));
+    }
     if (budget.tokens !== undefined && input_tokens + output_tokens >= budget.tokens) {
       return reached(`${formatCount(budget.tokens)} tokens`);
     }

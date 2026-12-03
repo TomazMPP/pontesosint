@@ -5,12 +5,25 @@
  * would put a no-break space there.
  */
 
-/** A cost in micro-USD, with two to four decimals. */
+/**
+ * A cost in micro-USD, with two to four decimals. Below a hundredth of a cent
+ * it takes up to six, which write any whole number of micro-dollars exactly,
+ * so a cost that is not zero never reads "US$ 0,00".
+ */
 export function formatCost(microUsd: number): string {
-  const usd = (microUsd / 1_000_000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const tiny = microUsd > 0 && microUsd < 50;
+  const usd = (microUsd / 1_000_000).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: tiny ? 6 : 4,
+  });
   return `US$ ${usd}`;
 }
 
 export function formatCount(n: number): string {
   return n.toLocaleString("pt-BR");
+}
+
+/** A count and its noun, singular only for one: "1 passo", "0 passos", "1.000 passos". */
+export function formatQuantity(n: number, one: string, many: string): string {
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
