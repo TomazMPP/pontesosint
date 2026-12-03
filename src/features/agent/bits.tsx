@@ -30,7 +30,11 @@ export function ErrorLine({ error }: { error: unknown }) {
   );
 }
 
-/** One line that opens. Native, so the keyboard works by itself. What is inside mounts when it opens. */
+/**
+ * One line that opens. Native, so the keyboard works by itself. What is inside
+ * mounts when it opens. The chevron follows its own state, not `group-open`: a
+ * disclosure inside an open one would turn too.
+ */
 export function Disclosure({
   summary,
   children,
@@ -44,10 +48,13 @@ export function Disclosure({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className={cn("group min-w-0", className)}>
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className={cn("min-w-0", className)}>
       <summary className="flex min-h-7 cursor-default list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:shadow-[inset_0_0_0_1px_var(--ring)] [&::-webkit-details-marker]:hidden">
         <ChevronRight
-          className="size-3.5 shrink-0 transition-transform duration-(--dur-2) group-open:rotate-90 motion-reduce:transition-none"
+          className={cn(
+            "size-3.5 shrink-0 transition-transform duration-(--dur-2) motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
           aria-hidden
         />
         {summary}

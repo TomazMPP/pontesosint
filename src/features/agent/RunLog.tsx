@@ -8,6 +8,7 @@ import { formatBytes, formatDateTime } from "@/lib/utils";
 import { AGENT_TABLES, listEgress, listSteps, type AgentEgress, type AgentRun, type AgentStep, type AgentToolCall } from "@/repo/agent";
 import type { Approval } from "@/repo/approvals";
 import { Caption, Disclosure, ErrorLine, Verbatim } from "./bits";
+import { egressEntries, scanSummary } from "./egress-log";
 import {
   APPROVAL_STATUS,
   CALL_STATUS,
@@ -30,8 +31,8 @@ export function RunLog({ data, onClose }: { data: SessionData; onClose: () => vo
         <DialogHeader>
           <DialogTitle>Registro da sessão</DialogTitle>
           <DialogDescription>
-            O corpo de cada pedido foi gravado antes de sair. A procura de nome de usuário tem registro próprio, em
-            Ferramentas.
+            O corpo de cada pedido foi gravado antes de sair. Os pedidos de uma procura de nome de usuário ficam
+            juntos, num grupo que se abre.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-6 pb-5">
@@ -138,33 +139,54 @@ function Steps({ steps }: { steps: AgentStep[] }) {
   );
 }
 
+/** One scan can ask hundreds of sites: its requests show as one entry that opens to them. */
 function Egress({ rows }: { rows: AgentEgress[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <Caption>Saiu da máquina ({rows.length})</Caption>
       {rows.length === 0 && <p className="text-xs text-faint-foreground">Nenhum pedido registrado.</p>}
-      {rows.map((row) => (
-        <Disclosure
-          key={row.id}
-          summary={
-            <span className="min-w-0 break-all">
-              {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row)} ·{" "}
-              {formatDateTime(row.sent_at)}
-            </span>
-          }
-        >
-          <p className="selectable font-mono text-xs break-all">
-            {row.method} {row.host}
-            {row.path}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {row.bytes_in === null ? "Sem resposta registrada" : `Resposta de ${formatCount(row.bytes_in)} bytes`} ·
-            SHA-256 do corpo <span className="selectable font-mono break-all">{row.body_sha256}</span>
-          </p>
-          {row.bytes_out === 0 ? <p className="text-xs">Pedido sem corpo.</p> : <Body sha256={row.body_sha256} />}
-        </Disclosure>
-      ))}
+      {egressEntries(rows).map((entry) =>
+        entry.type === "row" ? (
+          <EgressRow key={entry.key} row={entry.row} />
+        ) : (
+          <Disclosure
+            key={entry.key}
+            summary={
+              <span className="tabular min-w-0 break-words">
+                {EGRESS_KIND.username} · {scanSummary(entry)} · {formatDateTime(entry.rows[0].sent_at)}
+              </span>
+            }
+          >
+            {entry.rows.map((row) => (
+              <EgressRow key={row.id} row={row} />
+            ))}
+          </Disclosure>
+        ),
+      )}
     </div>
+  );
+}
+
+function EgressRow({ row }: { row: AgentEgress }) {
+  return (
+    <Disclosure
+      summary={
+        <span className="min-w-0 break-all">
+          {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row)} ·{" "}
+          {formatDateTime(row.sent_at)}
+        </span>
+      }
+    >
+      <p className="selectable font-mono text-xs break-all">
+        {row.method} {row.host}
+        {row.path}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {row.bytes_in === null ? "Sem resposta registrada" : `Resposta de ${formatCount(row.bytes_in)} bytes`} ·
+        SHA-256 do corpo <span className="selectable font-mono break-all">{row.body_sha256}</span>
+      </p>
+      {row.bytes_out === 0 ? <p className="text-xs">Pedido sem corpo.</p> : <Body sha256={row.body_sha256} />}
+    </Disclosure>
   );
 }
 
