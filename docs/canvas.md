@@ -153,6 +153,11 @@ Regras:
 
 - Rótulos de entidade, evidência e nota são lidos da base e renderizados como
   texto (React escapa). Nada vindo de fora é renderizado como HTML.
+- Uma conta vai aparecer com a plataforma entre parênteses, como "@ana
+  (GitHub)", porque duas contas costumam ter o mesmo handle em sites
+  diferentes. A regra está em `entityName` (`src/domain/model.ts`; ver
+  [interface.md](interface.md), seção 1.9). A troca no canvas está em curso:
+  hoje `nodeTitle` e `entityNames` (`view.ts`) ainda usam o `label` cru.
 - Entidade com exclusão lógica (`deleted_at`) aparece como "entidade excluída",
   com ação "Remover do canvas" ou "Restaurar" (`restoreEntity`).
 - Entidade pendente aparece com o selo "Aguardando revisão".
@@ -441,11 +446,9 @@ canvas; uma imagem inserida sai do rascunho pelo editor do relatório.
 
 Status: PNG, SVG, JSON e o diálogo de exportação implementados (`ExportDialog.tsx`,
 `export-image.ts`, `export.ts`), e "Inserir em relatório…" no menu Exportar
-(`ReportDialog.tsx`): um PNG menor, com lado maior de até 1.600 px, vai ao cofre e
-ao fim da seção Grafo de um rascunho da investigação ([relatorios.md](relatorios.md),
-seção 5.1). Importar JSON é planejado. Nenhuma imagem foi gerada nem salva com o app
-aberto. No preview do navegador o diálogo mostra a mensagem
-"Disponível apenas no app desktop.".
+(`ReportDialog.tsx`, descrito no fim desta seção). Importar JSON é planejado.
+Nenhuma imagem foi gerada nem salva com o app aberto. No preview do navegador o
+diálogo mostra a mensagem "Disponível apenas no app desktop.".
 
 | Formato | Como | Observação |
 |---|---|---|
@@ -453,13 +456,25 @@ aberto. No preview do navegador o diálogo mostra a mensagem
 | SVG | `toSvg` | é SVG com `foreignObject`, não vetor puro; outros programas podem não abrir bem |
 | JSON | serialização própria | refaz o canvas num banco que tenha as mesmas entidades (mesmos ids) |
 
-- Salvar usa o comando Rust `export_save` (`src-tauri/src/save.rs`), no padrão de
-  `vault_export` e reaproveitável pelos relatórios: o webview sugere um nome, uma
-  extensão da lista (`png`, `svg`, `json`, `md`, `html`, `pdf`) e os bytes; o
-  caminho só vem do diálogo nativo. O nome é saneado e o arquivo sempre termina na
-  extensão pedida. No webview é `ipc.exportSave(nome, extensão, bytes)`, que
-  responde `false` se o diálogo for fechado. O webview não tem plugin de arquivo
-  nem de diálogo nas capabilities (`core:default`, `opener:default`).
+- Salvar usa o comando Rust `export_save` (`src-tauri/src/save.rs`). O mesmo
+  código salva os relatórios e os arquivos do cofre (`vault_export`), então nomes
+  e gravação seguem uma regra só. No webview é `ipc.exportSave(nome, extensão,
+  bytes)`: os bytes vão no corpo e o nome e a extensão no cabeçalho `x-export`.
+  Responde `false` se o diálogo for fechado.
+- O webview sugere um nome e uma extensão da lista (`png`, `svg`, `json`, `md`,
+  `html`, `pdf`); outra é recusada ("Formato de exportação desconhecido"). O
+  caminho só vem do diálogo nativo, que tem o título "Exportar: o arquivo contém
+  dados da investigação" e o filtro do formato.
+- O nome perde barras, dois-pontos, caracteres de controle e os outros que o
+  Windows proíbe. Fica com até 120 caracteres, sem pontos nem espaços nas
+  pontas; se nada sobra, vira `exportacao`. O arquivo sempre termina na extensão
+  pedida: se o caminho escolhido não termina nela, ela é acrescentada. Nesse
+  caso, um arquivo que já exista com o nome final não é substituído ("Já existe
+  um arquivo com este nome e esta extensão").
+- As capabilities da janela só liberam os comandos do app e
+  `opener:allow-open-url` para links `http` e `https`
+  (`src-tauri/capabilities/default.json`). Não há `core:default` nem plugin de
+  arquivo ou de diálogo para o webview.
 - **Decisão.** A CSP de produção não deixa o `html-to-image` buscar arquivos com
   `fetch` (`connect-src` sem `'self'`). As fontes vão prontas em `fontEmbedCSS`, como
   `data:`, e a CSP do ADR-014 fica como está. Só o subconjunto latino de Inter e
@@ -475,6 +490,30 @@ aberto. No preview do navegador o diálogo mostra a mensagem
   WebView2 é Chromium.
 - A exportação contém dados pessoais da investigação; o diálogo avisa e nada
   sai do computador sem o usuário escolher o destino.
+
+Inserir em relatório (`ReportDialog.tsx`; ver [relatorios.md](relatorios.md),
+seção 5.1):
+
+- Um PNG menor, com lado maior de até 1.600 px (`REPORT_SIDE` em
+  `export-image.ts`), vai ao cofre e ao fim da seção Grafo de um rascunho da
+  investigação do canvas.
+- Com um rascunho, ele já vem escolhido; com mais de um, a pessoa escolhe em
+  "Relatório". A legenda começa com o nome do canvas e vira o texto
+  alternativo.
+- Sem rascunho, o diálogo diz como conseguir um. Sem relatório: "Esta
+  investigação ainda não tem relatório. Em Relatórios, crie um com Novo
+  relatório e volte aqui." Com todos finalizados: "Os relatórios desta
+  investigação estão finalizados. Em Relatórios, abra um e use Nova revisão,
+  ou crie um com Novo relatório."
+- "Ir para Relatórios" fecha o diálogo e abre os relatórios da investigação do
+  canvas, que vira a ativa (`openReportsOf`, `src/app/open-reports.ts`). Sem
+  isso, Relatórios listaria os da investigação ativa, que pode ser outra. Uma
+  investigação que não está aberta não pode ser a ativa; então a tela lista
+  todos os relatórios.
+- No fim, o aviso "Imagem inserida no relatório" traz o título do relatório.
+  Com o diálogo aberto, um erro aparece nele. Se a pessoa fechou o diálogo
+  antes do fim, o erro chega como aviso: "Não foi possível inserir a imagem no
+  relatório".
 
 Formato JSON (versão 1):
 
