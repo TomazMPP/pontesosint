@@ -20,7 +20,7 @@ Cada seção traz uma destas marcas:
 | Marca | Significado |
 |---|---|
 | Status: implementado | Existe no código e funciona hoje |
-| Status: parcial | Parte existe (em geral o repositório em `src/repo/`); a tela ainda não |
+| Status: parcial | Parte existe; a seção diz o que falta |
 | Status: planejado (Mx) | Não existe; entra no marco indicado |
 
 ## Visão geral
@@ -30,14 +30,14 @@ Cada seção traz uma destas marcas:
 | Tokens, tipografia e temas | implementado | `src/styles/globals.css`, `index.html` |
 | Shell: sidebar, painéis redimensionáveis, atalhos | implementado | `src/app/shell/` |
 | Paleta de comandos com busca | implementado | `src/app/palette.tsx`, `src/repo/search.ts` |
-| Tabela densa (ordenação, seleção simples, teclado) | implementado | `src/components/domain/data-table.tsx` |
+| Tabela densa (ordenação, seleção simples e múltipla, teclado) | implementado | `src/components/domain/data-table.tsx` |
 | Marcas de status, confiança, origem e revisão | implementado | `src/components/domain/status.tsx` |
 | Configurações (chaves no keychain, padrões do agente, tema, sobre) | implementado | `src/features/settings/SettingsPage.tsx`, `src/features/agent/AgentSettings.tsx` |
 | Ferramentas (busca por nome de usuário, histórico e triagem) | implementado | `src/features/tools/` |
-| Inspector (painel Detalhes) | parcial | `src/features/inspector/Inspector.tsx`: só entidade e evidência |
+| Inspector (painel Detalhes) | implementado | `src/features/inspector/`: entidade, atributo, relação, nota, evidência e investigação (seção 2.3) |
 | Relatórios (`/reports`) e relatório (`/reports/:id`) | parcial (M8) | `src/features/reports/`; a imagem do canvas entra por `src/features/canvas/ReportDialog.tsx`; falta o botão na página da investigação (seção 3.8) |
 | Canvas: lista (`/canvas`) e canvas aberto (`/canvas/:id`) | implementado; não conferido no navegador nem no app | `src/repo/canvas*.ts`, `src/features/canvas/`; ver [`canvas.md`](canvas.md), seção 0 |
-| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | implementado; não conferido no navegador nem no app | `src/features/investigations/`, `entities/`, `evidence/`, `review/` e `search/`. Nenhuma rota usa mais `src/features/placeholder.tsx`. As seções 3.1 a 3.3 e 3.6 ainda descrevem essas telas como planejadas e precisam ser revistas |
+| Investigações, Pessoas, Entidades, Evidências, Revisão, Busca, e as páginas de perfil (`/entity/:id`) e investigação (`/investigations/:id`) | implementado; não conferido no navegador nem no app | `src/features/investigations/`, `entities/`, `evidence/`, `notes/`, `review/` e `search/`. Nenhuma rota usa mais `src/features/placeholder.tsx`. Fluxos nas seções 3.1 a 3.6 |
 | Painel do agente e cartão de aprovação | implementado; não conferido no navegador nem no app | `src/features/agent/`; o cartão também na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) |
 
 ## 1. Princípios visuais
@@ -79,7 +79,7 @@ claro e escuro. Status epistêmico nunca ganha cor.
 
 ### 1.4 Densidade de ferramenta, não painel SaaS
 
-Status: implementado (tokens e tabela); vale para todas as telas planejadas.
+Status: implementado (tokens e tabela); vale para todas as telas.
 
 - Texto de interface em 13px (`--text-sm`), texto de leitura em 14px
   (`--text-base`), rótulos em 11 e 12px (`--text-2xs`, `--text-xs`).
@@ -146,6 +146,19 @@ Conteúdo copiável usa `.selectable`. Regra para as telas novas: todo valor que
 o usuário pode querer citar ou colar (valor de atributo, trecho de evidência,
 hash, URL, handle) precisa ser selecionável.
 
+### 1.9 Conta com a plataforma
+
+Status: parcial. A regra está em `entityName` (`src/domain/model.ts`), com
+teste em `src/domain/model.test.ts`. A troca nas telas e nos cartões do canvas
+está em curso.
+
+Duas contas costumam ter o mesmo handle em sites diferentes. Por isso uma
+conta aparece com a plataforma entre parênteses: "@ana (GitHub)". O nome da
+plataforma vem de `platformLabel`. O rótulo fica como está quando já cita a
+plataforma, quando a plataforma é "other" ou está vazia, e em todo registro
+que não é conta. Regra para as telas: o nome de uma entidade passa por
+`entityName`, não pelo `label` cru.
+
 ## 2. Arquitetura de informação
 
 ### 2.1 Layout do shell
@@ -209,7 +222,7 @@ Recolhida, a sidebar mostra só ícones, com tooltip que inclui o atalho.
 
 ### 2.3 Painel direito
 
-Status: parcial.
+Status: implementado. O agente tem lacunas, listadas abaixo.
 
 Abas segmentadas "Detalhes" e "Agente", mais o botão de fechar
 (`RightPanel.tsx`).
@@ -218,14 +231,20 @@ Abas segmentadas "Detalhes" e "Agente", mais o botão de fechar
 o inspector quando nenhum painel está aberto. Os tipos de seleção são
 `entity`, `evidence`, `note`, `relation`, `attribute` e `investigation`.
 
-| Seleção | Hoje | Planejado |
+| Seleção | O que mostra | Ações |
 |---|---|---|
-| Entidade | detalhes da entidade | identidades, atributos com citações, histórico (M1) |
-| Evidência | detalhes da evidência | trechos citados e onde são usados (M4) |
-| Relação | "Sem detalhes para este item" | status, confiança, citações, retratar com motivo (M3) |
-| Nota | "Sem detalhes para este item" | corpo, estado da hipótese, entidades ligadas (M4) |
-| Atributo, investigação | "Sem detalhes para este item" | M1 e M2 |
-| Nada selecionado | "Nada selecionado" | igual |
+| Entidade (`EntityDetails`) | ícone, nome, tipo, origem e revisão; atributos, relações e investigações, com contagem; número de evidências citadas | Aceitar e Rejeitar numa proposta; "Abrir perfil"; Restaurar quando excluída |
+| Atributo (`AttributeDetails`) | dono, propriedade, valor e "Valor preferido" ou "Valor contestado"; status, confiança, credibilidade, validade, escopo, origem, criação, alteração e justificativa; evidências | Aceitar e Rejeitar; "Promover a fato" quando aceito; Retratar com motivo; Restaurar quando retratado; Citar |
+| Relação (`RelationDetails`) | as duas pontas, o tipo e o rótulo; as mesmas linhas do atributo | as mesmas do atributo |
+| Nota (`NoteDetails`) | tipo, origem, revisão, título e conteúdo; investigação, criação e alteração; etiquetas; evidências | Aceitar e Rejeitar; Citar; "Abrir no lugar"; Restaurar quando excluída |
+| Evidência (`EvidenceDetails`) | arquivo, formato, SHA-256, URL, fonte, coleta, publicação e ferramenta; entidades ligadas; "Onde é usada" | "Abrir evidência" |
+| Investigação (`InvestigationDetails`) | membros por papel; contagem de entidades, pessoas, evidências e notas; criação e alteração | "Abrir investigação" |
+| Nada selecionado | "Nada selecionado" e o que selecionar | nenhuma |
+
+Um registro que não existe mais mostra "… não encontrada" (ou "não
+encontrado") e lembra que o histórico guarda o que foi feito com ele. Um erro
+de leitura mostra "Não foi possível ler este registro". Aceitar, Rejeitar e
+Promover seguem as regras da seção 3.4: só uma pessoa decide.
 
 **Agente.** Status: implementado em `src/features/agent/` (especificação em
 [`agente.md`](agente.md)); ainda não visto no navegador nem no WebView2. As
@@ -288,7 +307,8 @@ Status: implementado (`src/app/palette.tsx`).
 - Grupos:
   - **Resultados:** busca ao vivo `search(db, q, { limit: 20 })` a partir de 2
     caracteres. Quando há resultado, o grupo termina com "Ver todos os
-    resultados para “q”", que abre `/search?q=` (hoje um placeholder).
+    resultados para “q”", que abre a página de busca (`/search?q=`, seção
+    3.6).
   - **Ações:** "Nova investigação", "Nova pessoa", "Nova entidade" (rotas com
     `?new=1`), "Abrir ou fechar o agente", "Abrir ou fechar os detalhes" e
     "Usar tema claro" ou "Usar tema escuro".
@@ -365,53 +385,168 @@ no app desktop.".
 
 ## 3. Fluxos principais
 
-### 3.1 Criar investigação
+### 3.1 Criar investigação e trabalhar nela
 
-Status: parcial (M2). O repositório funciona; a tela é placeholder.
+Status: implementado (M2) em `src/features/investigations/`; ainda não
+conferido no navegador nem no app.
 
-O que existe: `createInvestigation` grava a investigação e, no mesmo commit, um
-canvas chamado "Canvas principal" (teste "creates an investigation with a
-canvas and counts members" em `src/repo/repo.test.ts`). A paleta e o seletor
-já levam a `/investigations?new=1`, que ainda abre o placeholder.
+Criar:
 
-Passos planejados:
+1. "Nova investigação" na paleta (Ctrl+K), no seletor da sidebar ou na lista
+   de Investigações. Todos levam a `/investigations?new=1`, que abre o
+   diálogo.
+2. O diálogo pede Título (obrigatório; o schema recusa título vazio),
+   Propósito ("Por que esta investigação existe e qual é a sua base legal ou
+   ética.") e Resumo. Ctrl/⌘+Enter cria.
+3. `createInvestigation` grava a investigação e, no mesmo commit, um canvas
+   chamado "Canvas principal" (teste "creates an investigation with a canvas
+   and counts members", `src/repo/repo.test.ts`). A investigação nova vira a
+   ativa e a página dela abre.
 
-1. Ctrl+K e "Nova investigação", ou "Nova investigação" no seletor da sidebar.
-2. Diálogo com título (obrigatório; o schema recusa título vazio), propósito e
-   resumo. O propósito registra por que a investigação existe e sua base legal
-   ou ética (comentário da coluna `investigation.purpose`).
-3. Criar abre a página da investigação e a torna ativa no seletor.
-4. A página mostra propósito, membros com papel (`subject`, `related`,
-   `reference`), contagens, notas, canvases e atividade recente.
-5. "Adicionar" busca na base global e chama `addToInvestigation`; a entidade
-   não é copiada.
+Lista (`InvestigationsPage.tsx`):
 
-Status da investigação: `active`, `paused`, `closed`, `archived`. O seletor só
-lista as duas primeiras.
+- Filtro por texto ("Filtrar por título, propósito ou resumo") e por status:
+  "Ativas e pausadas" (padrão), Ativas, Pausadas, Encerradas, Arquivadas e
+  Excluídas. Na vista Excluídas, cada linha tem Restaurar.
+- Colunas Título, Status, Membros, Evidências, Notas e Atualizada. Abaixo de
+  600px, só Título, Status e Atualizada. Enter ou duplo clique abre.
+- Vazia: "Nenhuma investigação ainda", com "Nova investigação" e a dica
+  Ctrl K. Sem abertas: "Nenhuma investigação aberta", que lembra que as outras
+  aparecem ao mudar o filtro de status. Com filtro: "Nada neste filtro".
+  Erro: "Não foi possível ler as investigações".
+
+Página (`InvestigationPage.tsx`, `/investigations/:id`), com as abas em
+`?tab=`:
+
+- **Cabeçalho.** Título, status num seletor, "Em uso na barra lateral" ou o
+  botão "Tornar ativa", e o lápis "Editar investigação". Uma investigação
+  que deixa de estar ativa ou pausada deixa de ser a ativa.
+- **Mais ações.** "Exportar pasta…" grava `investigacao.json`, os arquivos e
+  `SHA256SUMS` numa pasta escolhida no diálogo nativo
+  (`src-tauri/src/export.rs`); o aviso diz quantos arquivos ficaram de fora,
+  quando não estão no cofre ou mudaram desde a coleta. Arquivar ou
+  Desarquivar. Excluir confirma e lembra: "Você pode restaurá-la depois. As
+  entidades continuam na base global."
+- **Visão geral.** Propósito ("Sem propósito registrado."), Resumo, membros
+  por papel (até 24 por papel, depois "Mais N"), as 8 últimas atividades,
+  etiquetas, "Aguardando revisão" com a contagem por tipo e "Abrir a
+  revisão", os canvases (nós e data) e o registro (criada, atualizada).
+- **Membros.** Filtro por texto e tipo, "Nova entidade" e "Adicionar". Cada
+  linha tem o papel editável. Em lote: "Mudar papel" e "Remover da
+  investigação", que confirma: "As entidades e as afirmações continuam na base
+  global." Vazia: "Nenhum membro ainda".
+- **Adicionar** (`AddMembersDialog.tsx`). Busca na base global, aceita várias
+  entidades e um papel, e chama `addToInvestigation`; a entidade não é
+  copiada. Ctrl/⌘+Enter confirma.
+- **Notas.** As notas da investigação (`src/features/notes/`): criar por tipo,
+  editar, estado da hipótese e o filtro Excluídas. Um link com `?note=` rola
+  até a nota e a destaca.
+- **Evidências.** As ligadas à investigação. "Ligar existente" acrescenta
+  evidências que já estão na base; Importar abre o diálogo da seção 3.3;
+  "Tirar da investigação" desfaz a ligação.
+- **Atividade.** O histórico do `audit_log`.
+
+Estados: carregando; "Investigação não encontrada" ("O endereço não
+corresponde a nenhuma investigação deste banco."); "Não foi possível ler a
+investigação", com "Nada foi alterado."; os dois com "Ver investigações".
+Excluída: "Investigação excluída", com a data, a frase "Membros, notas e
+evidências foram mantidos e voltam com ela." e os botões Restaurar e Ver
+investigações.
+
+Status da investigação: `active`, `paused`, `closed`, `archived`. O seletor da
+sidebar só lista as duas primeiras. Papéis: Alvo (`subject`), Relacionado
+(`related`) e Referência (`reference`).
 
 ### 3.2 Adicionar pessoa e identidades
 
-Status: parcial (M1). `createEntity`, `addAttribute` e `addRelation` funcionam;
-as telas são placeholders.
+Status: implementado (M1) em `src/features/entities/`; ainda não conferido no
+navegador nem no app.
 
-Passos planejados:
+Listas (`PeoplePage.tsx`, `EntitiesPage.tsx`, `list-screen.tsx`):
 
-1. Ctrl+K e "Nova pessoa" (ou `/people?new=1`). Diálogo pede o nome.
-2. A pessoa é criada sem deduplicação: pessoas nunca têm `dedupe_key`, porque
-   duas pessoas podem ter o mesmo nome.
-3. No perfil, aba Identidades, "Adicionar conta" aceita URL ou handle. O
-   diálogo detecta o tipo do seletor (conta, e-mail, telefone, domínio, URL).
-4. Se o seletor já existe (mesmo `dedupe_key`, por exemplo
-   `account:github:anadev`), o diálogo mostra o registro existente e oferece
-   ligá-lo, em vez de duplicar.
-5. A ligação cria a relação `owns_account` ("possui a conta"). O status padrão
-   é `claim`; o usuário pode escolher outro e citar evidência
-   (`evidenceIds`).
-6. Atributos (nome completo, alias, ID de plataforma, data de criação) entram
-   por `addAttribute`, cada um com status, confiança, fonte e citações.
-7. Editar, promover a fato (só o usuário; auditado como `promote`) e retratar
-   com motivo obrigatório ficam no menu de cada linha. O histórico vem do
-   `audit_log` (`entityHistory`).
+- Pessoas mostra os perfis de pessoas. Entidades mostra contas, e-mails,
+  domínios, organizações e os demais tipos.
+- Filtros na URL (`list-filters.ts`): texto ("Filtrar por nome, handle,
+  e-mail…"), tipo (só quando há mais de um), investigação (`ScopeSelect`, com
+  "Base global"; o padrão é a ativa), revisão (Aguardando revisão, Aceitas,
+  Rejeitadas), tag e o botão Excluídas. "Limpar filtros" mantém a
+  investigação.
+- Colunas conforme a largura: Nome, Tipo, Identificação, Tags, Origem,
+  Investigações, Papel e Atualizado.
+- Clicar mostra a entidade no painel Detalhes; Enter ou duplo clique abre o
+  perfil.
+- Em lote: Excluir (confirma; desfaz pelo filtro Excluídas), Restaurar,
+  adicionar à investigação (com papel; quem já é membro mantém o papel atual)
+  e etiquetar.
+- A lista traz até 500 registros. Acima disso, o rodapé diz "Só as 500 …
+  mais recentes. Refine os filtros para ver as demais."
+- Vazia: "Nenhuma pessoa" ou "Nenhuma entidade" (mais " nesta investigação"
+  quando filtrada por uma), com o botão de criar e a dica Ctrl K. Com
+  filtros: "Nada com esses filtros". Erro: "Não foi possível ler a lista".
+
+Criar (`NewEntityDialog.tsx`):
+
+1. "Nova pessoa" ou "Nova entidade" na paleta, no botão da lista ou com
+   `?new=1`.
+2. "Nome ou identificador" aceita nome, @handle, e-mail, URL, telefone ou
+   domínio, e o Tipo vem sugerido pelo texto. Cada tipo mostra os seus campos:
+   numa conta, a plataforma, e com "Outra", o nome do site. Documento e imagem
+   pedem a evidência. Resumo, investigação ("Nenhuma (base global)") e papel
+   são opcionais.
+3. Se o seletor já existe (mesmo `dedupe_key`, por exemplo
+   `account:github:anadev`), o diálogo mostra "Este registro já existe." (ou
+   "…, entre os excluídos.") e o botão vira "Usar o registro existente" ou
+   "Restaurar e usar". O que foi preenchido não altera o registro existente.
+4. Pessoas nunca têm `dedupe_key`, porque duas pessoas podem ter o mesmo
+   nome. Com nome igual, o diálogo avisa: "Nomes iguais não provam que é a
+   mesma pessoa.", e oferece Abrir ou Usar cada uma.
+
+Perfil (`EntityPage.tsx`, `/entity/:id`, `src/features/entities/profile/`):
+
+- **Cabeçalho.** Nome, tipo, origem, revisão e as investigações. Uma proposta
+  mostra "Este registro é uma proposta e aguarda a sua decisão." (ou
+  "Proposta rejeitada. Você ainda pode aceitá-la.").
+- **Menus.** Adicionar: Atributo, Relação e, em pessoa e organização, Conta.
+  Registro: editar, investigação, "Comparar identidade…" (abre a aba
+  Duplicatas com o par, seção 3.5) e Excluir, que pode ser desfeito.
+- **Abas** (`sections.ts`): Resumo, Identidades, Redes, Interesses, Linha do
+  tempo, Relações, Notas, Hipóteses, Evidências e Histórico. Identidades e
+  Interesses aparecem em pessoa, organização e conta; Redes também em evento.
+- **Identidades** agrupa nomes e apelidos, contas, titulares, e-mails,
+  telefones e domínios, identificadores de plataforma, nascimento, criação e
+  situação.
+
+"Adicionar conta" (`AccountForm.tsx`), em duas etapas:
+
+1. "URL ou handle", com os campos da afirmação: status (padrão Alegação),
+   confiança, credibilidade, contexto (base global ou investigação),
+   validade, evidências que apoiam e justificativa. A descrição lembra: "Nome
+   de usuário igual não prova que é a mesma pessoa. A ligação é uma alegação
+   até você verificar com evidência."
+2. "Continuar" abre o diálogo de nova entidade com o texto, para confirmar a
+   plataforma ou usar a conta que já existe.
+3. A ligação cria a relação `owns_account` ("possui a conta"), ou
+   `uses_email`, `uses_phone` ou `owns_domain` quando o texto era outro
+   seletor. Uma ligação que já existe é recusada.
+4. Registrar como fato pede confirmação com as evidências a favor e contra.
+
+Afirmações (`StatementSection.tsx`, `StatementMenu.tsx`):
+
+- Cada linha mostra o valor, o status, a confiança, a fonte e as evidências.
+  ↑ e ↓ andam entre as linhas.
+- Menu da linha: Aceitar, Rejeitar, Editar, "Promover a fato" (só numa
+  afirmação aceita que ainda não é fato), "Retratar…" e "Excluir…". Uma
+  retratada tem Restaurar.
+- Promover mostra as evidências a favor e contra e lembra: "Um fato é
+  verificado por você com evidência. A decisão fica no histórico." Só o
+  usuário promove; o audit grava `promote`.
+- Retratar exige motivo: "Informe o motivo. Ele fica no histórico."
+- Nos formulários, Ctrl/⌘+Enter salva (`FormBody.tsx`).
+- O histórico vem do `audit_log` (`entityHistory`).
+
+Erros: "Registro não encontrado" ("O endereço não corresponde a nenhum
+registro deste banco.") e "Não foi possível ler o registro", com "Ver
+entidades".
 
 Regra: um nome de usuário igual em dois sites nunca prova que as contas são da
 mesma pessoa. A ligação de uma conta a uma pessoa é sempre uma decisão do
@@ -419,31 +554,76 @@ usuário, com evidência a favor e contra visível (ver 3.5).
 
 ### 3.3 Registrar evidência e citar
 
-Status: parcial (M4). Repositório, cofre e detalhes no inspector existem; a
-tela de Evidências é placeholder.
+Status: implementado (M4) em `src/features/evidence/`, com o cofre em
+`src-tauri/src/vault.rs`; ainda não conferido no navegador nem no app. Soltar
+arquivos e salvar pelo diálogo nativo ainda não foram usados no app aberto.
 
-O que existe:
+Base:
 
-- Cofre por SHA-256: `ipc.importFiles` (`vault_import_files`, seletor
-  nativo), `ipc.putText` (`vault_put_text`), `ipc.readBlob` (`vault_read`, que
-  confere o hash), `ipc.exportBlob` (`vault_export`).
+- Cofre por SHA-256: `vault_import_files` (seletor nativo),
+  `vault_import_dropped` (arquivos soltos na janela), `vault_put_text`,
+  `vault_read` (confere o hash) e `vault_export`. O webview nunca vê o
+  caminho de um arquivo: o Rust abre os diálogos, e de um arquivo solto o
+  webview só sabe quantos chegaram (`drop_watch`).
 - `createEvidence` cria a fonte automaticamente pelo domínio, com
   confiabilidade `F` (não é possível avaliar) até o usuário mudar.
 - `cite` liga a evidência a um atributo, relação, nota, entidade ou match, com
   stance `supports`, `contradicts` ou `context`, localizador e trecho.
 - Os triggers tornam `sha256` e `collected_at` imutáveis.
 
-Passos planejados:
+Tela Evidências (`EvidencePage.tsx`, `/evidence`):
 
-1. Em Evidências, soltar arquivos, importar pelo seletor nativo ou colar texto.
-2. O arquivo vai para o cofre; a tela mostra o hash em mono.
-3. Formulário: título, tipo (`webpage`, `screenshot`, `document`, `image`,
-   `tool_output`, `api_response`, `text`, `other`), URL, data de publicação e
-   entidades ligadas. A data de coleta é gravada uma vez.
-4. Num atributo ou relação, "Citar" abre um seletor de evidência; o usuário
-   escolhe a stance, cola o trecho e informa o localizador (página, seletor,
-   minuto).
-5. A afirmação passa a mostrar quantas evidências apoiam e quantas contradizem.
+- Filtros: texto ("Título, URL, fonte ou hash"), tipo, investigação
+  (`?scope=`) e Excluídas.
+- Colunas conforme a largura: Título, Tipo, Fonte, Tamanho, Coleta,
+  Publicação, SHA-256 e Citações. A ordem padrão é a coleta mais recente.
+- A tela traz até 1000: "Só as 1.000 coletas mais recentes. Filtre por tipo ou
+  investigação para ver as outras."
+- Clicar abre o painel "Detalhes da evidência" ao lado (embaixo, numa janela
+  estreita) e mostra a evidência no inspector, se ele está aberto. `?id=`
+  abre a mesma; Enter leva o foco ao painel.
+- Em lote: "Ligar a entidade", Investigação, Etiquetar, Excluir e Restaurar.
+- Soltar arquivos na tela importa. Uma pasta não entra: "Nada foi importado.
+  Solte arquivos, não pastas."
+- Vazia: "Nenhuma evidência ainda", com "Solte arquivos nesta tela ou use
+  Importar." Com filtro: "Nenhuma evidência neste filtro", com "Limpar
+  filtros". Erro: "Não foi possível ler as evidências".
+
+Importar (`ImportDialog.tsx`):
+
+1. Três modos: Arquivos, Texto e Só metadados. "Escolher arquivos" abre o
+   seletor nativo. Cada arquivo mostra nome, tipo, tamanho e o SHA-256, que
+   se copia.
+2. Se o conteúdo já está no cofre, o diálogo diz "Este conteúdo já está
+   registrado como …", com Abrir e "Registrar mesmo assim".
+3. Campos: Título, Tipo (`webpage`, `screenshot`, `document`, `image`,
+   `tool_output`, `api_response`, `text`, `other`), Publicado em, URL,
+   Ferramenta, Investigação, Entidades ligadas e Notas. A data de coleta é
+   gravada uma vez.
+4. Em Texto, o conteúdo é colado como apareceu na fonte e vai para o cofre.
+5. "Registrar" grava um arquivo por vez e lista o que entrou, com Abrir.
+   Ctrl/⌘+Enter confirma.
+
+Ver e citar:
+
+- O painel de detalhe (`EvidenceDetail.tsx`) tem as abas Detalhes, "Citada em
+  N" e Histórico. Detalhes traz o visualizador, a edição (Título, Tipo,
+  Publicado em, Notas), a proveniência (URL final, fonte com a
+  confiabilidade, coleta, publicação, ferramenta, origem, arquivo, formato e
+  SHA-256) e as entidades ligadas, com "Desligar".
+- "Verificar e exportar" confere o hash e salva uma cópia: "Arquivo exportado.
+  O hash confere."
+- O visualizador (`EvidenceViewer.tsx`) mostra imagem por `blobUrl` e texto ou
+  marcação como texto puro. Outro tipo diz que não abre aqui e pede para
+  exportar.
+- "Citar" (`CitationList.tsx`), num atributo, relação ou nota, abre "Citar
+  evidência": Evidência, Posição (Apoia, Contradiz, Contexto), Trecho
+  ("Copie como está na fonte") e Onde aparece ("Página, linha, minuto ou
+  seção"). As citações aparecem agrupadas pela posição; "Remover citação"
+  confirma.
+- Nas abas Evidências da investigação e do perfil, "Ligar existente"
+  acrescenta evidências que já estão na base. Ligar à entidade não afirma
+  nada.
 
 Regra de exibição: texto e imagem, nunca HTML executável vindo de fora.
 Imagens abrem por `blobUrl` (a CSP permite `img-src blob:`).
@@ -583,23 +763,41 @@ conta sempre como fraco (`signalStrength`).
 
 ### 3.6 Buscar
 
-Status: implementado (paleta); planejado (M5) para a página.
+Status: implementado (M5): a paleta (seção 2.4) e a página `/search`
+(`src/features/search/`); a página ainda não foi conferida no navegador nem no
+app.
+
+Base:
 
 - A busca usa FTS5 com `unicode61 remove_diacritics 2` e um índice trigram
   para trechos dentro de palavras, como parte de um hash ou de um handle
   (`search_fts`, `search_tri`, `src/repo/search.ts`).
+- `search()` filtra por tipo de item (`kinds`), investigação e status. O
+  status vale só para atributos e relações. Sem `includeInactive`, itens
+  rejeitados e afirmações retratadas ficam de fora.
 - Os destaques chegam como marcadores `\u0002`/`\u0003` e viram elementos
   React (`snippetParts`, `snippet.tsx`); o trecho nunca é tratado como HTML.
 
-Página planejada (`/search?q=`):
+Página (`SearchPage.tsx`, `/search?q=`):
 
-1. Campo no topo com a consulta da URL.
-2. Filtros por tipo de item, investigação e status; o padrão é a investigação
-   ativa, com a opção "Base global". `search()` já aceita `kinds` e
-   `investigationId`; o filtro de status ainda não existe (`search_doc` não
-   guarda status).
-3. Resultados agrupados por tipo, com trecho destacado; ↑/↓ e Enter abrem;
-   selecionar mostra o item no painel Detalhes.
+1. Campo "Nome, handle, URL, hash ou trecho", com a consulta da URL e foco ao
+   abrir. ↓ ou Enter leva ao primeiro resultado.
+2. Filtros: investigação (`ScopeSelect`; o padrão é a ativa, com a opção
+   "Base global"), status (com a nota "Só atributos e relações têm status.")
+   e "Incluir rejeitados e retratados".
+3. Abas por tipo, com a contagem: Tudo, Entidades, Atributos, Relações,
+   Evidências, Notas e Investigações.
+4. Resultados agrupados por tipo, com o trecho destacado (`ResultList.tsx`).
+   Setas, Home, End, PageUp e PageDown andam entre os grupos; ↑ no primeiro
+   volta ao campo. Foco ou clique mostra o item no painel Detalhes; Enter ou
+   duplo clique abre o lugar dele (`hitHref`, seção 2.6).
+5. A busca para nos 300 primeiros e diz: "Escreva mais para refinar." Termos
+   com menos de 3 caracteres só encontram o início das palavras, e a tela
+   avisa.
+6. Sem consulta: "Busque em tudo o que a base guarda", com "Escrever a busca".
+   Sem resultado: "Nada encontrado para “q”", com a saída que cabe: limpar os
+   filtros, incluir rejeitados e retratados ou mudar a busca. Erro: "Não foi
+   possível buscar".
 
 ### 3.7 Rodar uma ferramenta OSINT e triar os achados
 
@@ -703,13 +901,18 @@ relatório"). Falta o botão na página da investigação. Detalhes em
    o texto alternativo (`ReportDialog.tsx`). A imagem sai da vista Canvas, e
    um canvas vazio não tem imagem; o diálogo diz isso. Sem rascunho, ele diz
    como conseguir um (Novo relatório, ou Nova revisão de um final) e oferece
-   "Ir para Relatórios", que torna ativa a investigação do canvas
-   (`app/open-reports.ts`). Fechado antes do fim, um erro chega como aviso.
+   "Ir para Relatórios". O botão fecha o diálogo e abre os relatórios da
+   investigação do canvas, que vira a ativa (`src/app/open-reports.ts`). Uma
+   investigação que não está aberta não pode ser a ativa; então a tela lista
+   todos os relatórios. Se o diálogo fecha antes do fim e a inserção falha,
+   o erro chega como aviso: "Não foi possível inserir a imagem no
+   relatório".
 
 ## 4. Padrões de tabela
 
-Status: parcial. `DataTable` tem seleção múltipla e `BatchBar`; as ações em
-lote chegam com cada tela (M1 e M5).
+Status: implementado, menos virtualização e retratar em lote. `DataTable`
+tem seleção múltipla e `BatchBar`, usados em Pessoas e Entidades, Membros,
+Evidências, Revisão (Pendentes) e nos resultados de Ferramentas.
 
 Implementado em `src/components/domain/data-table.tsx`:
 
@@ -725,14 +928,18 @@ Implementado em `src/components/domain/data-table.tsx`:
   alterna, Ctrl+A seleciona tudo, Esc limpa.
 - `BatchBar` aparece com duas linhas ou mais e anuncia a contagem por
   `aria-live`.
-- Sem virtualização: as listas vêm paginadas do repositório
-  (`listEntities` limita a 500 por padrão).
+- Sem virtualização: as listas vêm limitadas do repositório
+  (`listEntities` limita a 500 por padrão; Evidências mostra até 1000).
+- Ações em lote existentes: Aceitar e Rejeitar (Revisão); Excluir,
+  Restaurar, adicionar à investigação e etiquetar (Pessoas, Entidades e
+  Evidências); "Ligar a entidade" (Evidências); "Mudar papel" e "Remover da
+  investigação" (Membros); triagem (Ferramentas).
 
 Planejado:
 
 | Recurso | Comportamento |
 |---|---|
-| Ações em lote | Aceitar, Rejeitar (Revisão), Adicionar à investigação, Etiquetar, Retratar com um motivo para todas |
+| Retratar em lote | um motivo para todas as afirmações selecionadas |
 | Colunas | status com `StatusMark` mais rótulo; números tabulares alinhados à direita; IDs, hashes e handles em mono; texto longo truncado com o valor completo no tooltip |
 | Virtualização | quando uma lista passar de cerca de 500 linhas visíveis (número a medir) |
 
@@ -741,7 +948,8 @@ individual: só uma pessoa aceita, rejeita ou promove, e retratar exige motivo.
 
 ## 5. Estados vazios, de carga e de erro
 
-Status: implementado (componentes); as mensagens de cada tela são planejadas.
+Status: implementado. Os componentes abaixo e as mensagens de cada tela,
+descritas nas seções 3.1 a 3.8.
 
 Componentes existentes (`src/components/ui/misc.tsx`, `toast.tsx`,
 `input.tsx`):
@@ -761,9 +969,9 @@ Regras para as telas novas:
 
 - O estado vazio diz o que a tela guarda e oferece uma única próxima ação
   ("Nenhuma pessoa ainda" com o botão "Nova pessoa" e a dica Ctrl+K).
-- Durante uma nova consulta, a tela mantém os dados anteriores visíveis; o
-  spinner só aparece na primeira carga e depois de cerca de 300 ms (valor
-  proposto).
+- Durante uma nova consulta, a tela mantém os dados anteriores visíveis
+  (`keepPrevious` em `useDb`, `src/app/query.ts`). O spinner só aparece
+  depois de 300 ms (`--animate-spinner`, `src/styles/globals.css`).
 - Erros dizem o que falhou e o que continua intacto. Os erros dos triggers
   (por exemplo `machine cannot assert facts`, `evidence hash is immutable`)
   chegam em português (`humanizeDbError`, `src/repo/core.ts`).
