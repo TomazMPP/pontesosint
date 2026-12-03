@@ -36,3 +36,8 @@ src-tauri/gen/schemas
 
 # Local tooling output
 .playwright-mcp/
+
+# TypeScript build output (tsc -b emits the Vite config)
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
