@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useAction } from "@/app/query";
 import { useUi } from "@/app/store";
-import { relationLabel, type Entity, type EntityType } from "@/domain/model";
+import { entityName, relationLabel, type Entity, type EntityType } from "@/domain/model";
 import { addRelation, listRelations } from "@/repo/statements";
 import { db, userCtx } from "@/lib/db";
 import { Field, Input } from "@/components/ui/input";
@@ -34,7 +34,7 @@ export function AccountForm({ onDone }: { onDone: () => void }) {
       const type = LINK_TYPE[account.type] ?? "associated_with";
       const linked = await listRelations(db, entity.id);
       if (linked.some((r) => r.type === type && r.other_id === account.id && r.review_state !== "rejected")) {
-        throw new Error(`${account.label} já está ligada a ${entity.label}.`);
+        throw new Error(`${entityName(account)} já está ligada a ${entity.label}.`);
       }
       await addRelation(userCtx(), { sourceId: entity.id, targetId: account.id, type, ...draftInput(draft) });
     },

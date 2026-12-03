@@ -63,6 +63,23 @@ describe("investigation of context", () => {
   });
 });
 
+describe("listRelations", () => {
+  it("gives the platform of the other end, so two equal handles read apart", async () => {
+    const ana = await person("Ana");
+    const gh = await account("ana_exemplo");
+    const rd = (await createEntity(user, { type: "account", data: { platform: "reddit", handle: "ana_exemplo" } })).entity;
+    await addRelation(user, { sourceId: ana.id, targetId: gh.id, type: "owns_account" });
+    await addRelation(user, { sourceId: ana.id, targetId: rd.id, type: "owns_account" });
+
+    const platforms = (await listRelations(db, ana.id)).map((r) => [r.other_label, r.other_platform]);
+    expect(platforms.sort()).toEqual([
+      ["@ana_exemplo", "github"],
+      ["@ana_exemplo", "reddit"],
+    ]);
+    expect((await listRelations(db, gh.id)).map((r) => r.other_platform)).toEqual([null]);
+  });
+});
+
 describe("promotion to fact", () => {
   it("waits for a proposed relation to be accepted", async () => {
     const [ana, bruno] = [await person("Ana"), await person("Bruno")];

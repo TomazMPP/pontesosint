@@ -3,6 +3,7 @@ import {
   ACCOUNT_STATUS_LABEL,
   ATTRIBUTE_PROP_MAP,
   ATTRIBUTE_PROPS,
+  entityName,
   propLabel,
   RELATION_TYPES,
   relationLabel,
@@ -39,11 +40,16 @@ export function attributeText(a: Pick<Attribute, "prop" | "value">): string {
   return ATTRIBUTE_PROP_MAP.get(a.prop)?.temporal ? formatPartial(a.value) : a.value;
 }
 
+/** The entity at the other end of a relation, by its on-screen name: an account says its platform. */
+export function otherName(r: Pick<RelationView, "other_type" | "other_label" | "other_platform">): string {
+  return entityName({ type: r.other_type, label: r.other_label, data: { platform: r.other_platform } });
+}
+
 /** The statement in words, for confirmations. */
 export function statementText(s: Statement): string {
   return s.kind === "attribute"
     ? `${statementLabel(s)}: ${attributeText(s.row)}`
-    : `${statementLabel(s)} ${s.row.other_label}`;
+    : `${statementLabel(s)} ${otherName(s.row)}`;
 }
 
 /** Why the person believes it, kept with the other qualifiers. */

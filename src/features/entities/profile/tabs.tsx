@@ -138,6 +138,8 @@ export function IdentitiesTab({ statements }: { statements: Statement[] }) {
     const { platform } = details.data;
     return {
       label: platform ? platformLabel(String(platform)) : undefined,
+      // The row already names the platform; the account keeps its bare handle.
+      value: platform && s.kind === "relation" ? s.row.other_label : undefined,
       detail: <AccountDetail details={details} />,
     };
   };

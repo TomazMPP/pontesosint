@@ -5,6 +5,7 @@ import {
   ACCOUNT_STATUS_LABEL,
   ACCOUNT_STATUSES,
   ATTRIBUTE_PROP_MAP,
+  entityName,
   propLabel,
   type Attribute,
   type Entity,
@@ -69,7 +70,8 @@ export function AttributeForm({
   onDone,
 }: {
   /** Whose attribute it is. */
-  entity: Pick<Entity, "id" | "type" | "label">;
+  /** `data` names an account with its platform. */
+  entity: Pick<Entity, "id" | "type" | "label"> & { data?: { platform?: unknown } | null };
   attribute?: Attribute;
   initialProp?: string;
   submitLabel?: string;
@@ -118,7 +120,7 @@ export function AttributeForm({
   return (
     <FormBody
       title={attribute ? `Editar ${propLabel(attribute.prop).toLowerCase()}` : "Novo atributo"}
-      description={attribute ? undefined : `O que se afirma sobre ${entity.label}.`}
+      description={attribute ? undefined : `O que se afirma sobre ${entityName(entity)}.`}
       submitLabel={submitLabel ?? (attribute ? "Salvar" : "Adicionar")}
       onSubmit={submit}
       onDone={onDone}

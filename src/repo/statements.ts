@@ -28,6 +28,7 @@ import {
   originRef,
   parseJson,
   PermissionError,
+  platformSql,
   updateStmt,
   type Ctx,
 } from "./core";
@@ -337,6 +338,8 @@ export interface RelationView extends Relation {
   other_id: string;
   other_label: string;
   other_type: EntityType;
+  /** Platform of the other end when it is an account, for its on-screen name (`entityName`). */
+  other_platform: string | null;
 }
 
 export async function listRelations(
@@ -346,11 +349,13 @@ export async function listRelations(
 ): Promise<RelationView[]> {
   const live = f.includeRetracted ? "" : "AND r.retracted_at IS NULL";
   const rows = await db.select<JsonRow<RelationView>>(
-    `SELECT r.*, 'out' AS direction, e.id AS other_id, e.label AS other_label, e.type AS other_type
+    `SELECT r.*, 'out' AS direction, e.id AS other_id, e.label AS other_label, e.type AS other_type,
+            ${platformSql("e")} AS other_platform
        FROM relation r JOIN entity e ON e.id = r.target_id
       WHERE r.source_id = ? AND e.deleted_at IS NULL ${live}
      UNION ALL
-     SELECT r.*, 'in' AS direction, e.id AS other_id, e.label AS other_label, e.type AS other_type
+     SELECT r.*, 'in' AS direction, e.id AS other_id, e.label AS other_label, e.type AS other_type,
+            ${platformSql("e")} AS other_platform
        FROM relation r JOIN entity e ON e.id = r.source_id
       WHERE r.target_id = ? AND e.deleted_at IS NULL ${live}
      ORDER BY type, created_at`,

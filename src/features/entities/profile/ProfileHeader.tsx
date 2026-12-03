@@ -3,7 +3,14 @@ import { Link } from "react-router";
 import { Check, Ellipsis, FolderPlus, GitCompareArrows, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useAction, useDb } from "@/app/query";
 import { investigationHref } from "@/app/links";
-import { ENTITY_TYPE_LABEL, MEMBER_ROLE_LABEL, type Entity, type EntityType, type MemberRole } from "@/domain/model";
+import {
+  ENTITY_TYPE_LABEL,
+  entityName,
+  MEMBER_ROLE_LABEL,
+  type Entity,
+  type EntityType,
+  type MemberRole,
+} from "@/domain/model";
 import { deleteEntity, entityInvestigations, restoreEntity, reviewEntity } from "@/repo/entities";
 import { confirmAction } from "@/lib/confirm";
 import { userCtx } from "@/lib/db";
@@ -56,7 +63,7 @@ function RecordMenu() {
     async () => {
       const ok = await confirmAction(
         "Excluir registro",
-        `Excluir “${entity.label}”? O registro sai das listas e da busca, e você pode restaurá-lo depois.`,
+        `Excluir “${entityName(entity)}”? O registro sai das listas e da busca, e você pode restaurá-lo depois.`,
         "Excluir",
       );
       if (ok) await deleteEntity(userCtx(), entity.id);
@@ -161,9 +168,9 @@ export function ProfileHeader() {
       title={
         <span
           className={cn("selectable", CODE_TYPES.includes(entity.type) && "font-mono text-base")}
-          title={entity.label}
+          title={entityName(entity)}
         >
-          {entity.label}
+          {entityName(entity)}
         </span>
       }
       description={

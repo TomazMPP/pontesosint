@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Attribute } from "@/domain/model";
+import type { RelationView } from "@/repo/statements";
 import {
   attributeText,
   countStances,
@@ -9,8 +10,11 @@ import {
   draftPatch,
   factReminder,
   newDraft,
+  ofRelation,
+  otherName,
   propsFor,
   relationTypesFor,
+  statementText,
   withRationale,
 } from "./statement";
 
@@ -73,6 +77,17 @@ describe("text", () => {
     expect(attributeText({ prop: "account_status", value: "suspended" })).toBe("Suspensa");
     expect(attributeText({ prop: "birth_date", value: "1990-03-01" })).toBe("01/03/1990");
     expect(attributeText({ prop: "occupation", value: "1990-03-01" })).toBe("1990-03-01");
+  });
+
+  it("names the other end of a relation with its platform", () => {
+    const end = { other_type: "account", other_label: "@ana_exemplo" } as const;
+    expect(otherName({ ...end, other_platform: "github" })).toBe("@ana_exemplo (GitHub)");
+    expect(otherName({ ...end, other_platform: "reddit" })).toBe("@ana_exemplo (Reddit)");
+    expect(otherName({ ...end, other_platform: null })).toBe("@ana_exemplo");
+    expect(otherName({ other_type: "person", other_label: "Ana", other_platform: null })).toBe("Ana");
+
+    const rel = { type: "owns_account", direction: "out", ...end, other_platform: "github" } as RelationView;
+    expect(statementText(ofRelation(rel))).toBe("possui a conta @ana_exemplo (GitHub)");
   });
 
   it("reminds of the evidence for and against", () => {

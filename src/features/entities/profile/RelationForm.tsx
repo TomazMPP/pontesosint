@@ -2,10 +2,19 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useUi } from "@/app/store";
-import { ENTITY_TYPE_LABEL, relationLabel, RELATION_TYPE_MAP, type Entity, type EntityType } from "@/domain/model";
+import {
+  ENTITY_TYPE_LABEL,
+  entityName,
+  platformLabel,
+  relationLabel,
+  RELATION_TYPE_MAP,
+  type Entity,
+  type EntityType,
+} from "@/domain/model";
 import { addRelation, updateRelation, type RelationView } from "@/repo/statements";
 import { userCtx } from "@/lib/db";
-import { EntityPicker, type PickedEntity } from "@/components/domain/entity-picker";
+import { nameData } from "@/repo/core";
+import { EntityPicker, pickedEntity, type PickedEntity } from "@/components/domain/entity-picker";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -20,6 +29,7 @@ import {
   draftPatch,
   newDraft,
   ofRelation,
+  otherName,
   relationTypesFor,
   type Direction,
   type DraftErrors,
@@ -37,8 +47,8 @@ export function RelationForm({
   submitLabel,
   onDone,
 }: {
-  /** The end the relation is seen from. */
-  entity: Pick<Entity, "id" | "type" | "label">;
+  /** The end the relation is seen from; `data` names an account with its platform. */
+  entity: Pick<Entity, "id" | "type" | "label"> & { data?: { platform?: unknown } | null };
   relation?: RelationView;
   submitLabel?: string;
   onDone: () => void;
@@ -46,9 +56,18 @@ export function RelationForm({
   const investigationId = useUi((s) => s.investigationId);
   const [direction, setDirection] = useState<Direction>(relation?.direction ?? "out");
   const [type, setType] = useState(relation?.type ?? relationTypesFor(entity.type, "out")[0].type);
-  const [other, setOther] = useState<PickedEntity | null>(
-    relation ? { id: relation.other_id, label: relation.other_label, type: relation.other_type } : null,
+  const [other, setOther] = useState<PickedEntity | null>(() =>
+    relation
+      ? {
+          id: relation.other_id,
+          label: relation.other_label,
+          type: relation.other_type,
+          hint: relation.other_platform ? platformLabel(relation.other_platform) : undefined,
+          data: nameData(relation.other_platform),
+        }
+      : null,
   );
+  const name = entityName(entity);
   const [creating, setCreating] = useState(false);
   const [initial] = useState(() => (relation ? draftOf(ofRelation(relation)) : newDraft(investigationId)));
   const [draft, setDraft] = useState(initial);
@@ -86,7 +105,7 @@ export function RelationForm({
       await updateRelation(userCtx(), relation.id, { ...draftPatch(draft, initial, relation.qualifiers), type });
       return;
     }
-    const text = `${entity.label} ${relationLabel(type, direction === "in")} ${other.label}`;
+    const text = `${name} ${relationLabel(type, direction === "in")} ${entityName(other)}`;
     if (draft.status === "fact" && !(await confirmNewFact(text, draft))) return false;
     const ends =
       direction === "out"
@@ -99,7 +118,7 @@ export function RelationForm({
     <>
       <FormBody
         title={relation ? "Editar relação" : "Nova relação"}
-        description={relation ? `${entity.label} e ${relation.other_label}` : undefined}
+        description={relation ? `${name} e ${otherName(relation)}` : undefined}
         submitLabel={submitLabel ?? (relation ? "Salvar" : "Adicionar")}
         onSubmit={submit}
         onDone={onDone}
@@ -111,8 +130,8 @@ export function RelationForm({
                 value={direction}
                 onValueChange={changeDirection}
                 options={[
-                  { value: "out", label: `De ${entity.label}` },
-                  { value: "in", label: `Para ${entity.label}` },
+                  { value: "out", label: `De ${name}` },
+                  { value: "in", label: `Para ${name}` },
                 ]}
               />
             </Field>
@@ -162,7 +181,7 @@ export function RelationForm({
         initialType={allowed?.[0]}
         investigationId={draft.investigationId}
         onCreated={(e) => {
-          setOther({ id: e.id, label: e.label, type: e.type });
+          setOther(pickedEntity(e));
           setErrors((x) => ({ ...x, other: undefined }));
         }}
       />
