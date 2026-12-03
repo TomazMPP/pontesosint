@@ -33,8 +33,9 @@ import {
   type TimelineItem,
 } from "@/domain/report/doc";
 import { formatMoment } from "@/domain/report/ir";
-import { mustGet } from "./core";
+import { mustGet, originOf, parseJson, type Actor, type Origin } from "./core";
 import { parseEntity } from "./entities";
+import { MANUAL_SIGNAL } from "./matches";
 import { listNotes } from "./notes";
 import { marks } from "./report-data";
 import { attributeValue } from "./report-resolve";
@@ -76,12 +77,15 @@ interface Match {
 }
 
 interface Signal {
+  id: string;
   judgement_id: string;
   signal: string;
   direction: "for" | "against";
   detail: string | null;
   evidence_id: string | null;
   sha256: string | null;
+  /** Who wrote it down, from the audit; absent when the audit does not say. */
+  reported_by?: Actor;
 }
 
 interface Base {
@@ -131,13 +135,43 @@ async function readMatches(db: SqlDriver, ids: string[]): Promise<{ matches: Mat
     [...ids, ...ids],
   );
   if (matches.length === 0) return { matches, signals: [] };
-  const signals = await db.select<Signal>(
-    `SELECT ms.judgement_id, ms.signal, ms.direction, ms.detail, ev.id AS evidence_id, ev.sha256
-     FROM match_signal ms LEFT JOIN evidence ev ON ev.id = ms.evidence_id AND ev.deleted_at IS NULL
-     WHERE ms.judgement_id IN (${marks(matches)}) ORDER BY abs(ms.weight) DESC, ms.id`,
-    matches.map((m) => m.id),
+  const judgementIds = matches.map((m) => m.id);
+  const [signals, reporters] = await Promise.all([
+    db.select<Signal>(
+      `SELECT ms.id, ms.judgement_id, ms.signal, ms.direction, ms.detail, ev.id AS evidence_id, ev.sha256
+       FROM match_signal ms LEFT JOIN evidence ev ON ev.id = ms.evidence_id AND ev.deleted_at IS NULL
+       WHERE ms.judgement_id IN (${marks(judgementIds)}) ORDER BY abs(ms.weight) DESC, ms.id`,
+      judgementIds,
+    ),
+    signalReporters(db, judgementIds),
+  ]);
+  return {
+    matches,
+    signals: signals.map((s) => {
+      const by = reporters.get(s.id);
+      return by ? { ...s, reported_by: by } : s;
+    }),
+  };
+}
+
+/**
+ * Who wrote down each signal of these judgements, read as `signalReporters`
+ * in matches.ts reads it: a proposal audits its signals and an added signal
+ * audits itself, under the actor our code set. Not a column.
+ */
+async function signalReporters(db: SqlDriver, judgementIds: string[]): Promise<Map<string, Actor>> {
+  const entries = await db.select<{ actor: Actor; after: string | null }>(
+    `SELECT actor, after FROM audit_log
+      WHERE tbl = 'match_judgement' AND row_id IN (${marks(judgementIds)}) AND action IN ('create', 'update')
+      ORDER BY id`,
+    judgementIds,
   );
-  return { matches, signals };
+  const out = new Map<string, Actor>();
+  for (const { actor, after } of entries) {
+    const written = parseJson<{ signals?: { id?: string }[]; signal?: { id?: string } }>(after, {});
+    for (const s of [...(written.signals ?? []), written.signal]) if (s?.id) out.set(s.id, actor);
+  }
+  return out;
 }
 
 async function readBase(db: SqlDriver, investigationId: string): Promise<Base> {
@@ -323,10 +357,27 @@ function profileSection(base: Base): BlockNode[] {
   });
 }
 
+const REPORTED_BY: Partial<Record<Origin, string>> = {
+  agent: "pelo agente",
+  tool: "por uma ferramenta",
+};
+
+/**
+ * The name of a signal in the text. What a machine reported nobody checked,
+ * and the name says so, as `signalName` does on the review screens: a signal
+ * of the agent is "relatado pelo agente", not the "manual" it is stored as.
+ */
+function signalText(s: Signal): string {
+  const kind = s.signal.replaceAll("_", " ");
+  const by = s.reported_by && REPORTED_BY[originOf(s.reported_by)];
+  if (!by) return kind;
+  return s.signal === MANUAL_SIGNAL ? `relatado ${by}` : `${kind}, relatado ${by}`;
+}
+
 function signalItem(title: string, s: Signal): InlineNode[] {
   const detail = s.detail ? `: ${s.detail}` : "";
   const evidence = s.evidence_id ? [citation({ evidence_id: s.evidence_id, sha256: s.sha256 })] : [];
-  return [text(`${title}, ${s.signal.replaceAll("_", " ")}${detail}.`), ...spaced(evidence)];
+  return [text(`${title}, ${signalText(s)}${detail}.`), ...spaced(evidence)];
 }
 
 function matchItems(base: Base, m: Match): InlineNode[][] {

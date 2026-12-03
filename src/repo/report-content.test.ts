@@ -16,6 +16,7 @@ import { toMarkdown } from "@/domain/report/markdown";
 import { insertStmt, newId, type Ctx } from "./core";
 import { createEntity } from "./entities";
 import { cite, createEvidence, deleteEvidence, setSourceReliability } from "./evidence";
+import { addSignal, proposeMatch } from "./matches";
 import { createNote, deleteNote, reviewNote } from "./notes";
 import { buildInitialDoc } from "./report-initial";
 import { ORIGIN_TEXT, resolveReport, REVIEW_TEXT } from "./report-resolve";
@@ -477,6 +478,33 @@ describe("first document", () => {
     const doc = await build();
     expect(textOf(doc, "identities")).toMatch(/Comparações de identidade\n.*\nA favor, username exact\. \nContra, other city\. /);
     expect(textOf(doc, "inconsistencies")).toContain("Sinal contra");
+  });
+
+  it("says which signals a machine reported, as the review does", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    const pair = { aId: f.ana.id, bId: other.id };
+    await proposeMatch(agent, { ...pair, signals: [{ direction: "for", strength: "medium", detail: "Mesma foto" }] });
+    await addSignal(agent, pair, { direction: "against", strength: "weak", detail: "Mora longe", signal: "other_city" });
+    const doc = await build();
+    const identities = textOf(doc, "identities");
+    expect(identities).toContain("A favor, relatado pelo agente: Mesma foto.");
+    expect(identities).toContain("Contra, other city, relatado pelo agente: Mora longe.");
+    expect(identities).not.toContain("manual");
+    expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, other city, relatado pelo agente/);
+  });
+
+  it("keeps naming a person's own signal by its kind", async () => {
+    const { entity: other } = await createEntity(f.user, {
+      type: "person",
+      label: "Ana B",
+      investigationId: f.investigation.id,
+    });
+    await addSignal(f.user, { aId: f.ana.id, bId: other.id }, { direction: "for", strength: "strong", detail: "Ela confirmou" });
+    expect(textOf(await build(), "identities")).toContain("A favor, manual: Ela confirmou.");
   });
 
   it("carries hypotheses from the notes", async () => {
