@@ -596,19 +596,38 @@ fn both_ends(text: &str, max: usize) -> String {
     format!("{}{LEFT_OUT}{}", beginning(text, room / 2), ending(text, room - room / 2))
 }
 
+/// The cancel button of `native_confirm`. tauri-plugin-dialog reports this
+/// button, Esc and closing the dialog all as a custom result carrying this
+/// label, and counts a custom result equal to the confirm label as yes.
+const CANCEL_LABEL: &str = "Cancelar";
+
+/// The confirm label as the dialog shows it. One that reads as the cancel
+/// label, in any case or with spaces around it, is refused: equal to it,
+/// Cancel and Esc would count as yes; otherwise the person would still see
+/// two buttons saying the same. Only our code sets labels, so this is a
+/// mistake to fix, not to paper over with another word, and the refusal
+/// fails closed: nothing is confirmed.
+fn confirm_button_label(label: &str) -> AppResult<String> {
+    let shown = beginning(label, LABEL_MAX);
+    if shown.trim().to_lowercase() == CANCEL_LABEL.to_lowercase() {
+        return Err(AppError::msg("O botão de confirmar não pode se chamar Cancelar."));
+    }
+    Ok(shown)
+}
+
 /// Native confirmation dialog. Used for approvals of destructive or sensitive
 /// actions so that content rendered in the webview cannot imitate the prompt.
 #[tauri::command]
 pub async fn native_confirm(app: AppHandle, title: String, message: String, confirm_label: String) -> AppResult<bool> {
     let title = beginning(&title, TITLE_MAX);
     let message = both_ends(&message, MESSAGE_MAX);
-    let confirm_label = beginning(&confirm_label, LABEL_MAX);
+    let confirm_label = confirm_button_label(&confirm_label)?;
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .message(message)
             .title(title)
             .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(confirm_label, "Cancelar".into()))
+            .buttons(MessageDialogButtons::OkCancelCustom(confirm_label, CANCEL_LABEL.into()))
             .blocking_show()
     })
     .await
@@ -760,6 +779,24 @@ mod tests {
             assert!(shown.chars().count() <= max, "{max}");
             assert!(whole_markers(&shown), "{max}: {shown}");
         }
+    }
+
+    #[test]
+    fn a_confirm_button_never_reads_as_the_cancel_button() {
+        // tauri-plugin-dialog reports Cancel, Esc and closing the dialog as a
+        // custom result carrying the cancel label, and counts a result equal
+        // to the confirm label as yes.
+        assert_eq!(CANCEL_LABEL, "Cancelar");
+        let padded = format!("{CANCEL_LABEL}{}", " ".repeat(LABEL_MAX));
+        for label in ["Cancelar", "cancelar", "CANCELAR", " Cancelar ", "\tCancelar\n", "Cancelar\u{3000}", &padded] {
+            assert!(confirm_button_label(label).is_err(), "{label:?}");
+        }
+        for label in ["Aprovar", "Remover", "Confirmar", "Cancelar pedido", "Cancel", "Cancel\u{200B}ar"] {
+            let shown = confirm_button_label(label).unwrap();
+            assert_eq!(shown, beginning(label, LABEL_MAX));
+            assert_ne!(shown, CANCEL_LABEL);
+        }
+        assert_eq!(confirm_button_label("Cancel\u{200B}ar").unwrap(), "Cancel[U+200B]ar");
     }
 
     #[test]

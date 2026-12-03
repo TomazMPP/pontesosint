@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Entity, Status } from "@/domain/model";
+import { MANUAL_SIGNAL, SIGNAL_LABEL } from "@/domain/signals";
 import { MemoryDriver } from "@/lib/db/testing";
 import { entityHistory, rowHistory } from "./audit";
 import { NotFoundError, PermissionError, type Ctx } from "./core";
@@ -363,6 +364,48 @@ describe("open pairs", () => {
       "for:Username igual:weak",
     ]);
     expect(assess(signals).allowed).toEqual(["possible"]);
+  });
+});
+
+/**
+ * The kinds only the comparison computes. matches.ts keeps that set to
+ * itself; the labels name the same kinds, plus the one written by hand.
+ */
+const COMPUTED_KINDS = Object.keys(SIGNAL_LABEL).filter((k) => k !== MANUAL_SIGNAL);
+
+describe("signal kinds", () => {
+  const report = (signal: string, detail: string) => ({ direction: "for", strength: "weak", detail, signal }) as const;
+  const storedKinds = async () =>
+    (await db.select<{ signal: string; detail: string }>("SELECT signal, detail FROM match_signal ORDER BY signal")).map(
+      (s) => `${s.signal}: ${s.detail}`,
+    );
+
+  it("stores every computed kind a machine or a person reports as a signal by hand", async () => {
+    expect(COMPUTED_KINDS).toContain("same_platform_id");
+    const tool: Ctx = { db, actor: "tool:run2" };
+    for (const ctx of [agent, tool, user]) {
+      const [a, b] = [await person(`Ana ${ctx.actor}`), await person(`Bia ${ctx.actor}`)];
+      const pair = { aId: a.id, bId: b.id };
+      await proposeMatch(ctx, { ...pair, signals: COMPUTED_KINDS.map((k) => report(k, `${ctx.actor} propôs ${k}`)) });
+      for (const k of COMPUTED_KINDS) await addSignal(ctx, pair, report(k, `${ctx.actor} somou ${k}`));
+    }
+    const kinds = await storedKinds();
+    expect(kinds).toHaveLength(3 * 2 * COMPUTED_KINDS.length);
+    expect(kinds.filter((k) => !k.startsWith(`${MANUAL_SIGNAL}: `))).toEqual([]);
+  });
+
+  it("stores computed kinds only from the comparison a person's decision keeps", async () => {
+    const [a, b] = [await person("Ana"), await person("Ana")];
+    await addAttribute(user, { entityId: a.id, prop: "birth_date", value: "1990" });
+    await addAttribute(user, { entityId: b.id, prop: "birth_date", value: "1980" });
+    const pair = { aId: a.id, bId: b.id };
+    await proposeMatch(agent, { ...pair, signals: COMPUTED_KINDS.map((k) => report(k, k)) });
+    const computed = async () => (await storedKinds()).filter((k) => !k.startsWith(`${MANUAL_SIGNAL}: `));
+    expect(await computed()).toEqual([]);
+    await expect(decideMatch(agent, { ...pair, judgement: "negative" })).rejects.toBeInstanceOf(PermissionError);
+    expect(await computed()).toEqual([]);
+    await different(a, b);
+    expect((await computed()).map((k) => k.split(":")[0])).toEqual(["birth_conflict", "same_name"]);
   });
 });
 

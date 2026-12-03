@@ -206,7 +206,7 @@ describe("HTML", () => {
 
 describe("values", () => {
   it("drops control and bidirectional characters", () => {
-    expect(plain("a\u0000b‮c⁦d")).toEqual(plain("abcd"));
+    expect(plain("a\u0000b\u202Ec\u2066d")).toEqual(plain("abcd"));
   });
 
   it("prints dates in UTC", () => {

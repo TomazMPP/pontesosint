@@ -25,10 +25,9 @@ export interface SearchHit {
   parentType: EntityType | null;
   /**
    * Platform of the entity a statement belongs to, when it is an account: with
-   * the label and type, all its on-screen name needs (`entityName`). Always
-   * set by `search`; optional only for hits built by hand.
+   * the label and type, all its on-screen name needs (`entityName`).
    */
-  parentPlatform?: string | null;
+  parentPlatform: string | null;
   /** Raw title: entity label, attribute prop, relation type, evidence/note title. */
   title: string;
   /** Title with highlight markers, for rendering with snippetParts. */

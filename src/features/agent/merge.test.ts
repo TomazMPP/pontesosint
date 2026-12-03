@@ -4,7 +4,7 @@ import { machineNote, machineProposed, mergeRows, shownTier, signalLine, tierOpt
 
 const card: MergeCard = {
   a: "Ana Souza",
-  b: "ana‮souza",
+  b: "ana\u202Esouza",
   root: "Ana Souza",
   alsoJoins: [],
   tier: "probable",
