@@ -291,7 +291,7 @@ Os triggers `evidence_hash_immutable` e `evidence_collected_immutable` já imped
 Fluxo, mantendo uma única camada de repositórios:
 
 1. TypeScript cria o `tool_run` (`status = 'running'`) e obtém o `run_id`.
-2. Um comando Rust executa o checador com esse `run_id`, grava no cofre os corpos de `found`, `conflicting` e `partial` e transmite as observações por `tauri::ipc::Channel`. O manifesto sai mesmo quando a execução é cancelada.
+2. Um comando Rust executa o checador com esse `run_id`, grava no cofre os corpos de `found`, `conflicting` e `partial` e transmite as observações por `tauri::ipc::Channel`. O manifesto sai mesmo quando a execução é cancelada. A resposta do comando pode chegar antes das últimas observações: `ipc.wmnScan` espera uma observação por site contado no resumo, por até 10 segundos, e depois falha com "A busca terminou, mas o app não recebeu a resposta de todos os sites." Vale para a busca da tela e para a do agente.
 3. TypeScript grava evidências, `tool_result`, contas, afirmações e citações pelos repositórios, com auditoria, e fecha o `tool_run` com `stats`.
 
 Decisões da implementação:
