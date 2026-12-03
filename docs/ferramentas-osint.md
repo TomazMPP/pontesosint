@@ -29,7 +29,7 @@ Status: implementado, menos o que as lacunas abaixo listam.
 | Diálogo nativo de confirmação (`native_confirm`) | `src-tauri/src/commands.rs` | implementado |
 | Atores de máquina (`tool:<run>`, `agent:<run>`) entram como `review_state = 'pending'` e não podem afirmar `fact`, excluir nem revisar | `src/repo/core.ts`, `src/repo/statements.ts`, `src/repo/entities.ts` | implementado |
 | `createEvidence`, `createEntity`, `addAttribute`, `cite` | `src/repo/evidence.ts`, `src/repo/entities.ts`, `src/repo/statements.ts` | implementado |
-| Tabelas `approval` (o comentário de `kind` já lista `external_scan`), `agent_tool_call.permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `agent_run.tainted` | `0001_init.sql` | implementado (só schema) |
+| Tabelas `approval` (o comentário de `kind` já lista `external_scan`), `agent_tool_call.permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `agent_run.tainted` | `0001_init.sql` | implementado e em uso pelo agente (M7) |
 | `reqwest` 0.13.5 (features `rustls`, `json`, `stream`, `http2`, `gzip`, `charset`), `tokio`, `futures-util`, `url`, `encoding_rs` | `src-tauri/Cargo.toml` | em uso pelo checador (`tokio` com `process` ainda sem uso) |
 | Checador WMN e comandos `wmn_info`, `wmn_scan`, `wmn_cancel` | `src-tauri/src/tools/wmn.rs`, `src-tauri/src/commands.rs` | implementado, com testes |
 | Dataset fixado e overrides | `src-tauri/resources/wmn/` | implementado |
@@ -163,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. A tela (3.10) e a atribuição no app (3.11) também. Faltam "Verificar dataset" (3.9), o agente (M7) e a atribuição nos relatórios (M8).
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. A tela (3.10), a ferramenta `username_scan` do agente (3.10) e a atribuição no app e nos relatórios (3.11) também. Falta "Verificar dataset" (3.9). O relatório ainda mostra o texto geral das modificações, não o resumo dos overrides (3.11).
 
 ### 3.1 Decisão e motivo
 
@@ -279,7 +279,7 @@ Toda escrita da execução usa o ator `tool:<tool_run.id>`. O tipo `Actor` em `s
 
 | O quê | Onde (schema atual) |
 |---|---|
-| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias e NSFW: só os campos que o Rust aceita; o SHA dos overrides vai no manifesto), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
+| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias e NSFW; ao fechar, também `overridesSha`, o SHA-256 dos overrides que `wmn_info` informou), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
 | Cada site | `tool_result`: `site`, `category`, `url`, `outcome`, `http_status`, `detail`, `body_sha256`, `evidence_id`, `triage = 'new'`, `entity_id` |
 | Manifesto da execução | Blob JSON no cofre com versão do motor, SHA do dataset e dos overrides, UA usado, proxy (sim ou não) e, por site, método, URL, status, `Location`, SHA do corpo e tempo. Vira evidência `kind = 'tool_output'`, `tool = 'wmn'`, `tool_version`, `sha256`, `collector = 'tool:<run>'`. O WMN nativo não tem argv; nos adaptadores externos, o argv vai neste manifesto (seção 4.3) |
 | Corpo de `found`, `conflicting` e `partial` | Blob no cofre, evidência `kind = 'webpage'` (ou `'api_response'` quando há `uri_pretty`, sinal de que `uri_check` é uma API), `url = uri_check`, `derived_from` = evidência do manifesto, `collected_at` da resposta |
@@ -299,6 +299,17 @@ Decisões da implementação:
 - A gravação acontece quando a busca termina, não site a site. Se a janela for
   recarregada no meio, os resultados daquela busca se perdem e a execução fica
   `failed` (`failOrphanRuns`). Os corpos já gravados no cofre ficam.
+- `failOrphanRuns` não toca a busca de uma execução do agente que ainda está
+  `running`: ela pertence ao runtime do agente, que a fecha. Enquanto essa
+  busca corre, a tela também não chama `wmn_cancel`, que pararia qualquer
+  busca do slot único do Rust.
+- Buscas do agente que ficaram abertas quando a janela fechou são fechadas na
+  abertura do app (`failAgentOrphanRuns`), depois que a recuperação do agente
+  marca as execuções interrompidas (`src/app/agent-recovery.ts`).
+- O `overridesSha` entra em `input` só ao fechar a execução, com sucesso ou
+  falha. Enquanto ela está `running`, o Rust lê `input` com
+  `deny_unknown_fields` e recusaria um campo a mais. Vale para a tela e para o
+  agente. Uma execução fechada pela limpeza de órfãs fica sem o SHA.
 - Contas e evidências de corpo só entram na investigação da execução quando uma
   pessoa aceita o resultado. O manifesto entra sempre.
 - Achar de novo uma conta que já tem a afirmação acrescenta uma citação a ela,
@@ -338,16 +349,16 @@ Status: planejado (M6).
 
 ### 3.10 Interface
 
-Status: comandos, repositório e tela implementados; agente no M7. A tela ainda não foi conferida em navegador nem com uma busca real.
+Status: comandos, repositório, tela e ferramenta do agente implementados. A tela ainda não foi conferida em navegador nem com uma busca real.
 
 - **Comandos Tauri** (implementados): `wmn_scan` recebe só o `run_id` e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
 - **Tela** (implementada, `src/features/tools/`): formulário em dois passos, com o alcance antes de confirmar; progresso fora da página (`scan-store.ts`); histórico; resultados filtrados por resultado, com a categoria numa coluna; triagem por linha e em lote. Detalhes em `interface.md`, seção 3.7.
-- **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; a varredura só existe no app desktop. A página explica e mostra o histórico; os dados fictícios trazem uma execução de exemplo (`src/lib/db/demo-seed.ts`).
-- **Agente (M7):** ferramenta `username_scan` com `agent_tool_call.permission = 'network'`. Cria uma `approval` com `kind = 'external_scan'` e confirma por `native_confirm`. O agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos.
+- **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; `wmnScan` rejeita antes de criar o `Channel`, que não existe fora do app. A varredura só existe no app desktop. A página explica e mostra o histórico; os dados fictícios trazem uma execução de exemplo (`src/lib/db/demo-seed.ts`).
+- **Agente (M7, implementado):** ferramenta `username_scan` (`src/agent/tools/network.ts`) com `agent_tool_call.permission = 'network'`. Cria uma `approval` com `kind = 'external_scan'`, marcada como crítica: aprovar pede `native_confirm`. A execução usa o ator `agent:<run>` em `initiated_by`. O agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos.
 
 ### 3.11 Atribuição CC BY-SA
 
-Status: implementado no app ("Sobre" e página Ferramentas); nos relatórios, planejado (M8). Os valores ficam em `src/domain/wmn-dataset.ts`, e um teste os compara com os arquivos fixados.
+Status: implementado no app ("Sobre" e página Ferramentas) e nos relatórios (`src/domain/report/attribution.ts`). O resumo dos overrides está pronto (`wmnAttribution`), mas o relatório ainda usa o texto geral: falta a montagem do relatório passar os `overridesSha` das execuções que ele cita. Os valores ficam em `src/domain/wmn-dataset.ts` e, para os overrides, em `WMN_OVERRIDES`; testes os comparam com os arquivos fixados.
 
 **Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) na página Ferramentas, junto dos resultados e antes de confirmar uma busca.
 
@@ -392,15 +403,22 @@ Dados fornecidos sem garantias (Seção 5 da licença). Segundo o próprio
 projeto, os dados "will get less accurate over time".
 ```
 
-Texto proposto para relatórios:
+Texto dos relatórios (implementado em `wmnAttribution`; as linhas de `license` vêm do dataset, sem alteração):
 
 ```text
 Verificação de contas feita com o dataset WhatsMyName (commit abcb19d,
-https://github.com/WebBreacher/WhatsMyName). Copyright (C) 2015-2026
-Micah Hoffman. Licença CC BY-SA 4.0:
-https://creativecommons.org/licenses/by-sa/4.0/. Modificações: [nenhuma |
-resumo dos overrides usados]. Os resultados são pistas a verificar, não fatos.
+https://github.com/WebBreacher/WhatsMyName).
+[array "license" do dataset]
+Licença CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Modificações: [uma das três formas abaixo]
+Os resultados são pistas a verificar, não fatos.
 ```
+
+A linha de modificações depende do `overridesSha` das execuções que o relatório cita:
+
+- **Todas usaram a lista deste build:** "nenhuma nos registros do dataset. A lista própria do app, wmn-overrides.json (CC BY-SA 4.0), deixa 34 sites fora da consulta: 31 que perguntam a uma tela de cadastro, login ou disponibilidade se o nome está em uso, 2 que enviam uma chave de API de outra pessoa e 1 que busca em dados tirados de computadores infectados.", seguida do SHA-256 da lista.
+- **Outra lista, mais de uma, ou alguma execução sem SHA:** a linha diz que alguns sites ficam fora por uma lista própria do app, lista os SHA-256 registrados e avisa quando alguma busca não registrou a lista.
+- **Nenhum SHA registrado:** "nenhuma nos registros do dataset. Alguns sites ficam fora da consulta, por uma lista própria do app." É o texto que o relatório usa hoje.
 
 A pesquisa entende que código que só lê o arquivo não é "adaptação", mas marca isso como UNVERIFIED e não é parecer jurídico. Para um app pessoal que não é distribuído, talvez nem haja "compartilhamento" no sentido da licença. Atribuímos assim mesmo: custa pouco, e relatórios podem sair da máquina.
 
