@@ -405,6 +405,8 @@ interface AgentTool<S extends z.ZodType> extends ToolBase<S> {
 interface RequestTool<S extends z.ZodType> extends ToolBase<S> {
   permission: "W2";
   request(input: z.output<S>, db: SqlDriver, scope: RequestScope): Promise<ApprovalSpec>;
+  // abre o diálogo nativo de um pedido crítico; lido da base na hora da decisão
+  reminder?(input: z.output<S>, db: SqlDriver): Promise<string>;
   execute(input: z.output<S>, ctx: Ctx): Promise<ToolOutput>;
 }
 
@@ -517,8 +519,11 @@ de pedido. Os leitores do repositório já trazem o que o nome pede (o tipo e a
 plataforma, em `data` ou numa coluna `<prefixo>_platform`). Em `kb_search`,
 cada resultado já traz o rótulo, o tipo e, se for conta, a plataforma da
 entidade a que pertence (`parentPlatform`, de `search` em `src/repo/search.ts`),
-sem outra consulta. Só quando a linha traz apenas ids, como o atributo ou a
-relação de um pedido, os nomes vêm de `entityLabels` (`src/repo/entities.ts`).
+sem outra consulta. `SearchHit.parentPlatform` é obrigatório (`string | null`), e
+a busca e a paleta nomeiam o dono de um atributo ou de uma relação do mesmo
+jeito ([interface.md](interface.md), seção 1.9). Só quando a linha traz apenas
+ids, como o atributo ou a relação de um pedido, os nomes vêm de `entityLabels`
+(`src/repo/entities.ts`).
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
 `citation.quote` (também no histórico) e qualquer linha com `origin` igual a
@@ -673,6 +678,38 @@ antes de executar:
 Se a linha saiu do escopo entre o pedido e o "sim", nada é feito e o modelo
 recebe o erro.
 
+`request_fact` abre o diálogo nativo com o texto do Promover da tela
+(`factReminder` e `statementText` em
+`src/features/entities/profile/statement.ts`). Primeiro vem o lembrete "Um
+fato é verificado por você com evidência. A decisão fica no histórico." e uma
+linha em branco. Depois, "Afirmação: “…”", com até 400 caracteres: num
+atributo, a propriedade e o valor ("Localização: Recife"); numa relação, as
+duas pontas ("Ana Souza conhece Caio"). Em seguida, as evidências contra e as
+a favor: cada linha diz quantas são e cita até cinco títulos entre aspas, de
+até 150 caracteres cada, com "e mais N" para o resto, ou diz "nenhuma". Por
+fim, o antes e depois. A afirmação e as citações são lidas da base na hora da
+decisão, não do que o modelo mandou, e uma evidência excluída fica de fora,
+como na tela. O motivo do modelo nunca entra. Com cada valor cortado assim, o
+lembrete, as evidências e o "Depois" até "Status: Fato" cabem nos 3.900
+caracteres da mensagem (seção 7), mesmo com nomes, valor e títulos longos
+(`src/agent/decide.test.ts`). Se um dia não couberem, o fim sai cortado com
+"… (continua no painel)" e o lembrete continua primeiro. Se a afirmação foi
+excluída depois do pedido, Aprovar não abre o diálogo: a pessoa recebe "Esta
+afirmação não existe mais. O pedido só pode ser rejeitado.", e o pedido
+continua pendente até ser rejeitado.
+
+Dois limites de `request_fact`. O antes e depois é o que o pedido guardou: se
+o valor mudou depois do pedido, a linha da afirmação mostra o de agora e o
+cartão o de antes, e a execução recusa com "O registro mudou depois do
+pedido. Nada foi feito.". E o pedido não confere a revisão: numa afirmação
+ainda pendente ou rejeitada, o diálogo abre e, depois do "sim", o modelo
+recebe "Aceite a proposta antes de registrá-la como fato". Nos dois casos nada
+é gravado.
+
+Uma nota sem título aparece no cartão de `request_delete`, `request_restore` e
+`request_hypothesis_state` pelos 200 primeiros caracteres do texto, contados
+por caractere: nem o cartão nem o diálogo nativo recebem meio caractere.
+
 `request_merge` pede para unir dois registros da investigação como a mesma
 identidade, no nível `possible` ou `probable`; `verified` fica só com a pessoa. O
 pedido só é aceito se o par tem sinais que permitem o nível pela regra de
@@ -734,11 +771,20 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    botões de confirmar e "Cancelar"). Os limites contam o texto como aparece:
    um caractere invisível escrito como `[U+202E]` conta inteiro e nunca é
    partido. O título e o rótulo guardam o começo. Uma mensagem longa guarda o
-   começo e o fim, com "[…]" no meio. Antes disso, `src/agent/decide.ts` já
-   corta: título até 120, mensagem até 3.900 e cada valor do antes e depois
-   até 300. A mensagem ou o valor cortado ali termina em "… (continua no
-   painel)". Esse corte conta como o JavaScript conta e pode partir um
-   `[U+202E]` (limite aberto).
+   começo e o fim, com "[…]" no meio. O rótulo de confirmar não pode ser
+   "Cancelar", em nenhuma caixa nem com espaços em volta: o plugin conta como
+   "sim" um resultado igual ao rótulo de confirmar, e o botão Cancelar, o Esc
+   e fechar o diálogo voltam como "Cancelar". O Rust recusa com "O botão de
+   confirmar não pode se chamar Cancelar." e nada é confirmado
+   ([arquitetura.md](arquitetura.md), seção 3). Aqui o rótulo é sempre
+   "Aprovar". Antes do diálogo, `src/agent/decide.ts` já corta: título até
+   120, mensagem até 3.900 e cada valor do antes e depois até 300, com o fim
+   "… (continua no painel)" incluído na conta. A mensagem e os valores passam
+   pelo `clip()` de `src/lib/confirm.ts`, o mesmo de `quote()`, que conta
+   como o diálogo conta (um por caractere, o marcador inteiro) e nunca parte
+   um marcador nem um caractere. A mensagem começa pelo lembrete da
+   ferramenta, quando ela tem um (`reminder`; hoje só `request_fact`, seção
+   6), e segue com o que sai da máquina e o antes e depois.
 4. Aprovado: executa com `userCtx` e o motivo `aprovação <id>`. Rejeitado: o
    modelo recebe um `tool_result` com `is_error: true` e o texto "rejeitado pelo
    usuário".
@@ -923,9 +969,16 @@ ajustar com uso real.
 | Por domínio (busca e página) | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
 
 Quando faltam 3 passos, o modelo recebe um aviso do app. Estourou um limite: o run
-termina como `limit_reached`. O usuário pode estender e continuar (`resume` com
-outro orçamento). O Rust só recusa o pedido, com um erro que `isRunLimit` (em
-`src/lib/ipc.ts`) reconhece; quem muda o status do run é o loop.
+termina como `limit_reached`, e `error` diz qual, por exemplo "Limite da execução
+atingido: 12.345 tokens.". Tokens e custo saem como no painel: `formatCount` e
+`formatCost` ficam em `src/agent/numbers.ts`, e `src/features/agent/format.ts`
+os reexporta. Tokens levam ponto de milhar ("12.345 tokens"); o custo leva
+vírgula, de duas a quatro casas, e um espaço comum depois de "US$" ("US$ 0,50",
+"US$ 0,0015"), não o espaço que não quebra do estilo de moeda do `Intl`. Passos
+e minutos saem crus, sem plural nem ponto de milhar ("25 passos", "1 minutos").
+O usuário pode estender e continuar (`resume` com outro orçamento). O Rust só
+recusa o pedido, com um erro que `isRunLimit` (em `src/lib/ipc.ts`) reconhece;
+quem muda o status do run é o loop.
 
 `agent_run.budget` é um JSON com as chaves `steps`, `networkCalls`, `minutes`,
 `tokens`, `costMicroUsd` e `autoNetwork`; a que falta usa o valor inicial
@@ -1131,8 +1184,15 @@ Depende de uma chamada real, que ainda não foi feita:
   `src/agent/identity-tools.test.ts`, `request-tools.test.ts` e
   `read-tools.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
-  `src/agent/runner.test.ts`. No Rust, o pedido é recusado
+  `src/agent/runner.test.ts`, que confere também os números da mensagem
+  ("12.345 tokens", "US$ 0,50", "US$ 0,0015"). No Rust, o pedido é recusado
   (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).
+- O diálogo nativo de um pedido: cortes que não partem marcador nem
+  caractere, o texto do pedido de fato (lembrete, evidências lidas na hora da
+  decisão, as duas pontas de uma relação, valores longos), a afirmação
+  excluída que deixa o pedido pendente e o nome cortado de uma nota sem
+  título. Coberto por `src/agent/decide.test.ts`; `clip()` por
+  `src/lib/confirm.test.ts`.
 - Cancelar aborta o stream e expira as aprovações pendentes. Coberto por
   `src/agent/runner.test.ts`; no Rust, por `cancelling_stops_the_stream`
   (`src-tauri/src/llm/mod.rs`).

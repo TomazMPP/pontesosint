@@ -270,7 +270,10 @@ ADR-006).
 - Os diálogos nativos de confirmação escrevem como `[U+202E]` os caracteres
   que ninguém veria, contam o texto como aparece e não partem esse marcador.
   Uma mensagem longa guarda o começo e o fim. As confirmações destrutivas
-  citam o valor de fora com `quote` (`src/lib/confirm.ts`).
+  citam o valor de fora com `quote` (`src/lib/confirm.ts`). O agente corta
+  antes do diálogo pela mesma conta (`clip`). Um botão de confirmar que se
+  chame "Cancelar" é recusado, porque o plugin contaria o Cancelar e o Esc
+  como "sim".
 - Comandos IPC restritos (`AppManifest::commands` em `src-tauri/build.rs` e
   `src-tauri/capabilities/default.json`), sem `core:default`. O webview tem só
   os comandos do app e abrir links `http` e `https`.
@@ -339,17 +342,22 @@ evidências com os mesmos hashes. Teste
   extensão. Sem a marca, o Modo de Exibição Protegido do Office não entra.
 - **Relatório HTML com dois nomes.** Na pasta da investigação, um relatório
   HTML sai como `.txt`; salvo pelo próprio relatório, sai como `.html`.
-- **Corte antes do diálogo nativo parte um marcador.** Antes do diálogo,
-  `src/agent/decide.ts` corta a mensagem e cada valor pelo tamanho do
-  JavaScript, e pode partir um `[U+202E]` no meio.
-- **Pedido de fato sem evidências no diálogo nativo.** A confirmação de
-  `request_fact` não lista as evidências a favor e contra, como faz o
-  Promover da tela.
+- **Pedido de fato recusado só depois do "sim".** `request_fact` não confere
+  a revisão. Numa afirmação ainda pendente ou rejeitada, o diálogo "Promover
+  a fato" abre e, depois do "sim", o modelo recebe "Aceite a proposta antes
+  de registrá-la como fato". Se o valor mudou depois do pedido, o diálogo
+  mostra a afirmação de agora ao lado do antes e depois guardado no pedido, e
+  a execução recusa com "O registro mudou depois do pedido. Nada foi feito."
+  Nos dois casos nada é gravado ([`agente.md`](agente.md), seção 6).
 - **Pedido de rede de um run retomado.** Uma linha de `agent_egress` que uma
   queda deixou sem resposta volta a dizer "aguardando resposta" quando o run
   é retomado ([`agente.md`](agente.md), seção 11).
-- **Números do limite do run.** A mensagem de limite atingido escreve o custo
-  com ponto decimal e os tokens sem separador de milhar (`src/agent/drive.ts`).
+- **Passos e minutos sem plural.** A mensagem de limite atingido
+  (`src/agent/drive.ts`) escreve passos e minutos crus, como "1 passos" e
+  "1 minutos", e passos sem separador de milhar. O painel também escreve
+  "1 passos" (`budgetLimits` e `budgetParts` em
+  `src/features/agent/format.ts`). Um teto de custo abaixo de US$ 0,00005
+  aparece como "US$ 0,00".
 - **Aviso de segurança numa dependência.** O `pnpm audit --prod` aponta
   GHSA-x3ff-w252-2g7j (moderado, sem versão corrigida) em
   `@stablelib/ed25519`, que chega pelo `@anthropic-ai/sdk` (via

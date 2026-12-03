@@ -166,7 +166,9 @@ vezes:
 
 - resultados do seletor de entidade e os chips do que foi escolhido
   (`entity-picker.tsx`): a plataforma vai à direita, em texto menor;
-- acertos da busca (`search-hit.tsx`): "@ana · GitHub";
+- acerto de uma conta na busca e na paleta (`search-hit.tsx`): "@ana ·
+  GitHub", com a plataforma numa segunda parte apagada; uma conta de
+  plataforma "other" sai como "@ana · Outra";
 - lista de entidades e tabela de membros (`EntityTable.tsx`): a coluna
   Identificação, ou a linha sob o nome numa tabela estreita, começa pela
   plataforma;
@@ -176,6 +178,17 @@ vezes:
   plataforma entra no mesmo parêntese do tipo, "@ana (conta, GitHub)".
 
 No canvas, o cartão põe a plataforma numa linha própria, sob o nome.
+
+O acerto de um atributo ou de uma relação, na busca e na paleta (as duas usam
+`HitText`), nomeia o dono por `entityName`, como o `kb_search` do agente:
+"@ana (GitHub) · Nome de usuário". O rótulo vem na cor normal, a plataforma
+apagada logo depois, entre parênteses, e o campo mais apagado
+(`ownerNameParts` em `search-hit.tsx`). A linha é uma só e corta pelo fim, então
+a plataforma e o campo somem antes do rótulo. Um dono que não é conta, uma
+conta de plataforma "other" ou vazia, ou uma conta cujo rótulo já cita a
+plataforma sai só com o rótulo; um acerto sem dono diz "Sem dono". Teste em
+`src/components/domain/search-hit.test.ts`, que compara o nome com o de
+`entityName`.
 
 ## 2. Arquitetura de informação
 
@@ -588,7 +601,10 @@ Afirmações (`StatementSection.tsx`, `StatementMenu.tsx`):
   títulos entre aspas, cada um cortado em 150 caracteres, com "e mais N"
   para o resto, ou diz "nenhuma". Assim uma afirmação ou um título longo
   não tira do diálogo as evidências contra. Só o usuário promove; o audit
-  grava `promote`.
+  grava `promote`. O pedido `request_fact` do agente abre o diálogo nativo
+  com o mesmo texto, lido na hora da decisão, e depois o antes e depois;
+  numa relação, a afirmação nomeia as duas pontas ([agente.md](agente.md),
+  seção 6).
 - Retratar exige motivo: "Informe o motivo. Ele fica no histórico."
 - Nos formulários, Ctrl/⌘+Enter salva (`FormBody.tsx`).
 - O histórico vem do `audit_log` (`entityHistory`).
@@ -897,9 +913,11 @@ Página (`SearchPage.tsx`, `/search?q=`):
 3. Abas por tipo, com a contagem: Tudo, Entidades, Atributos, Relações,
    Evidências, Notas e Investigações.
 4. Resultados agrupados por tipo, com o trecho destacado (`ResultList.tsx`).
-   Setas, Home, End, PageUp e PageDown andam entre os grupos; ↑ no primeiro
-   volta ao campo. Foco ou clique mostra o item no painel Detalhes; Enter ou
-   duplo clique abre o lugar dele (`hitHref`, seção 2.6).
+   Um atributo ou uma relação diz o dono e o campo, "@ana (GitHub) · Nome de
+   usuário" (seção 1.9). Setas, Home, End, PageUp e PageDown andam entre os
+   grupos; ↑ no primeiro volta ao campo. Foco ou clique mostra o item no
+   painel Detalhes; Enter ou duplo clique abre o lugar dele (`hitHref`,
+   seção 2.6).
 5. A busca para nos 300 primeiros e diz: "Escreva mais para refinar." Termos
    com menos de 3 caracteres só encontram o início das palavras, e a tela
    avisa.
