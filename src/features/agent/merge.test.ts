@@ -71,7 +71,10 @@ describe("signalLine", () => {
     // A card made before signals kept their reporter: nobody is named.
     expect(line({})).toBe("Registrado");
     expect(line({ reported_by: "tool:wmn" })).toBe("Relatado por uma ferramenta");
-    expect(line({ signal: "same_avatar", reported_by: "agent:r1" })).toBe("Mesmo avatar, relatado pelo agente");
+    // A kind the comparison computes is never the agent's: what it reports is kept as manual (signalFrom).
+    expect(line({ reported_by: "agent:r1" })).toBe("Relatado pelo agente");
+    // The comparison's own kinds have no reporter, even on a pair a person closed (matches.test.ts).
+    expect(line({ signal: "same_avatar" })).toBe("Mesmo avatar");
   });
 
   it("knows a pair the agent proposed", () => {

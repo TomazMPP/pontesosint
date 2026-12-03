@@ -6,7 +6,7 @@ import { z } from "zod";
 import { entityName, NOTE_KINDS, type CitationTarget, type Relation } from "@/domain/model";
 import { anyNotByPerson, type ProvenanceTable } from "@/repo/agent";
 import { auditPayload, entityHistory } from "@/repo/audit";
-import { entityInvestigations, entityLabels, getEntity, mustGetEntity } from "@/repo/entities";
+import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities";
 import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence, type CitationUse } from "@/repo/evidence";
 import { listNotes } from "@/repo/notes";
 import { pendingCounts } from "@/repo/review";
@@ -80,15 +80,11 @@ const kbSearch = agentTool({
   async run({ query, scope }, ctx) {
     const investigationId = scope === "investigation" ? (ctx.investigationId ?? undefined) : undefined;
     const hits = await search(ctx.db, query, { investigationId, limit: MAX_HITS });
-    // A hit carries the label and type of the entity it belongs to; only an account needs its platform too.
-    const parents = await entityLabels(
-      ctx.db,
-      hits.flatMap((h) => (h.parentId && h.parentType === "account" ? [h.parentId] : [])),
-    );
-    const parentName = (h: SearchHit) => {
-      const parent = h.parentId ? parents.get(h.parentId) : undefined;
-      return parent ? entityName(parent) : h.parentLabel;
-    };
+    // A hit carries the label, type and, for an account, platform of the entity it belongs to.
+    const parentName = (h: SearchHit) =>
+      h.parentLabel !== null && h.parentType !== null
+        ? entityName({ type: h.parentType, label: h.parentLabel, data: { platform: h.parentPlatform } })
+        : h.parentLabel;
     const rows = hits.map((h) => ({
       kind: h.kind,
       id: h.refId,

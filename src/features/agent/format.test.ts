@@ -105,9 +105,17 @@ it("marks a session by its last run, and a stop by its case is not a failure", (
 });
 
 it("tells a request without an answer from one still waiting", () => {
-  expect(egressStatus({ http_status: 429, bytes_in: 10 })).toBe("HTTP 429");
-  expect(egressStatus({ http_status: null, bytes_in: 0 })).toBe("sem resposta");
-  expect(egressStatus({ http_status: null, bytes_in: null })).toBe("aguardando resposta");
+  const statuses = ["running", "waiting_approval", "completed", "failed", "cancelled", "limit_reached"] as const;
+  for (const status of statuses) {
+    expect(egressStatus({ http_status: 429, bytes_in: 10 }, status)).toBe("HTTP 429");
+    expect(egressStatus({ http_status: null, bytes_in: 0 }, status)).toBe("sem resposta");
+  }
+  expect(egressStatus({ http_status: null, bytes_in: null }, "running")).toBe("aguardando resposta");
+  // Rust records a request only while its run is running and fills the answer however it ends:
+  // in any other status, nothing is out, and only a crash or a kill left the answer empty.
+  for (const status of statuses.filter((s) => s !== "running")) {
+    expect(egressStatus({ http_status: null, bytes_in: null }, status)).toBe("resposta não registrada");
+  }
 });
 
 it("formats cost and values", () => {

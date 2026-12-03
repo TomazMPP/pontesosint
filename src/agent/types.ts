@@ -181,7 +181,7 @@ export interface ApprovalSpec {
   kind: ApprovalKind;
   /** Written by us, never by the model. */
   title: string;
-  why: "class" | "taint" | "budget" | "policy";
+  why: "class" | "taint" | "policy";
   /** Also asks in the native dialog. */
   critical: boolean;
   diff?: { before: unknown; after: unknown };

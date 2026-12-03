@@ -49,6 +49,7 @@ export function formatRelative(iso: string | null | undefined): string {
   return formatDate(iso);
 }
 
+/** Sizes for Portuguese text: "2,0 KB", with the decimal comma and no thousands separator. */
 export function formatBytes(n: number | null | undefined): string {
   if (n == null) return "—";
   if (n < 1024) return `${n} B`;
@@ -59,7 +60,8 @@ export function formatBytes(n: number | null | undefined): string {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+  // toFixed keeps the rounding; only the decimal point changes.
+  return `${v.toFixed(v < 10 ? 1 : 0).replace(".", ",")} ${units[i]}`;
 }
 
 export function shortHash(sha: string | null | undefined, n = 10): string {

@@ -33,7 +33,7 @@ describe("egressEntries", () => {
     const a2 = ask("c1", "reddit.com", 404, 120);
     const b1 = ask("c2", "github.com", 200, 800);
     const a3 = ask("c1", "github.com", null, 0);
-    const entries = egressEntries([model, a1, search, a2, b1, a3]);
+    const entries = egressEntries([model, a1, search, a2, b1, a3], "running");
     expect(entries.map((e) => (e.type === "row" ? e.row.id : e.rows.map((r) => r.id)))).toEqual([
       model.id,
       [a1.id, a2.id, a3.id],
@@ -52,7 +52,7 @@ describe("egressEntries", () => {
       ask("c1", "tiktok.com", null, null),
       { ...ask("c1", "gitlab.com", 200, 24), bytes_out: 10 },
     ];
-    const [scan] = egressEntries(rows) as EgressScan[];
+    const [scan] = egressEntries(rows, "running") as EgressScan[];
     expect(scan).toMatchObject({
       type: "scan",
       toolCallId: "c1",
@@ -68,21 +68,36 @@ describe("egressEntries", () => {
       ],
     });
     expect(scanSummary(scan!)).toBe(
-      "6 pedidos · 5 sites · 4 responderam · HTTP 200: 3, aguardando resposta: 1, HTTP 404: 1, sem resposta: 1 · 10 B enviados · 2.0 KB recebidos",
+      "6 pedidos · 5 sites · 4 responderam · HTTP 200: 3, aguardando resposta: 1, HTTP 404: 1, sem resposta: 1 · 10 B enviados · 2,0 KB recebidos",
     );
   });
 
+  it("says a request of a run that is not running has no answer recorded, not that it waits", () => {
+    const rows = [ask("c1", "github.com", 200, 10), ask("c1", "x.com", null, null)];
+    const [waiting] = egressEntries(rows, "running") as EgressScan[];
+    expect(scanSummary(waiting!)).toBe(
+      "2 pedidos · 2 sites · 1 respondeu · aguardando resposta: 1, HTTP 200: 1 · 0 B enviados · 10 B recebidos",
+    );
+    // A run waiting for a person has nothing out: it stopped after every call of its step ended.
+    for (const status of ["completed", "failed", "waiting_approval"] as const) {
+      const [ended] = egressEntries(rows, status) as EgressScan[];
+      expect(scanSummary(ended!)).toBe(
+        "2 pedidos · 2 sites · 1 respondeu · HTTP 200: 1, resposta não registrada: 1 · 0 B enviados · 10 B recebidos",
+      );
+    }
+  });
+
   it("says one request in the singular", () => {
-    const [scan] = egressEntries([ask("c1", "github.com", 200, 10)]) as EgressScan[];
+    const [scan] = egressEntries([ask("c1", "github.com", 200, 10)], "completed") as EgressScan[];
     expect(scanSummary(scan!)).toBe("1 pedido · 1 site · 1 respondeu · HTTP 200: 1 · 0 B enviados · 10 B recebidos");
   });
 
   it("keeps a username request without a tool call on its own, as the budget counts it", () => {
     const loose = [ask(null, "github.com", 200, 10), ask(null, "reddit.com", 200, 10)];
-    expect(egressEntries(loose).map((e) => e.type)).toEqual(["row", "row"]);
+    expect(egressEntries(loose, "running").map((e) => e.type)).toEqual(["row", "row"]);
   });
 
   it("gives nothing for nothing", () => {
-    expect(egressEntries([])).toEqual([]);
+    expect(egressEntries([], "completed")).toEqual([]);
   });
 });

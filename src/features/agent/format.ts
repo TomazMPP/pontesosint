@@ -1,7 +1,7 @@
 /** Labels and short lines of the agent screens. */
 import { stoppedByCase } from "@/agent/closed-case";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
-import type { AgentEgress, AgentRun, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
+import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
 import { AGENT_RUN_STATUS_LABEL, APPROVAL_STATUS_LABEL } from "@/domain/model";
 
@@ -43,7 +43,6 @@ export const PLAN_STATE: Record<PlanStep["state"], string> = {
 export const WHY: Record<ApprovalSpec["why"], string> = {
   class: "Esta ferramenta sempre pede aprovação.",
   taint: "A execução leu conteúdo de fora, então a rede passou a pedir aprovação.",
-  budget: "O pedido passa do orçamento da execução.",
   policy: "O que sairia da máquina não passou nas checagens.",
 };
 
@@ -135,9 +134,17 @@ export function sessionBadge(
   return { label: RUN_STATUS[status], tone: status === "waiting_approval" ? "warning" : "outline" };
 }
 
-export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {
+/**
+ * How a request ended. Rust records a request only while its run is running
+ * and writes the answer however the request ends, so one without it
+ * (`bytes_in` null) is still out only while the run is running. In any other
+ * status, waiting for approval too (the run stops once every call of its step
+ * ended), a crash or a kill left it so, and waiting would never end.
+ */
+export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">, runStatus: AgentRunStatus): string {
   if (row.http_status !== null) return `HTTP ${row.http_status}`;
-  return row.bytes_in === null ? "aguardando resposta" : "sem resposta";
+  if (row.bytes_in !== null) return "sem resposta";
+  return runStatus === "running" ? "aguardando resposta" : "resposta não registrada";
 }
 
 export function errorText(error: unknown): string {
