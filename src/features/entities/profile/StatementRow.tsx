@@ -47,11 +47,11 @@ function Stances({ citations }: { citations: CitationView[] }) {
     <span className="tabular flex items-center gap-2">
       <span className={cn(supports === 0 && "text-faint-foreground")}>
         +{supports}
-        <span className="sr-only"> evidências a favor</span>
+        <span className="sr-only">{supports === 1 ? " evidência a favor" : " evidências a favor"}</span>
       </span>
       <span className={cn(contradicts === 0 && "text-faint-foreground")}>
         −{contradicts}
-        <span className="sr-only"> evidências contra</span>
+        <span className="sr-only">{contradicts === 1 ? " evidência contra" : " evidências contra"}</span>
       </span>
     </span>
   );

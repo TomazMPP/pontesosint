@@ -81,7 +81,7 @@ function AttributeRow({ attr, citations }: { attr: Attribute; citations: number 
         </span>
         <span className="tabular text-xs text-faint-foreground" title="Evidências citadas">
           {citations}
-          <span className="sr-only"> evidências citadas</span>
+          <span className="sr-only">{citations === 1 ? " evidência citada" : " evidências citadas"}</span>
         </span>
       </button>
     </li>

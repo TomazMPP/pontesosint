@@ -398,7 +398,7 @@ function ActionsMenu({ evidence }: { evidence: EvidenceView }) {
   const remove = useAction(
     async () => {
       const n = evidence.citation_count;
-      const cited = n > 0 ? ` As citações (${n}) continuam onde estão.` : "";
+      const cited = n === 0 ? "" : n === 1 ? " A citação continua onde está." : ` As ${n} citações continuam onde estão.`;
       const ok = await confirmAction(
         "Excluir evidência",
         `A evidência “${quote(evidence.title)}” sai das listas e da busca.${cited} O arquivo fica no cofre e a exclusão pode ser desfeita.`,

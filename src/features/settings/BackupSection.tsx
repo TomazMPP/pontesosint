@@ -11,6 +11,7 @@ import { useAction } from "@/app/query";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/misc";
 import { toast } from "@/components/ui/toast";
+import { quantity } from "@/features/entities/list-format";
 
 export function BackupSection() {
   const [made, setMade] = useState<BackupSummary | null>(null);
@@ -60,14 +61,21 @@ export function BackupSection() {
           <dd className="font-mono text-xs break-all">{made.path}</dd>
           <dt className="text-muted-foreground">Conteúdo</dt>
           <dd>
-            {made.investigations} investigações, {made.entities} entidades, {made.evidence} evidências, {made.blobs} arquivos (
-            {formatBytes(made.bytes)})
+            {[
+              quantity(made.investigations, "investigação", "investigações"),
+              quantity(made.entities, "entidade", "entidades"),
+              quantity(made.evidence, "evidência", "evidências"),
+              quantity(made.blobs, "arquivo", "arquivos"),
+            ].join(", ")}{" "}
+            ({formatBytes(made.bytes)})
           </dd>
           {made.missing > 0 && (
             <>
               <dt className="text-muted-foreground">Faltando</dt>
               <dd className="text-destructive">
-                {made.missing} {made.missing === 1 ? "arquivo não está" : "arquivos não estão"} no cofre ou mudou desde a coleta
+                {made.missing === 1
+                  ? "1 arquivo não está no cofre ou mudou desde a coleta"
+                  : `${made.missing} arquivos não estão no cofre ou mudaram desde a coleta`}
               </dd>
             </>
           )}
