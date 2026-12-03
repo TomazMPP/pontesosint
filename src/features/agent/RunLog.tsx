@@ -16,7 +16,7 @@ import {
   egressStatus,
   errorText,
   formatCost,
-  formatCount,
+  formatQuantity,
   runEnd,
   RUN_STATUS,
   stepTokens,
@@ -186,7 +186,7 @@ function EgressRow({ row, runStatus }: { row: AgentEgress; runStatus: AgentRunSt
         {row.path}
       </p>
       <p className="text-xs text-muted-foreground">
-        {row.bytes_in === null ? "Sem resposta registrada" : `Resposta de ${formatCount(row.bytes_in)} bytes`} ·
+        {row.bytes_in === null ? "Sem resposta registrada" : `Resposta de ${formatQuantity(row.bytes_in, "byte", "bytes")}`} ·
         SHA-256 do corpo <span className="selectable font-mono break-all">{row.body_sha256}</span>
       </p>
       {row.bytes_out === 0 ? <p className="text-xs">Pedido sem corpo.</p> : <Body sha256={row.body_sha256} />}

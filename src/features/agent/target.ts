@@ -4,6 +4,7 @@ import type { SqlDriver } from "@/lib/db/driver";
 import type { SessionTarget } from "@/repo/agent";
 import { listCanvases } from "@/repo/canvas";
 import { listReports, REPORT_TABLES } from "@/repo/reports";
+import { formatQuantity } from "./format";
 
 export type TargetKind = NonNullable<AgentTask["target"]>;
 
@@ -31,7 +32,7 @@ export const TARGET_TABLES: Record<TargetKind, string[]> = { canvas: ["canvas", 
 export async function targetOptions(db: SqlDriver, kind: TargetKind, investigationId: string): Promise<TargetOption[]> {
   if (kind === "canvas") {
     const canvases = await listCanvases(db, investigationId);
-    return canvases.map((c) => ({ value: c.id, label: c.name, hint: `${c.node_count} nós` }));
+    return canvases.map((c) => ({ value: c.id, label: c.name, hint: formatQuantity(c.node_count, "nó", "nós") }));
   }
   const reports = await listReports(db, { investigationId });
   return reports.filter((r) => r.status === "draft").map((r) => ({ value: r.id, label: r.title }));

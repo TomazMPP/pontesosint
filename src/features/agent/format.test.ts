@@ -44,7 +44,9 @@ describe("budgetLimits", () => {
   });
 
   it("writes one of a kind in the singular and large counts with a thousands separator", () => {
-    expect(budgetLimits({ steps: 1, networkCalls: 1, minutes: 1 })).toBe("1 passo, 1 chamada de rede, 1 min");
+    expect(budgetLimits({ steps: 1, networkCalls: 1, minutes: 1, tokens: 1 })).toBe(
+      "1 passo, 1 chamada de rede, 1 min, 1 token",
+    );
     expect(budgetLimits({ steps: 1_000, networkCalls: 2_500, minutes: 90 })).toBe(
       "1.000 passos, 2.500 chamadas de rede, 90 min",
     );
@@ -84,6 +86,9 @@ describe("budgetParts", () => {
   it("agrees each noun with its limit and separates thousands", () => {
     const one = { ...run, steps: 0, network_calls: 0, budget: { steps: 1, networkCalls: 1, minutes: 1 } };
     expect(budgetParts(one, 0).slice(0, 2)).toEqual(["0 de 1 passo", "0 de 1 chamada de rede"]);
+    const token = { ...one, input_tokens: 0, output_tokens: 0, budget: { ...one.budget, tokens: 1 } };
+    expect(budgetParts(token, 0)[3]).toBe("0 de 1 token");
+    expect(budgetParts({ ...one, input_tokens: 1, output_tokens: 0 }, 0)[3]).toBe("1 token");
     const many = { ...run, steps: 1_200, network_calls: 0, budget: { steps: 2_000, networkCalls: 40, minutes: 15 } };
     expect(budgetParts(many, 0)[0]).toBe("1.200 de 2.000 passos");
   });

@@ -20,6 +20,12 @@ describe("targetOptions", () => {
     expect(await targetOptions(h.db, "canvas", inv)).toEqual([
       { value: canvas!.id, label: canvas!.name, hint: "0 nós" },
     ]);
+    const now = "2026-12-03T10:00:00.000Z";
+    await h.db.execute(
+      "INSERT INTO canvas_node (id, canvas_id, kind, label, x, y, created_at, updated_at) VALUES ('n', ?, 'text', 'Nota', 0, 0, ?, ?)",
+      [canvas!.id, now, now],
+    );
+    expect((await targetOptions(h.db, "canvas", inv))[0]?.hint).toBe("1 nó");
     expect(await targetOptions(h.db, "report", inv)).toEqual([{ value: draft.id, label: "Rascunho" }]);
   });
 });

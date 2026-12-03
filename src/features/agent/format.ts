@@ -61,7 +61,7 @@ export function fieldLabel(name: string): string {
 }
 
 /** Shared with the run's limit message. */
-export { formatCost, formatCount };
+export { formatCost, formatCount, formatQuantity };
 
 /** The limits of a run before it starts. */
 export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUsd }: Budget): string {
@@ -70,7 +70,7 @@ export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUs
     formatQuantity(networkCalls, "chamada de rede", "chamadas de rede"),
     `${formatCount(minutes)} min`,
   ];
-  if (tokens !== undefined) parts.push(`${formatCount(tokens)} tokens`);
+  if (tokens !== undefined) parts.push(formatQuantity(tokens, "token", "tokens"));
   if (costMicroUsd !== undefined) parts.push(`${formatCost(costMicroUsd)} estimados`);
   return parts.join(", ");
 }
@@ -79,12 +79,14 @@ export function budgetLimits({ steps, networkCalls, minutes, tokens, costMicroUs
 export function budgetParts(run: AgentRun, spentMs: number): string[] {
   const { budget, steps, network_calls, input_tokens, output_tokens, cost_micro_usd } = run;
   const minutes = (spentMs / 60_000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-  const tokens = formatCount(input_tokens + output_tokens);
+  const tokens = input_tokens + output_tokens;
   const parts = [
     `${formatCount(steps)} de ${formatQuantity(budget.steps, "passo", "passos")}`,
     `${formatCount(network_calls)} de ${formatQuantity(budget.networkCalls, "chamada de rede", "chamadas de rede")}`,
     `${minutes} de ${formatCount(budget.minutes)} min`,
-    budget.tokens === undefined ? `${tokens} tokens` : `${tokens} de ${formatCount(budget.tokens)} tokens`,
+    budget.tokens === undefined
+      ? formatQuantity(tokens, "token", "tokens")
+      : `${formatCount(tokens)} de ${formatQuantity(budget.tokens, "token", "tokens")}`,
   ];
   if (cost_micro_usd !== null) {
     const ceiling = budget.costMicroUsd === undefined ? "" : ` de ${formatCost(budget.costMicroUsd)}`;

@@ -33,7 +33,8 @@ export function PlanView({ runId, plan, editable }: { runId: string; plan: Plan;
         defaultOpen
         summary={
           <span>
-            Plano · {done} de {plan.steps.length} feitos{plan.edited && " · editado, vai na próxima resposta"}
+            Plano · {done} de {plan.steps.length} {plan.steps.length === 1 ? "feito" : "feitos"}
+            {plan.edited && " · editado, vai na próxima resposta"}
           </span>
         }
       >
