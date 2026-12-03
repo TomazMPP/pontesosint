@@ -462,7 +462,21 @@ Status: implementado (`src-tauri/tauri.conf.json`,
   objetos, `base-uri 'none'`, `form-action 'none'`, `connect-src ipc:
   http://ipc.localhost`. `style-src` aceita `'unsafe-inline'`. A `devCsp`
   libera scripts inline e o servidor do Vite em `localhost:1420`.
-- `withGlobalTauri: false` e `freezePrototype: true`.
+- `withGlobalTauri: false`.
+- `Object.prototype` congelado antes de qualquer código do app, por
+  `public/freeze-prototype.js`, o primeiro script do `index.html`. O
+  `freezePrototype` do Tauri fica desligado. Ele faz só
+  `Object.freeze(Object.prototype)`, e com isso atribuir uma propriedade
+  herdada (`constructor`, `toString`...) a um objeto comum lança erro em
+  modo estrito. O d3-color, que o canvas carrega, faz
+  `prototype.constructor = ...` e derrubava a tela. O script troca cada
+  propriedade de dados do prototype por getter e setter antes de congelar,
+  como o SES: a atribuição cria uma propriedade própria no objeto, e mexer
+  no `Object.prototype` continua proibido. Como roda no `index.html`, vale
+  também na prévia do navegador, onde um erro desse tipo aparece antes de
+  chegar ao app. Só o `Object.prototype` é protegido: `Function.prototype`
+  e `Array.prototype` não eram congelados antes e continuam não sendo.
+  Testes em `src/lib/freeze-prototype.test.ts`.
 - `build.rs` passa a lista `COMMANDS` ao `tauri_build` como manifesto do app
   (`AppManifest::commands`). Cada comando ganha uma permissão
   `allow-<nome>`, e o Tauri recusa um comando que nenhuma capability libera.
