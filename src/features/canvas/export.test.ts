@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
 import { listCanvases, loadCanvas } from "@/repo/canvas";
+import { CanvasBus } from "@/repo/canvas-bus";
 import { createEntity } from "@/repo/entities";
 import { createInvestigation } from "@/repo/investigations";
 import { createNote } from "@/repo/notes";
 import { addRelation } from "@/repo/statements";
-import { CanvasBus } from "./bus";
 import { canvasToJson } from "./export";
 
 const AT = "2026-12-02T12:00:00Z";

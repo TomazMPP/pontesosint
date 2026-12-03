@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { Viewport, XYPosition } from "@xyflow/react";
 import type { CanvasCommand, CommandResult } from "@/domain/canvas";
 import { saveViewport } from "@/repo/canvas";
+import { canvasBus } from "@/repo/canvas-bus";
 import { db, userCtx } from "@/lib/db";
 import { toast } from "@/components/ui/toast";
 import { Autosave } from "./autosave";
-import { canvasBus } from "./bus";
 
 /** After these the screen may no longer match the database. */
 const CONFLICTS = ["version_conflict", "not_found"];

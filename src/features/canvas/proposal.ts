@@ -1,6 +1,6 @@
 /** What the agent just did on the canvas, for the person to keep or undo. Pure. */
 import type { CommandBatch } from "@/domain/canvas";
-import type { CanvasEvent } from "./bus";
+import type { CanvasEvent } from "@/repo/canvas-bus";
 import type { Marks } from "./view";
 
 export interface Proposal {
