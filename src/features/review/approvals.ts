@@ -2,6 +2,8 @@
  * The approvals queue of the review page (docs/agente.md, section 7): the
  * requests of the agent that wait for a person, one block per session.
  */
+import { INVESTIGATION_STATUS_LABEL, type InvestigationStatus } from "@/domain/model";
+import { isOpen } from "@/features/investigations/filter";
 import type { SqlDriver } from "@/lib/db/driver";
 import { pendingApprovals, type Approval, type ApprovalStatus } from "@/repo/approvals";
 
@@ -14,6 +16,12 @@ export interface ApprovalGroup {
   investigationId: string | null;
   /** `null` for a session that belongs to no investigation. */
   investigationTitle: string | null;
+  /**
+   * Why the agent panel cannot show the session, or `null` when it can: only
+   * an open investigation can be the workspace (`isOpen`), so the panel never
+   * lists the sessions of a closed, archived or deleted one.
+   */
+  closedNote: string | null;
   /** Oldest first. */
   approvals: Approval[];
 }
@@ -25,6 +33,20 @@ export interface RunPlace {
   session_title: string;
   investigation_id: string | null;
   investigation_title: string | null;
+  /** `null` when the session has no investigation or the investigation is gone. */
+  investigation_status: InvestigationStatus | null;
+  investigation_deleted_at: string | null;
+}
+
+/** Why a session cannot open in the agent panel, or `null` when it can. */
+export function closedNote(
+  place: Pick<RunPlace, "investigation_id" | "investigation_status" | "investigation_deleted_at">,
+): string | null {
+  if (place.investigation_id === null) return null;
+  if (place.investigation_status === null) return "Investigação não encontrada: decida o pedido aqui.";
+  if (place.investigation_deleted_at !== null) return "Investigação excluída: decida o pedido aqui.";
+  if (isOpen(place.investigation_status)) return null;
+  return `Investigação ${INVESTIGATION_STATUS_LABEL[place.investigation_status].toLowerCase()}: decida o pedido aqui.`;
 }
 
 /** Groups in the order of their oldest request; a request whose run is unknown is left out. */
@@ -42,6 +64,7 @@ export function groupBySession(approvals: readonly Approval[], places: readonly 
         investigationId: place.investigation_id,
         investigationTitle:
           place.investigation_id === null ? null : (place.investigation_title ?? "Investigação não encontrada"),
+        closedNote: closedNote(place),
         approvals: [],
       };
       groups.set(place.session_id, group);
@@ -57,7 +80,8 @@ export async function listApprovalQueue(db: SqlDriver): Promise<ApprovalGroup[]>
   const runs = [...new Set(approvals.map((a) => a.run_id))];
   const places = await db.select<RunPlace>(
     `SELECT r.id AS run_id, s.id AS session_id, s.title AS session_title,
-            s.investigation_id, i.title AS investigation_title
+            s.investigation_id, i.title AS investigation_title,
+            i.status AS investigation_status, i.deleted_at AS investigation_deleted_at
      FROM agent_run r
      JOIN agent_session s ON s.id = r.session_id
      LEFT JOIN investigation i ON i.id = s.investigation_id

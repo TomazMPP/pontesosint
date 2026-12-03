@@ -478,7 +478,9 @@ similares ([agente.md](agente.md), seção 7).
 3. "Abrir no painel" abre a sessão no painel do agente. O painel mostra as
    sessões da investigação ativa; para uma sessão de outra investigação, o
    botão torna ativa a investigação dela (ou a base global, se a sessão não tem
-   investigação), e a dica diz isso.
+   investigação), e a dica diz isso. Só uma investigação aberta pode ser a
+   ativa: para uma sessão de investigação encerrada, arquivada ou excluída, o
+   bloco diz isso no lugar do botão, e o pedido se decide na própria aba.
 4. Teclado e foco: os cartões seguem a ordem de tabulação, sem atalhos de uma
    tecla, porque aprovar pode enviar dados para fora da máquina. Decidido um
    pedido aqui, o foco vai para o cartão seguinte (o cartão, não o botão

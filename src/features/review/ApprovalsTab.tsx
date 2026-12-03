@@ -53,16 +53,20 @@ function SessionHeading({ group }: { group: ApprovalGroup }) {
           {count === 1 ? "1 pedido" : `${count} pedidos`}
         </span>
       </h2>
-      <Tip content={tip}>
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label={`Abrir no painel: ${group.sessionTitle}`}
-          onClick={() => openInPanel(group)}
-        >
-          <PanelRight /> Abrir no painel
-        </Button>
-      </Tip>
+      {group.closedNote ? (
+        <p className="max-w-64 text-right text-xs text-muted-foreground">{group.closedNote}</p>
+      ) : (
+        <Tip content={tip}>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={`Abrir no painel: ${group.sessionTitle}`}
+            onClick={() => openInPanel(group)}
+          >
+            <PanelRight /> Abrir no painel
+          </Button>
+        </Tip>
+      )}
     </div>
   );
 }
