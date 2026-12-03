@@ -274,9 +274,41 @@ interface Statement {
   text: string;
 }
 
+/**
+ * An attribute as a clause, so that each status can lead into it ("inferimos
+ * que Ana se interessa por..."). The noun the article agrees with is the
+ * property's, never the person's, so nothing guesses anyone's gender.
+ */
+export const ATTRIBUTE_CLAUSE: Record<string, (who: string, value: string) => string> = {
+  full_name: (who, v) => `o nome completo de ${who} é ${v}`,
+  alias: (who, v) => `${who} usa o apelido ${v}`,
+  birth_date: (who, v) => `a data de nascimento de ${who} é ${v}`,
+  nationality: (who, v) => `a nacionalidade de ${who} é ${v}`,
+  location: (who, v) => `a localização de ${who} é ${v}`,
+  occupation: (who, v) => `a ocupação de ${who} é ${v}`,
+  employer: (who, v) => `o empregador de ${who} é ${v}`,
+  education: (who, v) => `a formação de ${who} inclui ${v}`,
+  language: (who, v) => `${who} usa o idioma ${v}`,
+  interest: (who, v) => `${who} se interessa por ${v}`,
+  bio: (who, v) => `a bio de ${who} diz ${v}`,
+  username: (who, v) => `o nome de usuário de ${who} é ${v}`,
+  display_name: (who, v) => `o nome de exibição de ${who} é ${v}`,
+  platform_id: (who, v) => `o ID de ${who} na plataforma é ${v}`,
+  created_on: (who, v) => `a data de criação de ${who} é ${v}`,
+  account_status: (who, v) => `a situação de ${who} é ${v}`,
+  website: (who, v) => `o site ${v} é de ${who}`,
+  avatar_hash: (who, v) => `o hash do avatar de ${who} é ${v}`,
+  description: (who, v) => `a descrição de ${who} é ${v}`,
+  event_date: (who, v) => `a data de ${who} é ${v}`,
+  address: (who, v) => `o endereço de ${who} é ${v}`,
+  registrar: (who, v) => `o registrador de ${who} é ${v}`,
+};
+
 function attributeStatement(base: Base, a: Attribute): Statement {
-  const what = `${propLabel(a.prop).toLowerCase()} "${attributeValue(a)}"`;
-  return { ref: { table: "attribute", id: a.id }, row: a, text: `${name(base, a.entity_id)}: ${what}` };
+  const [who, value] = [name(base, a.entity_id), `"${attributeValue(a)}"`];
+  const clause = ATTRIBUTE_CLAUSE[a.prop];
+  const text = clause ? clause(who, value) : `o atributo ${propLabel(a.prop).toLowerCase()} de ${who} é ${value}`;
+  return { ref: { table: "attribute", id: a.id }, row: a, text };
 }
 
 function relationStatement(base: Base, r: Relation): Statement {

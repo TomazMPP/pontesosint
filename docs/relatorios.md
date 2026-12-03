@@ -187,7 +187,12 @@ Regras:
   é derivada do número.
 - Status para texto: `fact` vira afirmação direta; `claim`, "segundo [fonte]";
   `inference`, "inferimos que"; `hypothesis` só aparece em "Pontos não
-  confirmados" ou como hipótese explícita.
+  confirmados" ou como hipótese explícita. Para que cada um desses começos
+  leia bem, um atributo vira uma oração com verbo, escrita por propriedade
+  (`ATTRIBUTE_CLAUSE` em `src/repo/report-initial.ts`): "Inferimos que Ana se
+  interessa por "Fotografia"", "Segundo exemplo.org, a localização de Ana é
+  "Recife"". O artigo concorda com a propriedade, nunca com a pessoa. Uma
+  propriedade sem frase própria vira "o atributo [nome] de [entidade] é [valor]".
 
 **Admiralty.** No apêndice de fontes, cada fonte leva a confiabilidade
 (`source.reliability`, A a F) e cada afirmação citada, a credibilidade

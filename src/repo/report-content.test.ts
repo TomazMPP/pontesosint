@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { ATTRIBUTE_PROPS } from "@/domain/model";
 import { WMN_ATTRIBUTION } from "@/domain/report/attribution";
 import {
   inlineText,
@@ -18,7 +19,7 @@ import { createEntity } from "./entities";
 import { cite, createEvidence, deleteEvidence, setSourceReliability } from "./evidence";
 import { addSignal, proposeMatch } from "./matches";
 import { createNote, deleteNote, reviewNote } from "./notes";
-import { buildInitialDoc } from "./report-initial";
+import { ATTRIBUTE_CLAUSE, buildInitialDoc } from "./report-initial";
 import { ORIGIN_TEXT, resolveReport, REVIEW_TEXT } from "./report-resolve";
 import { cites, docWith, HASH, para, reportFixture, wmnRun, words, type Fixture } from "./report-testing";
 import { validateReport } from "./report-validate";
@@ -405,7 +406,7 @@ describe("first document", () => {
       { type: "entityCard", attrs: { entityId: f.ana.id, fields: ["location"] } },
     ]);
     expect(textOf(doc, "graph")).toBe("Nada a relatar.");
-    expect(textOf(doc, "unconfirmed")).toContain('Segundo exemplo.org, Ana: localização "Recife".');
+    expect(textOf(doc, "unconfirmed")).toContain('Segundo exemplo.org, a localização de Ana é "Recife".');
     expect((await validateReport(f.db, doc)).filter((i) => i.level === "block")).toEqual([]);
     const ir = await resolve(doc);
     expect(ir.sections.map((s) => s.number)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -436,10 +437,18 @@ describe("first document", () => {
     await add("hypothesis", "xadrez");
     const doc = await build();
     expect(textOf(doc, "interests").split("\n")).toEqual([
-      'Ana: interesse "vela". ',
-      'Inferimos que Ana: interesse "pesca". ',
+      'Ana se interessa por "vela". ',
+      'Inferimos que Ana se interessa por "pesca". ',
     ]);
-    expect(textOf(doc, "unconfirmed")).toContain('Hipótese: Ana: interesse "xadrez".');
+    expect(textOf(doc, "unconfirmed")).toContain('Hipótese: Ana se interessa por "xadrez".');
+  });
+
+  it("has a clause for every attribute property", () => {
+    for (const { prop } of ATTRIBUTE_PROPS) {
+      const clause = ATTRIBUTE_CLAUSE[prop]?.("Ana", '"x"');
+      expect(clause, prop).toMatch(/Ana/);
+      expect(clause, prop).toMatch(/"x"/);
+    }
   });
 
   it("keeps what nobody reviewed and what rests on one source out of the body", async () => {
@@ -452,7 +461,7 @@ describe("first document", () => {
     });
     const doc = await build();
     expect(textOf(doc, "interests")).toBe("Nada a relatar.");
-    expect(textOf(doc, "unconfirmed")).toMatch(/Itens ainda não revisados\nSegundo exemplo.org, Ana: interesse "golfe"/);
+    expect(textOf(doc, "unconfirmed")).toMatch(/Itens ainda não revisados\nSegundo exemplo.org, Ana se interessa por "golfe"/);
   });
 
   it("lists contradictions and conflicting values", async () => {
@@ -468,7 +477,7 @@ describe("first document", () => {
       });
     }
     const out = textOf(await build(), "inconsistencies");
-    expect(out).toContain('Há evidência contra a afirmação: Ana: localização "Recife".');
+    expect(out).toContain('Há evidência contra a afirmação: a localização de Ana é "Recife".');
     expect(out).toContain('Ana tem valores diferentes para data de nascimento: "1990-01-01" ; "1991-01-01"');
   });
 
