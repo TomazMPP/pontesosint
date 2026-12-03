@@ -467,6 +467,31 @@ vínculos com entidades e com a investigação; a linha de auditoria omite
 `deleteEvidence` (só usuário), `restoreEvidence`, `linkEvidenceEntity`,
 `unlinkEvidenceEntity`, `evidenceEntities`.
 
+Nome de um arquivo exportado do cofre (`vault_export`). O nome vem de
+`filename` ou, sem ele, de `title`, que pode ser texto de fora (título de
+página, URL, nome de usuário). Por isso a extensão segue `mime`, não o título:
+
+- `exportName` (`src/features/evidence/view.ts`) sugere `filename` como
+  está, ou `title` mais a extensão do `mime` (`extensionFor`; `bin` quando
+  nenhuma serve).
+- O Rust confere de novo. `save::stored` lê `mime`, `filename` e `origin` de
+  todas as linhas de `evidence` com aquele `sha256`, inclusive as removidas.
+  Se a extensão do nome não combina com nenhum `mime`, ou se é uma que o
+  Windows executa (lista `EXECUTABLE` em `src-tauri/src/save.rs`), o Rust
+  acrescenta a extensão do `mime` ou `.bin`: uma página HTML com título
+  `fatura.hta` sai como `fatura.hta.html`.
+- Sem `mime`, ou com `application/octet-stream`, só `.bin` combina:
+  `acesso.rdp` sai como `acesso.rdp.bin`.
+- Exceção: uma linha com `origin = 'user'` e o mesmo `filename` (o arquivo que
+  a pessoa importou) mantém o nome, mesmo executável, desde que o `mime` não
+  diga outra coisa. O `mime` dela veio do próprio nome.
+
+Antes disso, `safe_name` limpa o nome: tira separadores de caminho,
+caracteres de controle, reservados e invisíveis, junta cada sequência de
+espaços num espaço só (U+2800 e U+1D159 contam como espaço) e tira pontos e
+espaços das pontas. Detalhes em [arquitetura.md](arquitetura.md), seção 3.
+Testes em `src-tauri/src/save.rs` e `src/features/evidence/view.test.ts`.
+
 ### 5.8 citation
 
 Status: implementado.
@@ -583,13 +608,34 @@ Status: implementado. Os fluxos estão em
 | `agent_message` | M7 | `seq` único por sessão, `role` (`user`, `assistant`, `tool`), `content` JSON em blocos neutros de provedor |
 | `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`; no máximo uma execução aberta por sessão, índice `agent_run_one_open`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto; herdado da sessão e permanente), `task`, `plan`, `budget`, `network_calls`, `cost_micro_usd` |
 | `agent_step` | M7 | um pedido ao provedor por linha: `stop_reason`, tokens, custo, `egress_id` |
-| `agent_egress` | M7 | tudo o que sai da máquina: `kind` (`llm`, `search`, `fetch`, `username`), host, método, caminho e o SHA-256 do corpo, que fica no cofre. Só o Rust escreve, antes de enviar (`src-tauri/src/egress.rs`) |
+| `agent_egress` | M7 | tudo o que sai da máquina: `kind` (`llm`, `search`, `fetch`, `username`), host, método, caminho e o SHA-256 do corpo, que fica no cofre. Só o Rust escreve, antes de enviar (`src-tauri/src/egress.rs`); `http_status` e `bytes_in` são preenchidos uma vez, depois (trigger `agent_egress_append_only`). As linhas `username` vêm abaixo |
 | `agent_tool_call` | M7 | `permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `status` (inclui `denied`, `awaiting_approval`), `tainted`, `approval_id` |
 | `approval` | M7 | `kind` livre (`promote_fact`, `merge`, `delete`, `external_scan`...; a lista usada está em `src/agent/types.ts`), `payload` JSON, `status` (`pending`, `approved`, `rejected`, `expired`), `decided_by`, `decision_note`, `edited_payload` |
 | `report` | M8 | `status` (`draft`, `final`), `doc` JSON |
 | `report_version` | M8 | `version` único por relatório, `doc` congelado, `sha256` |
 | `report_citation`, `report_export` | M8 | evidências citadas por versão (0 = rascunho) e arquivos exportados |
 | `tag`, `tagging` | M1 | `tag.name` único sem diferenciar maiúsculas; `tagging.item_type` em `entity`, `evidence`, `note`, `investigation` |
+
+Linhas `username` de `agent_egress` (`src-tauri/src/tools/wmn.rs`). Uma busca
+de nome de usuário que o agente pediu (`username_scan`) grava uma linha por
+pedido, com o `tool_call_id` da chamada:
+
+- `Egress::record` confere a execução e a chamada e insere a linha na mesma
+  transação, antes de o pedido sair. Se a conferência falha, o pedido não sai.
+- A resposta entra uma vez: `http_status` e `bytes_in`. Um pedido que a busca
+  larga ao parar também é preenchido, com `http_status` nulo e `bytes_in = 0`
+  ("sem resposta" no registro da sessão). Com `bytes_in` ainda nulo, a tela diz
+  "aguardando resposta".
+- No orçamento, a busca inteira conta como uma chamada de rede, por mais sites
+  que consulte. `network_calls` sobe só no primeiro pedido da chamada, e a
+  conta do limite soma cada `search` e `fetch` mais as chamadas distintas de
+  `username`.
+- Uma busca que a pessoa abre em Ferramentas não grava nada aqui: o registro
+  dela é o `tool_run`.
+
+Testes: `a_request_the_scan_drops_is_logged_as_unanswered` e
+`a_request_the_log_refuses_never_leaves` em `src-tauri/src/tools/wmn.rs`, e
+`a_username_scan_is_one_network_call` em `src-tauri/src/egress.rs`.
 
 ## 6. Quem pode escrever o quê
 
@@ -610,7 +656,8 @@ demanda, e o que sai fica visível. Antes de começar, a sessão mostra o que va
 para o provedor e para quem (`EgressPreview.tsx`). Cada pedido que sai da
 máquina vira uma linha de `agent_egress`, gravada pelo Rust antes do envio
 (`src-tauri/src/egress.rs`), e o registro da execução lista essas linhas
-(`RunLog.tsx`; os dois em `src/features/agent/`).
+(`RunLog.tsx`; os dois em `src/features/agent/`). Os pedidos de uma busca de
+nome de usuário ficam juntos, num grupo que se abre (`egress-log.ts`).
 
 São três barreiras. A primeira é o conjunto de ferramentas do agente
 (`src/agent/tools/`): o modelo só age por funções que montam `Ctx` com ator
@@ -856,10 +903,16 @@ Comentário do schema: "Merges are judgements (reversible), never row
 rewrites."
 
 Quem registrou cada sinal não é coluna: sai do histórico (`create` e `update`
-de `match_judgement` em `audit_log`). A tela mostra o sinal de uma máquina como
-relatado, sem verificação, por exemplo "Relatado pelo agente" (`signalName` em
-`src/features/review/identity.ts`). Teste: "names who wrote each signal down,
-from the audit" em `src/repo/matches.test.ts`.
+de `match_judgement` em `audit_log`). Um leitor só faz essa leitura:
+`signalReporters` em `src/repo/matches.ts`, que recebe os ids dos julgamentos.
+A Revisão e o relatório inicial (`src/repo/report-initial.ts`) usam o mesmo.
+O nome do sinal também tem um lugar só: `signalName` em
+`src/domain/signals.ts`. O sinal de uma máquina aparece como relatado, sem
+verificação: "Mesmo avatar, relatado pelo agente", ou "Relatado pelo agente"
+quando não tem tipo. Um tipo que só a comparação calcula (por exemplo
+`same_username` ou `location_conflict`), quando relatado, é gravado como
+`manual`. Testes: "names who wrote each signal down, from the audit" em
+`src/repo/matches.test.ts` e `src/domain/signals.test.ts`.
 
 ### Como funciona
 
@@ -960,20 +1013,20 @@ Política:
    As listas fixas (`ENTITY_TYPES`, `STATUSES`, `EVIDENCE_KINDS`,
    `NOTE_KINDS`) estão duplicadas entre o schema e `model.ts` e precisam mudar
    juntas.
-4. **Criptografia (SQLCipher)** ainda não existe: é o que falta ao M9 (ver
-   [roadmap.md](roadmap.md)). O `rusqlite` usa a feature `bundled`, sem
-   cifra, e o banco fica em texto puro no disco. Até lá, a proteção é a
-   criptografia do disco (BitLocker, FileVault ou LUKS). O relatório
-   `pesquisa/desktop-stack.md` recomendava ligar a criptografia desde o
-   primeiro dia, porque migrar depois é trabalhoso. A decisão foi adiar
-   (ADR-006 em [decisoes.md](decisoes.md)). Muda o arquivo, não o schema. O
-   plano é converter um banco existente em texto puro para um arquivo novo
-   cifrado com `sqlcipher_export`, uma vez por instalação, no Rust e fora do
-   bridge (que nega `ATTACH`); esse caminho ainda não foi testado. Custo de build citado na pesquisa: no Windows, o OpenSSL embutido
+4. **Criptografia (SQLCipher)** não existe e foi adiada, sem marco (ADR-006
+   em [decisoes.md](decisoes.md); ver [roadmap.md](roadmap.md)). O
+   `rusqlite` usa a feature `bundled`, sem cifra, e o banco fica em texto
+   puro no disco; o cofre (`vault/`), os backups e as exportações também. A
+   proteção é a criptografia do disco (BitLocker, FileVault ou LUKS). O
+   relatório `pesquisa/desktop-stack.md` recomendava ligar a criptografia
+   desde o primeiro dia, porque migrar depois é trabalhoso. Se o SQLCipher
+   vier, muda o arquivo, não o schema. O caminho previsto é converter o banco
+   existente para um arquivo novo cifrado com `sqlcipher_export`, uma vez por
+   instalação, no Rust e fora do bridge (que nega `ATTACH`); ele não foi
+   testado. Custo de build citado na pesquisa: no Windows, o OpenSSL embutido
    (`bundled-sqlcipher-vendored-openssl`) exige Perl (Strawberry Perl) e o
-   `nmake` do MSVC; NASM é opcional. O cofre (`vault/`) continua em texto
-   claro mesmo com SQLCipher, e os drivers de teste e de preview seguem sem
-   cifra.
+   `nmake` do MSVC; NASM é opcional. O cofre continuaria em texto claro mesmo
+   com SQLCipher, e os drivers de teste e de preview seguem sem cifra.
 5. **Dado movido por migração fica no histórico.** A `0010` levou o alvo das
    sessões do agente da chave `agent.session.<id>` de `setting` para
    `agent_session.canvas_id` e `report_id`. Só passou o id de um canvas ou
