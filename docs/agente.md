@@ -743,7 +743,11 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    trava.
    - Aprovar um pedido de investigação encerrada, arquivada ou excluída é recusado
      antes do diálogo nativo, e o pedido continua pendente. A mensagem diz o que
-     fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar.
+     fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar
+     (`CANNOT_APPROVE` em `src/agent/closed-case.ts`). O painel e a aba Revisão
+     mostram isso antes: Aprovar fica desligado, com o motivo à vista
+     (`approveBlock` em `src/features/agent/session.ts` e `closedNote` em
+     `src/features/review/approvals.ts`), e Rejeitar continua valendo.
    - Rejeitar sempre vale. O "não" fica registrado, mas o run não segue e o modelo
      não recebe nada até a investigação voltar a ser ativa ou pausada e a pessoa
      retomar o run no painel.
@@ -1088,7 +1092,8 @@ Depende de uma chamada real, que ainda não foi feita:
   Coberto por `src/agent/approval.test.ts`.
 - Pedido de investigação encerrada, arquivada ou excluída não é aprovado nem
   executado, e o run não segue enquanto ela não reabre. Coberto por
-  `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.
+  `src/agent/approval.test.ts`, `src/repo/agent.test.ts` e
+  `src/features/agent/session.test.ts`.
 - Um run que está rodando para quando a investigação fecha, não retoma enquanto
   ela não reabre e, reaberta, roda o que ficou pedido. Uma sessão nova não começa
   numa investigação que não está aberta. Coberto por

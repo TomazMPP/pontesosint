@@ -17,7 +17,15 @@ import { usePanel } from "./panel-store";
 import { PlanView } from "./PlanView";
 import { RunLog } from "./RunLog";
 import { loadRunner } from "./runtime";
-import { CASE_TABLES, goOnBlock, loadSession, runControls, SESSION_TABLES, type SessionData } from "./session";
+import {
+  approveBlock,
+  CASE_TABLES,
+  goOnBlock,
+  loadSession,
+  runControls,
+  SESSION_TABLES,
+  type SessionData,
+} from "./session";
 
 export function SessionView({ id, onBack }: { id: string; onBack: () => void }) {
   const session = useDb(["agent-session", id], (db) => loadSession(db, id), SESSION_TABLES);
@@ -78,7 +86,7 @@ function Loaded({ data, defaults, onBack }: { data: SessionData; defaults: Agent
       {last.plan && (
         <PlanView key={last.id} runId={last.id} plan={last.plan} editable={controls.stop || controls.resume || controls.extend} />
       )}
-      <Conversation data={data} />
+      <Conversation data={data} noApprove={approveBlock(closedCase.data)} />
       <RunBar data={data} defaults={defaults} held={held !== null} />
       <Composer
         draftKey={session.id}

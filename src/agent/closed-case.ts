@@ -21,6 +21,18 @@ export const CANNOT_GO_ON: Record<ClosedCase, string> = {
   missing: "A investigação desta sessão não existe mais.",
 };
 
+/**
+ * Why a request of a case that is not open cannot be approved, and what the
+ * person can do: `decideRequest` refuses with it, and the panel shows it next
+ * to the request.
+ */
+export const CANNOT_APPROVE: Record<ClosedCase, string> = {
+  closed: "A investigação desta sessão está encerrada. Reabra-a para aprovar o pedido, ou rejeite-o.",
+  archived: "A investigação desta sessão está arquivada. Reabra-a para aprovar o pedido, ou rejeite-o.",
+  deleted: "A investigação desta sessão foi excluída. Restaure-a para aprovar o pedido, ou rejeite-o.",
+  missing: "A investigação desta sessão não existe mais. Rejeite o pedido.",
+};
+
 /** Why a new session cannot start in a case that is not open, and what the person can do. */
 export const CANNOT_START: Record<ClosedCase, string> = {
   closed: "A investigação está encerrada. Reabra-a para começar uma sessão.",

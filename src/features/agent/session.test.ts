@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { CANNOT_GO_ON } from "@/agent/closed-case";
+import { CANNOT_APPROVE, CANNOT_GO_ON } from "@/agent/closed-case";
 import { calls, Harness, says } from "@/agent/testing";
 import { closedCaseOfRun, mustGetRun } from "@/repo/agent";
 import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
-import { conversation, goOnBlock, LOCAL_ONLY_REFUSED, loadSession, runControls, type Item } from "./session";
+import {
+  approveBlock,
+  conversation,
+  goOnBlock,
+  LOCAL_ONLY_REFUSED,
+  loadSession,
+  runControls,
+  type Item,
+} from "./session";
 
 async function load(h: Harness, runId: string) {
   const run = await mustGetRun(h.db, runId);
@@ -105,5 +113,37 @@ describe("goOnBlock", () => {
     expect(await block()).toBe(CANNOT_GO_ON.deleted);
     // A session of no investigation is never held back by one.
     expect(goOnBlock(await closedCaseOfRun(h.db, await h.run({}, says("Pronto"))), false)).toBeNull();
+  });
+});
+
+describe("approveBlock", () => {
+  it("says why a request of a case that is not open cannot be approved", () => {
+    expect(approveBlock("closed")).toBe(
+      "A investigação desta sessão está encerrada. Reabra-a para aprovar o pedido, ou rejeite-o.",
+    );
+    expect(approveBlock("archived")).toBe(CANNOT_APPROVE.archived);
+    expect(approveBlock("deleted")).toBe(
+      "A investigação desta sessão foi excluída. Restaure-a para aprovar o pedido, ou rejeite-o.",
+    );
+    expect(approveBlock("missing")).toBe("A investigação desta sessão não existe mais. Rejeite o pedido.");
+    expect(approveBlock(null)).toBeNull();
+    // Not read yet: the runner checks again.
+    expect(approveBlock(undefined)).toBeNull();
+  });
+
+  it("holds Aprovar in the panel with the words the runner refuses with", async () => {
+    const h = new Harness();
+    const inv = (await createInvestigation(h.user, { title: "Caso" })).id;
+    const runId = await h.run(
+      { investigationId: inv },
+      calls([["username_scan", { username: "ana_souza", reason: "conferir" }]]),
+    );
+    const block = async () => approveBlock(await closedCaseOfRun(h.db, runId));
+    expect(await block()).toBeNull();
+    await updateInvestigation(h.user, inv, { status: "closed" });
+    const note = await block();
+    expect(note).toBe(CANNOT_APPROVE.closed);
+    const [approval] = (await load(h, runId)).approvals;
+    await expect(h.runner.decide(approval.id, { status: "approved" })).rejects.toThrow(note ?? "");
   });
 });

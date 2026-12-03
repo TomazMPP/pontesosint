@@ -1,5 +1,5 @@
 /** A session as the panel shows it, put together from its rows. */
-import { CANNOT_GO_ON } from "@/agent/closed-case";
+import { CANNOT_APPROVE, CANNOT_GO_ON } from "@/agent/closed-case";
 import { textOf } from "@/agent/types";
 import type { SqlDriver } from "@/lib/db/driver";
 import {
@@ -130,4 +130,14 @@ export const LOCAL_ONLY_REFUSED = "Esta investigação só aceita provedor local
 export function goOnBlock(closed: ClosedCase | null | undefined, localOnlyRefused: boolean): string | null {
   if (closed) return CANNOT_GO_ON[closed];
   return localOnlyRefused ? LOCAL_ONLY_REFUSED : null;
+}
+
+/**
+ * Why the requests of the session cannot be approved, or `null` when they can:
+ * the words `decideRequest` refuses with, so Aprovar is held back as in the
+ * Revisão tab. Rejecting stays allowed. Not read yet (`undefined`) holds
+ * nothing back: the runner checks again.
+ */
+export function approveBlock(closed: ClosedCase | null | undefined): string | null {
+  return closed ? CANNOT_APPROVE[closed] : null;
 }
