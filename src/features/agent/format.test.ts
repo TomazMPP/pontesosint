@@ -141,6 +141,10 @@ it("formats cost and values", () => {
   // Micro-dollars are whole numbers, so six decimals write any cost exactly; none rounds down to zero.
   expect(formatCost(30)).toBe("US$ 0,00003");
   expect(formatCost(1)).toBe("US$ 0,000001");
+  // Up to a hundredth of a cent, exactly; from there four decimals are exact to the hundredth of a cent.
+  expect(formatCost(50)).toBe("US$ 0,00005");
+  expect(formatCost(99)).toBe("US$ 0,000099");
+  expect(formatCost(100)).toBe("US$ 0,0001");
   expect(formatCost(0)).toBe("US$ 0,00");
   expect(formatCount(12_345)).toBe("12.345");
   expect(pretty("texto")).toBe("texto");

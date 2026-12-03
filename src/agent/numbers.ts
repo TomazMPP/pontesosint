@@ -7,11 +7,11 @@
 
 /**
  * A cost in micro-USD, with two to four decimals. Below a hundredth of a cent
- * it takes up to six, which write any whole number of micro-dollars exactly,
- * so a cost that is not zero never reads "US$ 0,00".
+ * (100 micro-dollars) it takes up to six, which write any whole number of
+ * micro-dollars exactly, so a cost that is not zero never reads "US$ 0,00".
  */
 export function formatCost(microUsd: number): string {
-  const tiny = microUsd > 0 && microUsd < 50;
+  const tiny = microUsd > 0 && microUsd < 100;
   const usd = (microUsd / 1_000_000).toLocaleString("pt-BR", {
     minimumFractionDigits: 2,
     maximumFractionDigits: tiny ? 6 : 4,
