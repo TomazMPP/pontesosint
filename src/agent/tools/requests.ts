@@ -20,7 +20,7 @@ import {
 } from "@/domain/model";
 import type { SqlDriver } from "@/lib/db/driver";
 import { mustGet, type Ctx } from "@/repo/core";
-import { deleteEntity, entityInvestigations, mustGetEntity, restoreEntity } from "@/repo/entities";
+import { deleteEntity, entityInvestigations, entityLabels, mustGetEntity, restoreEntity } from "@/repo/entities";
 import {
   deleteEvidence,
   evidenceEntities,
@@ -40,7 +40,6 @@ import {
   updateRelation,
 } from "@/repo/statements";
 import { requestTool, type RequestScope, type ToolDef, type ToolOutput } from "../types";
-import { entityNames } from "./names";
 import { requestInScope, sessionInvestigation } from "./scope";
 
 const id = z.string().min(1).max(64);
@@ -56,23 +55,32 @@ function done(summary: string): ToolOutput {
 
 // ------------------------------------------------------------------ targets
 
+/** Entities by their names on screen (an account says its platform); an id not in the base stays as it is. */
+async function namesOf(db: SqlDriver, ids: string[]) {
+  const entities = await entityLabels(db, ids);
+  return (id: string) => {
+    const entity = entities.get(id);
+    return entity ? entityName(entity) : id;
+  };
+}
+
 async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowId: string) {
   if (type === "attribute") {
     const row = await mustGet<Attribute>(db, "attribute", rowId);
-    const names = await entityNames(db, [row.entity_id]);
+    const name = await namesOf(db, [row.entity_id]);
     const card: Card = {
-      Entidade: names.get(row.entity_id) ?? row.entity_id,
+      Entidade: name(row.entity_id),
       Propriedade: ATTRIBUTE_PROP_MAP.get(row.prop)?.label ?? row.prop,
       Valor: row.value,
     };
     return { row, card };
   }
   const row = await mustGet<Relation>(db, "relation", rowId);
-  const names = await entityNames(db, [row.source_id, row.target_id]);
+  const name = await namesOf(db, [row.source_id, row.target_id]);
   const card: Card = {
-    De: names.get(row.source_id) ?? row.source_id,
+    De: name(row.source_id),
     Relação: relationLabel(row.type),
-    Para: names.get(row.target_id) ?? row.target_id,
+    Para: name(row.target_id),
   };
   return { row, card };
 }

@@ -504,9 +504,12 @@ O agente nomeia uma entidade como as telas: `entityName` em
 Duas contas com o mesmo rótulo em plataformas diferentes não se confundem. Vale
 para o que as leituras entregam ao modelo (o título de um resultado de
 `kb_search` e a entidade dele, `name` em `get_entity`, a outra ponta em
-`list_relations`, as entidades e as citações em `get_evidence`), para a linha de
-cada chamada no painel e para os cartões de pedido. Quando a linha só traz ids,
-os nomes vêm de `entityNames` em `src/agent/tools/names.ts`.
+`list_relations`, as entidades e as citações em `get_evidence`, os rótulos dos
+nós em `canvas_read`), para a linha de cada chamada no painel e para os cartões
+de pedido. Os leitores do repositório já trazem o que o nome pede (o tipo e a
+plataforma, em `data` ou numa coluna `<prefixo>_platform`); só quando a linha
+traz apenas ids, como o atributo ou a relação de um pedido, os nomes vêm de
+`entityLabels` (`src/repo/entities.ts`).
 
 O que conta como não confiável na leitura local: `evidence.content_text`,
 `citation.quote` (também no histórico) e qualquer linha com `origin` igual a
