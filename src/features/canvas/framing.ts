@@ -1,7 +1,8 @@
 /** When a framing can run: the nodes are in React Flow, at their new places, with a size. Pure. */
 import type { XYPosition } from "@xyflow/react";
+import type { LayoutNode } from "@/domain/canvas-layout";
 
-/** Where the data puts a node, relative to its group like React Flow's position. */
+/** Where the data puts a node on the canvas, adding the group it is in. */
 export interface Place {
   id: string;
   x: number;
@@ -10,19 +11,28 @@ export interface Place {
 
 /** A node as React Flow's store holds it, as far as framing cares. */
 export interface Placed {
-  position: XYPosition;
   measured?: { width?: number; height?: number };
+  internals: { positionAbsolute: XYPosition };
 }
 
 /** Rounding between the data and the store. */
 const TOLERANCE = 0.5;
 
-/** The places of the nodes asked for; the ones not in the data cannot be framed. */
-export function placesOf(nodes: readonly Place[], ids: readonly string[]): Place[] {
+type Spot = Pick<LayoutNode, "id" | "parent_id" | "x" | "y">;
+
+/**
+ * The places of the nodes asked for; the ones not in the data cannot be
+ * framed. A layout moves a group and not what is in it, so a child's own
+ * position stays the same while it goes elsewhere on the canvas.
+ */
+export function placesOf(nodes: readonly Spot[], ids: readonly string[]): Place[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   return ids.flatMap((id) => {
     const n = byId.get(id);
-    return n ? [{ id, x: n.x, y: n.y }] : [];
+    if (!n) return [];
+    // Groups do not nest.
+    const group = n.parent_id ? byId.get(n.parent_id) : undefined;
+    return [{ id, x: n.x + (group?.x ?? 0), y: n.y + (group?.y ?? 0) }];
   });
 }
 
@@ -36,10 +46,11 @@ export function placed(places: readonly Place[], lookup: ReadonlyMap<string, Pla
     places.length > 0 &&
     places.every((p) => {
       const node = lookup.get(p.id);
+      if (!node) return false;
+      const at = node.internals.positionAbsolute;
       return (
-        node !== undefined &&
-        Math.abs(node.position.x - p.x) <= TOLERANCE &&
-        Math.abs(node.position.y - p.y) <= TOLERANCE &&
+        Math.abs(at.x - p.x) <= TOLERANCE &&
+        Math.abs(at.y - p.y) <= TOLERANCE &&
         Boolean(node.measured?.width && node.measured.height)
       );
     })

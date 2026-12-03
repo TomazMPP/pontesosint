@@ -540,8 +540,10 @@ fica em `src/repo/canvas-agent.ts`, e o barramento em `src/repo/canvas-bus.ts`, 
 runtime do agente não importar telas; a tela importa os dois de lá, sem reexportação
 em `src/features/canvas/`. O `focus` do agente usa o enquadramento de "Arrumar"
 (seção 5), que espera as posições novas chegarem ao React Flow: lido o canvas de
-novo, enquadra quando cada nó está no store do React Flow, no lugar que a base dá e
-já medido (`placed` em `src/features/canvas/framing.ts`, com teste); passados 2 s,
+novo, enquadra quando cada nó está no store do React Flow, no lugar do canvas que a
+base dá e já medido (`placed` em `src/features/canvas/framing.ts`, com teste). O
+lugar soma o do grupo: o layout move o grupo, e o que está dentro vai junto sem
+mudar a posição própria. Passados 2 s,
 enquadra o que houver. Esse enquadramento não foi visto no navegador nem no
 WebView. As ferramentas `canvas_read` e `canvas_apply` estão em
 `src/agent/tools/canvas.ts`, na tarefa "Organizar canvas" ([`agente.md`](agente.md),
