@@ -73,8 +73,8 @@ export function edgeLine(source: End, target: End, bend = 0): Line {
   };
 }
 
-/** Room a new card takes, with space around it. */
-const CELL = { w: NODE_SIZE.evidence.w + 24, h: NODE_SIZE.evidence.h + 32 };
+/** Room a new card takes, with space around it for the label of a line between two. */
+const CELL = { w: NODE_SIZE.evidence.w + 120, h: NODE_SIZE.evidence.h + 88 };
 
 /** Free places for new cards, in a grid that spirals out of a point. */
 export function openSpots(center: XYPosition, count: number, taken: Box[]): XYPosition[] {
