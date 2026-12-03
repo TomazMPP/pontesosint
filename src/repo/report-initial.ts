@@ -308,7 +308,10 @@ function settled(row: StatementBase): boolean {
 function scopeSection(base: Base): BlockNode[] {
   const { purpose } = base.investigation;
   const { total, first, last } = base.collection;
-  const period = first && last ? `, coletadas de ${formatMoment(first)} a ${formatMoment(last)}` : "";
+  const [from, to] = [first && formatMoment(first), last && formatMoment(last)];
+  // One evidence, or several collected in the same minute, have a moment and not a span.
+  const collected = total === 1 ? "coletada" : "coletadas";
+  const period = !from || !to ? "" : from === to ? `, ${collected} em ${from}` : `, coletadas de ${from} a ${to}`;
   const runs = base.runs.map((r) => {
     const tool = r.tool === "wmn" ? "verificador de nomes de usuário (WhatsMyName)" : r.tool;
     return `${tool}, ${r.total} ${r.total === 1 ? "execução" : "execuções"}`;

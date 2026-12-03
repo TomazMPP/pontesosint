@@ -319,7 +319,7 @@ export async function recordWmnRun(
   const manifest = await createEvidence(ctx, {
     ...common,
     kind: "tool_output",
-    title: `Busca pelo nome de usuário "${username}" em ${asked} sites`,
+    title: `Busca pelo nome de usuário "${username}" em ${asked} ${asked === 1 ? "site" : "sites"}`,
     sha256: summary.manifestSha256,
     size: summary.manifestSize,
     mime: "application/json",

@@ -204,6 +204,12 @@ describe("recording", () => {
     });
   });
 
+  it("names one site in the singular in the title of the manifest", async () => {
+    await scan([seen("GitHub (User)")]);
+    const [manifest] = await db.select<{ title: string }>("SELECT title FROM evidence WHERE kind = 'tool_output'");
+    expect(manifest?.title).toBe('Busca pelo nome de usuário "ana" em 1 site');
+  });
+
   it("proposes a pending account with a claim, and never who owns it", async () => {
     await createEntity(user, { type: "person", label: "Ana" });
     const { at } = await scan([seen("GitHub (User)")]);

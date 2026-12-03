@@ -398,7 +398,7 @@ describe("first document", () => {
     expect(doc.meta).toEqual({ title: "Perfil", investigationId: f.investigation.id });
     const scope = textOf(doc, "scope");
     expect(scope).toContain("Finalidade: Checar um perfil");
-    expect(scope).toContain("1 evidência na investigação, coletadas de 30/11/2026 10:00 UTC a 30/11/2026 10:00 UTC");
+    expect(scope).toContain("1 evidência na investigação, coletada em 30/11/2026 10:00 UTC.");
     expect(scope).toContain("WhatsMyName), 1 execução");
     expect(textOf(doc, "summary")).toContain("sobre Ana");
     expect(doc.content.content.find((s) => s.attrs.key === "profile")!.content).toEqual([
