@@ -73,4 +73,24 @@ describe("compareSections", () => {
     const contas = compareSections(pair.a, pair.b).find((s) => s.title === "Contas");
     expect(contas?.rows).toMatchObject([{ label: "GitHub", a: { from: { reviewState: "pending" } }, b: null }]);
   });
+
+  it("names the accounts on the other end with their platform, so equal handles read apart", async () => {
+    const person = async (label: string) => (await createEntity(user, { type: "person", label })).entity;
+    const account = async (platform: string) =>
+      (await createEntity(user, { type: "account", label: "@ana", data: { platform } })).entity;
+    const [a, b, github, gitlab] = [await person("Ana"), await person("Ana"), await account("github"), await account("gitlab")];
+    for (const p of [a, b]) {
+      await addRelation(user, { sourceId: p.id, targetId: github.id, type: "owns_account" });
+      await addRelation(user, { sourceId: p.id, targetId: gitlab.id, type: "mentions" });
+    }
+
+    const pair = await getPair(db, a.id, b.id);
+    const sections = new Map(compareSections(pair.a, pair.b).map((s) => [s.title, s.rows]));
+    expect(sections.get("Contas")).toMatchObject([
+      { label: "GitHub", equal: true, a: { text: "@ana (GitHub)" }, b: { text: "@ana (GitHub)" } },
+    ]);
+    expect(sections.get("Relações em comum")).toMatchObject([
+      { label: "menciona", equal: true, a: { text: "@ana (GitLab)" }, b: { text: "@ana (GitLab)" } },
+    ]);
+  });
 });

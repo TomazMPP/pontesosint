@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bitsText, decisionLabels, probabilityText, reasonText, signalLabel, signalName } from "./identity";
+import { bitsText, decisionLabels, endLabel, probabilityText, reasonText, signalLabel, signalName } from "./identity";
 
 describe("decisionLabels", () => {
   it("speaks of people only when the records are people", () => {
@@ -35,6 +35,14 @@ describe("labels", () => {
     expect(signalName({ signal: "manual", reported_by: "user" })).toBe("Registrado à mão");
     expect(signalName({ signal: "manual" })).toBe("Registrado à mão");
     expect(signalName({ signal: "same_name" })).toBe("Mesmo nome");
+  });
+
+  it("names an end of a pair as the screens do: an account says its platform", () => {
+    const account = { id: "e1", label: "@ana", type: "account" as const, data: { platform: "github" } };
+    expect(endLabel(account)).toBe("@ana (GitHub)");
+    expect(endLabel({ ...account, deleted: true })).toBe("@ana (GitHub) (excluído)");
+    expect(endLabel({ id: "e2", label: "@ana", type: "account" })).toBe("@ana");
+    expect(endLabel({ id: "p1", label: "Ana", type: "person", deleted: true })).toBe("Ana (excluído)");
   });
 
   it("says why a pair is here", () => {

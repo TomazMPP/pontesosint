@@ -1,5 +1,13 @@
 /** Words of the identity decisions: signals, tiers, reasons and outcomes. */
-import { actorLabel, propLabel, relationLabel, type EntityType, type Judgement, type MatchTier } from "@/domain/model";
+import {
+  actorLabel,
+  entityName,
+  propLabel,
+  relationLabel,
+  type EntityType,
+  type Judgement,
+  type MatchTier,
+} from "@/domain/model";
 import { originOf, type Origin } from "@/repo/core";
 import { MANUAL_SIGNAL, type PairEnd, type PairReason, type Signal, type SignalStrength } from "@/repo/matches";
 
@@ -57,7 +65,11 @@ export function judgementLabel(judgement: Judgement, type: EntityType): string {
   return decisionLabels(type)[judgement];
 }
 
-export const endLabel = (end: PairEnd) => (end.deleted ? `${end.label} (excluído)` : end.label);
+/** An end of a pair by its on-screen name: an account says its platform, so equal handles read apart. */
+export function endLabel(end: PairEnd): string {
+  const name = entityName(end);
+  return end.deleted ? `${name} (excluído)` : name;
+}
 
 export function reasonText(r: PairReason): string {
   if (r.reason === "proposed") return `Proposto por: ${actorLabel(r.value)}`;

@@ -4,6 +4,7 @@ import { Equal } from "lucide-react";
 import { evidenceHref } from "@/app/links";
 import { EntityChip } from "@/components/domain/entity-chip";
 import { ConfidenceMeter, OriginBadge, ReviewBadge, StatusBadge } from "@/components/domain/status";
+import { entityName } from "@/domain/model";
 import { textLink } from "@/features/entities/profile/parts";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import type { PairView } from "@/repo/matches";
@@ -67,7 +68,7 @@ export function ComparisonTable({ pair }: { pair: PairView }) {
               scope="col"
               className="sticky top-0 z-10 border-b border-border bg-background px-2 py-1.5 text-left font-medium last:pr-6"
             >
-              <EntityChip id={e.id} type={e.type} label={e.label} className="-ml-1" />
+              <EntityChip id={e.id} type={e.type} label={entityName(e)} className="-ml-1" />
             </th>
           ))}
         </tr>
