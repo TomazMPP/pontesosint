@@ -20,6 +20,8 @@ export interface PickedEntity {
   id: string;
   label: string;
   type: EntityType;
+  /** What tells equal names apart (the network of an account), when known. */
+  hint?: string;
 }
 
 export interface EntityPickScope {
@@ -34,6 +36,10 @@ function hint(e: Entity): string {
   if (e.type === "account" && e.data.platform) return platformLabel(String(e.data.platform));
   return e.summary ?? ENTITY_TYPE_LABEL[e.type];
 }
+
+/** Kept on a chosen chip: equal handles on two networks, two people of one name. */
+const chipHint = (e: Entity) =>
+  e.type === "account" && e.data.platform ? platformLabel(String(e.data.platform)) : (e.summary ?? undefined);
 
 /** Search box plus results; `footer` receives the typed text (create actions). */
 export function EntitySearchList({
@@ -70,7 +76,7 @@ export function EntitySearchList({
           <Command.Item
             key={e.id}
             value={e.id}
-            onSelect={() => onPick({ id: e.id, label: e.label, type: e.type })}
+            onSelect={() => onPick({ id: e.id, label: e.label, type: e.type, hint: chipHint(e) })}
             className={pickerItem}
           >
             <EntityIcon type={e.type} />
@@ -150,11 +156,16 @@ export function EntityMultiPicker({
       {value.length > 0 && (
         <ul className="flex flex-wrap gap-1">
           {value.map((e) => (
-            <li key={e.id} className="flex max-w-full items-center rounded-sm bg-accent pr-0.5">
+            <li key={e.id} className="flex max-w-full min-w-0 items-center rounded-sm bg-accent pr-0.5">
               <EntityChip id={e.id} type={e.type} label={e.label} link={false} />
+              {e.hint && (
+                <span title={e.hint} className="max-w-28 shrink-0 truncate pr-1 text-2xs text-muted-foreground">
+                  {e.hint}
+                </span>
+              )}
               <button
                 type="button"
-                aria-label={`Remover ${e.label}`}
+                aria-label={e.hint ? `Remover ${e.label} (${e.hint})` : `Remover ${e.label}`}
                 onClick={() => onChange(value.filter((x) => x.id !== e.id))}
                 className={removeButton}
               >
