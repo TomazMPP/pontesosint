@@ -39,7 +39,8 @@ export async function decideRequest(deps: DecideDeps, approval: Approval, decisi
   const edited = decision.editedInput === undefined ? undefined : checkEdit(tool, payload.input, decision.editedInput);
   const shown = edited === undefined ? payload : await describe(deps, approval, tool, edited);
   if (shown.critical) {
-    const ok = await deps.confirm(approval.title.slice(0, 120), dialogText(shown), "Aprovar");
+    const first = tool.permission === "W2" ? await tool.reminder?.(edited ?? payload.input, deps.db) : undefined;
+    const ok = await deps.confirm(approval.title.slice(0, 120), dialogText(shown, first), "Aprovar");
     if (!ok) return false;
   }
   await decideApproval(deps.userCtx(), approval.id, { ...decision, editedInput: edited });
@@ -78,9 +79,13 @@ const VALUE_MAX = 300;
 /** How a cut value or message ends. */
 const MORE = "… (continua no painel)";
 
-/** Text of ours, of the base and what leaves; the reasons of the model stay out. One line per value, so none can pose as another. */
-function dialogText({ diff, egress }: Shown): string {
-  const parts: string[] = [];
+/**
+ * Text of ours, of the base and what leaves; the reasons of the model stay out.
+ * One line per value, so none can pose as another. The tool's reminder comes
+ * first and cuts what it quotes itself.
+ */
+function dialogText({ diff, egress }: Shown, reminder?: string): string {
+  const parts: string[] = reminder ? [reminder] : [];
   if (egress) parts.push(`Sai da máquina para: ${egress.recipient}\nConteúdo: ${oneLine(egress.payload)}`);
   if (diff) parts.push(`Antes\n${card(diff.before)}`, `Depois\n${card(diff.after)}`);
   return clip(parts.join("\n\n") || "Confira o pedido no painel antes de aprovar.", MESSAGE_MAX, MORE);

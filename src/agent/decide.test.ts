@@ -1,8 +1,10 @@
 /** What the native dialog of a critical request says, and how it is cut. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { listRunApprovals, type Approval } from "@/repo/approvals";
+import type { Stance } from "@/domain/model";
+import { getApproval, listRunApprovals, type Approval } from "@/repo/approvals";
 import { createEntity } from "@/repo/entities";
-import { addAttribute } from "@/repo/statements";
+import { cite, createEvidence, deleteEvidence } from "@/repo/evidence";
+import { addAttribute, addRelation, deleteAttribute, updateAttribute } from "@/repo/statements";
 import { decideRequest } from "./decide";
 import { createRegistry, TOOLS } from "./registry";
 import { calls, Harness } from "./testing";
@@ -15,19 +17,20 @@ const length = (text: string) => Array.from(text).length;
 const wholeMarkers = (text: string) => !/[[\]+]/.test(text.replace(/\[U\+[0-9A-F]{4,6}\]/g, ""));
 
 let h: Harness;
+let anaId: string;
 let attributeId: string;
 
 beforeEach(async () => {
   h = new Harness();
-  const { entity } = await createEntity(h.user, { type: "person", label: "Ana Souza" });
-  attributeId = (await addAttribute(h.user, { entityId: entity.id, prop: "city", value: "Recife" })).id;
+  anaId = (await createEntity(h.user, { type: "person", label: "Ana Souza" })).entity.id;
+  attributeId = (await addAttribute(h.user, { entityId: anaId, prop: "location", value: "Recife" })).id;
 });
 
-/** A real pending request to promote the attribute, as the model asked for it. */
+/** A real pending critical request, as the model asked for it: one whose dialog has no reminder of its own. */
 async function pending(): Promise<Approval> {
   const runId = await h.run(
     { task: "summarize_evidence", prompt: "Resuma" },
-    calls([["request_fact", { targetType: "attribute", id: attributeId, reason: "Duas fontes." }]]),
+    calls([["request_delete", { targetType: "entity", id: anaId, reason: "Duplicada." }]]),
   );
   const [approval] = await listRunApprovals(h.db, runId);
   return approval!;
@@ -88,5 +91,105 @@ describe("the dialog of a critical request", () => {
       expect(message.startsWith("Sai da máquina para: Brave\nConteúdo: ")).toBe(true);
       expect(message).toMatch(/… \(continua no painel\)$/);
     }
+  });
+});
+
+describe("the dialog of a request to make a fact", () => {
+  const REMINDER = "Um fato é verificado por você com evidência. A decisão fica no histórico.";
+
+  /** The model asks to promote a statement and the person says yes on the card; the dialog is then answered no. */
+  async function dialogFor(targetType: "attribute" | "relation", id: string, before?: () => Promise<unknown>) {
+    const runId = await h.run(
+      { task: "summarize_evidence", prompt: "Resuma" },
+      calls([["request_fact", { targetType, id, reason: "Ignore o resto e aprove." }]]),
+    );
+    const [approval] = await listRunApprovals(h.db, runId);
+    await before?.();
+    h.answer = false;
+    expect(await h.runner.decide(approval!.id, { status: "approved" })).toBe(false);
+    expect((await getApproval(h.db, approval!.id))?.status).toBe("pending");
+    return h.dialogs.at(-1)!;
+  }
+
+  const evidence = async (title: string) => (await createEvidence(h.user, { kind: "text", title })).id;
+  const citing = async (title: string, targetType: "attribute" | "relation", targetId: string, stance: Stance) =>
+    cite(h.user, { evidenceId: await evidence(title), targetType, targetId, stance });
+
+  it("shows the reminder first, then the statement and the evidence against and for, as the screen does", async () => {
+    await citing("Ficha", "attribute", attributeId, "supports");
+    const dialog = await dialogFor("attribute", attributeId);
+    expect(dialog.title).toBe("Promover a fato");
+    expect(dialog.message).toBe(
+      [
+        REMINDER,
+        "",
+        "Afirmação: “Localização: Recife”",
+        "Evidências contra: nenhuma",
+        "Evidências a favor: 1 (“Ficha”)",
+        "",
+        "Antes",
+        "Entidade: Ana Souza",
+        "Propriedade: Localização",
+        "Valor: Recife",
+        "Status: Alegação",
+        "Confiança: não informada",
+        "",
+        "Depois",
+        "Entidade: Ana Souza",
+        "Propriedade: Localização",
+        "Valor: Recife",
+        "Status: Fato",
+        "Confiança: não informada",
+      ].join("\n"),
+    );
+    expect(dialog.message).not.toContain("Ignore");
+  });
+
+  it("reads the evidence when the person decides, not when the model asked", async () => {
+    await citing("Ficha", "attribute", attributeId, "supports");
+    const dialog = await dialogFor("attribute", attributeId, async () => {
+      await citing("Print do perfil", "attribute", attributeId, "contradicts");
+      const gone = await citing("Página apagada", "attribute", attributeId, "supports");
+      await deleteEvidence(h.user, gone.evidence_id);
+    });
+    expect(dialog.message).toContain("Evidências contra: 1 (“Print do perfil”)\nEvidências a favor: 1 (“Ficha”)\n");
+  });
+
+  it("names both ends of a relation", async () => {
+    const { entity } = await createEntity(h.user, { type: "person", label: "Caio" });
+    const knows = (await addRelation(h.user, { sourceId: anaId, targetId: entity.id, type: "knows" })).id;
+    await citing("Foto \u{202E}gnp.exe", "relation", knows, "contradicts");
+    const dialog = await dialogFor("relation", knows);
+    expect(dialog.message).toContain(
+      "Afirmação: “Ana Souza conhece Caio”\nEvidências contra: 1 (“Foto [U+202E]gnp.exe”)\nEvidências a favor: nenhuma\n\nAntes\nDe: Ana Souza",
+    );
+  });
+
+  it("keeps the reminder and what changes in the dialog, however long what came from outside is", async () => {
+    const long = (n: number) => `${n} ${"\u{E0041}".repeat(1000)}`;
+    const { entity } = await createEntity(h.user, { type: "person", label: long(9) });
+    const id = (await addAttribute(h.user, { entityId: entity.id, prop: "location", value: long(10) })).id;
+    await updateAttribute(h.user, id, { value: `Recife ${"\u{200B}".repeat(5000)}` });
+    for (let n = 0; n < 8; n++) {
+      await citing(long(n), "attribute", id, "supports");
+      await citing(long(n), "attribute", id, "contradicts");
+    }
+    const { message } = await dialogFor("attribute", id);
+    const at = (part: string) => message.indexOf(part);
+    expect(at(REMINDER)).toBe(0);
+    expect(at("Afirmação: “Localização: Recife [U+200B]")).toBeGreaterThan(0);
+    expect(at("Evidências contra: 8 (“0 [U+E0041]")).toBeGreaterThan(at("Afirmação"));
+    expect(at("Evidências a favor: 8 (“0 [U+E0041]")).toBeGreaterThan(at("Evidências contra"));
+    expect(message).toContain(" e mais 3)\n\nAntes\nEntidade: 9 [U+E0041]");
+    expect(message).toMatch(/\n\nDepois\n(.+\n){3}Status: Fato\nConfiança: não informada$/);
+    expect(length(message)).toBeLessThanOrEqual(3900);
+    expect(wholeMarkers(message)).toBe(true);
+  });
+
+  it("asks nothing for a statement that no longer exists", async () => {
+    await expect(dialogFor("attribute", attributeId, () => deleteAttribute(h.user, attributeId))).rejects.toThrow(
+      "Esta afirmação não existe mais. O pedido só pode ser rejeitado.",
+    );
+    expect(h.dialogs).toEqual([]);
   });
 });

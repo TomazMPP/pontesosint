@@ -18,10 +18,12 @@ import {
   type Relation,
   type Status,
 } from "@/domain/model";
+import { factReminder, ofAttribute, statementText } from "@/features/entities/profile/statement";
 import type { SqlDriver } from "@/lib/db/driver";
-import { mustGet, type Ctx } from "@/repo/core";
+import { ConflictError, mustGet, NotFoundError, type Ctx } from "@/repo/core";
 import { deleteEntity, entityInvestigations, entityLabels, mustGetEntity, restoreEntity } from "@/repo/entities";
 import {
+  citationsFor,
   deleteEvidence,
   evidenceEntities,
   getEvidence,
@@ -64,6 +66,7 @@ async function namesOf(db: SqlDriver, ids: string[]) {
   };
 }
 
+/** A statement as the card shows it, and in words as the screen quotes it before it becomes a fact. */
 async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowId: string) {
   if (type === "attribute") {
     const row = await mustGet<Attribute>(db, "attribute", rowId);
@@ -73,7 +76,7 @@ async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowI
       Propriedade: ATTRIBUTE_PROP_MAP.get(row.prop)?.label ?? row.prop,
       Valor: row.value,
     };
-    return { row, card };
+    return { row, card, words: statementText(ofAttribute(row)) };
   }
   const row = await mustGet<Relation>(db, "relation", rowId);
   const name = await namesOf(db, [row.source_id, row.target_id]);
@@ -82,8 +85,24 @@ async function statementCard(db: SqlDriver, type: "attribute" | "relation", rowI
     Relação: relationLabel(row.type),
     Para: name(row.target_id),
   };
-  return { row, card };
+  return { row, card, words: `${card.De} ${card.Relação} ${card.Para}` };
 }
+
+/**
+ * What the screen says before something becomes a fact: the reminder, the
+ * statement and the evidence against and for, as they are now. Evidence in
+ * the trash does not count, as on the screen.
+ */
+async function factNotice(db: SqlDriver, type: "attribute" | "relation", rowId: string): Promise<string> {
+  const { words } = await statementCard(db, type, rowId).catch((error: unknown) => {
+    if (error instanceof NotFoundError) throw new ConflictError(GONE);
+    throw error;
+  });
+  const citations = await citationsFor(db, type, [rowId]);
+  return factReminder(words, citations.filter((c) => !c.evidence_deleted_at));
+}
+
+const GONE = "Esta afirmação não existe mais. O pedido só pode ser rejeitado.";
 
 const statusOf = (row: { status: Status; confidence: number | null }): Card => ({
   Status: STATUS_LABEL[row.status],
@@ -132,6 +151,7 @@ const requestFact = requestTool({
       diff: { before, after: { ...before, Status: STATUS_LABEL.fact } },
     };
   },
+  reminder: (input, db) => factNotice(db, input.targetType, input.id),
   async execute(input, ctx) {
     await setStatus(ctx, input.targetType, input.id, "fact");
     return done("Promovido a fato pelo usuário");
