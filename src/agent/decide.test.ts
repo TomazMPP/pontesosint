@@ -1,14 +1,14 @@
 /** What the native dialog of a critical request says, and how it is cut. */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Stance } from "@/domain/model";
-import { getApproval, listRunApprovals, type Approval } from "@/repo/approvals";
+import { getApproval, listRunApprovals, pendingApprovals, type Approval } from "@/repo/approvals";
 import { createEntity } from "@/repo/entities";
 import { cite, createEvidence, deleteEvidence } from "@/repo/evidence";
 import { createNote } from "@/repo/notes";
 import { addAttribute, addRelation, deleteAttribute, updateAttribute } from "@/repo/statements";
 import { decideRequest } from "./decide";
 import { createRegistry, TOOLS } from "./registry";
-import { calls, Harness } from "./testing";
+import { calls, Harness, says } from "./testing";
 import type { EgressPreview } from "./types";
 
 /** Characters the native dialog counts: code points. */
@@ -202,10 +202,17 @@ describe("the dialog of a request to make a fact", () => {
     expect(wholeMarkers(message)).toBe(true);
   });
 
-  it("asks nothing for a statement that no longer exists", async () => {
+  it("asks nothing for a statement that no longer exists, and the request can still be rejected", async () => {
     await expect(dialogFor("attribute", attributeId, () => deleteAttribute(h.user, attributeId))).rejects.toThrow(
       "Esta afirmação não existe mais. O pedido só pode ser rejeitado.",
     );
+    expect(h.dialogs).toEqual([]);
+    const [approval] = await pendingApprovals(h.db);
+    expect(approval?.payload.tool).toBe("request_fact");
+    h.provider.add(says("Entendido."));
+    expect(await h.runner.decide(approval!.id, { status: "rejected" })).toBe(true);
+    await h.runner.wait(approval!.run_id);
+    expect((await getApproval(h.db, approval!.id))?.status).toBe("rejected");
     expect(h.dialogs).toEqual([]);
   });
 });
