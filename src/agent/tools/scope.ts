@@ -2,11 +2,11 @@
  * What a session may reach, checked again on every call: the person picked it
  * when starting, but it may have been deleted or moved since.
  */
-import type { SqlDriver } from "@/lib/db/driver";
+import type { SqlDriver, SqlParam } from "@/lib/db/driver";
 import { getCanvas, type Canvas } from "@/repo/canvas";
 import { one } from "@/repo/core";
 import { getReport, type Report } from "@/repo/reports";
-import type { ToolCtx } from "../types";
+import type { RequestScope, ToolCtx } from "../types";
 
 export function sessionInvestigation(ctx: Pick<ToolCtx, "investigationId">): string {
   if (!ctx.investigationId) throw new Error("Esta sessão não tem investigação.");
@@ -89,4 +89,66 @@ export async function sessionReport(ctx: ToolCtx): Promise<Report> {
     throw new Error("O relatório desta sessão foi finalizado; só um rascunho recebe sugestões.");
   }
   return report;
+}
+
+/** Rows a request may name. `match` is a `match_judgement`. */
+export type RequestTable = "entity" | "evidence" | "attribute" | "relation" | "note" | "match";
+
+const TABLE: Record<RequestTable, string> = {
+  entity: "entity",
+  evidence: "evidence",
+  attribute: "attribute",
+  relation: "relation",
+  note: "note",
+  match: "match_judgement",
+};
+
+const ROW_NAME: Record<RequestTable, string> = {
+  entity: "A entidade",
+  evidence: "A evidência",
+  attribute: "O atributo",
+  relation: "A relação",
+  note: "A nota",
+  match: "A decisão de identidade",
+};
+
+/**
+ * Refuses a row a request of this session may not name. With an
+ * investigation: its entities and evidence; attributes, relations and
+ * identity decisions global or of it, between its entities; notes of it, or
+ * global ones whose entities are all of it. Without one: anything not kept
+ * for an investigation. Only membership counts, not whether the row is live,
+ * so a request may still ask to restore what was deleted or retracted.
+ */
+export async function requestInScope(db: SqlDriver, scope: RequestScope, table: RequestTable, id: string): Promise<void> {
+  const investigationId = scope.investigationId;
+  if (!investigationId) {
+    // Entities and evidence belong to no investigation; their tools say when one does not exist.
+    if (table === "entity" || table === "evidence") return;
+    const row = await one(db, `SELECT id FROM ${TABLE[table]} WHERE id = ? AND investigation_id IS NULL`, [id]);
+    if (!row) throw new Error(`${ROW_NAME[table]} ${id} não existe ou é de uma investigação, e esta sessão não tem nenhuma.`);
+    return;
+  }
+  const member = (column: string) =>
+    `${column} IN (SELECT entity_id FROM investigation_entity WHERE investigation_id = ?)`;
+  const global = "(investigation_id IS NULL OR investigation_id = ?)";
+  const scoped: Record<RequestTable, [string, SqlParam[]]> = {
+    entity: [member("id"), [investigationId]],
+    evidence: ["id IN (SELECT evidence_id FROM investigation_evidence WHERE investigation_id = ?)", [investigationId]],
+    attribute: [`${global} AND ${member("entity_id")}`, [investigationId, investigationId]],
+    relation: [
+      `${global} AND ${member("source_id")} AND ${member("target_id")}`,
+      [investigationId, investigationId, investigationId],
+    ],
+    match: [`${global} AND ${member("a_id")} AND ${member("b_id")}`, [investigationId, investigationId, investigationId]],
+    note: [
+      `(investigation_id = ? OR (investigation_id IS NULL
+         AND EXISTS (SELECT 1 FROM note_entity WHERE note_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM note_entity WHERE note_id = t.id AND NOT ${member("entity_id")})))`,
+      [investigationId, investigationId],
+    ],
+  };
+  const [where, params] = scoped[table];
+  const row = await one(db, `SELECT t.id FROM ${TABLE[table]} t WHERE t.id = ? AND ${where}`, [id, ...params]);
+  if (!row) throw new Error(`${ROW_NAME[table]} ${id} não existe ou não é desta investigação.`);
 }

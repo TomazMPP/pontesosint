@@ -634,6 +634,24 @@ As ferramentas de pedido são `request_fact`, `request_status`,
 no pedido; se o registro mudar antes da aprovação, nada é feito e o modelo recebe o
 erro. Retratação e exclusão são reversíveis.
 
+Cada linha que um pedido nomeia precisa estar no escopo da sessão
+(`requestInScope` em `src/agent/tools/scope.ts`), na hora do pedido e de novo
+antes de executar:
+
+- Sessão com investigação: entidades e evidências dela; atributos, relações e
+  decisões de identidade globais ou dela, só entre entidades dela; notas dela, ou
+  notas globais ligadas a pelo menos uma entidade e só a entidades dela.
+- Sessão sem investigação: nada que pertença a uma investigação. Entidade e
+  evidência não pertencem a nenhuma, então valem.
+- `request_unlink` confere a citação pelos dois lados (a evidência e o que ela
+  cita), a evidência e a entidade de um vínculo, e só tira uma entidade da
+  investigação da própria sessão.
+- Conta só o pertencimento, não se a linha está viva: dá para pedir a restauração
+  do que foi excluído ou retratado.
+
+Se a linha saiu do escopo entre o pedido e o "sim", nada é feito e o modelo
+recebe o erro.
+
 `request_merge` pede para unir dois registros da investigação como a mesma
 identidade, no nível `possible` ou `probable`; `verified` fica só com a pessoa. O
 pedido só é aceito se o par tem sinais que permitem o nível pela regra de
@@ -980,3 +998,5 @@ Depende de uma chamada real, que ainda não foi feita:
   nada de `fact` nem de decisão de par por máquina, e o fluxo de aprovação da
   união. Coberto por `src/agent/canvas-tools.test.ts`, `report-tools.test.ts` e
   `identity-tools.test.ts`.
+- Os pedidos W2 só nomeiam linhas do escopo da sessão, também na hora de
+  executar. Coberto por `src/agent/request-tools.test.ts`.
