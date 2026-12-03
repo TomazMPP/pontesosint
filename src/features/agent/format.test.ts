@@ -12,6 +12,7 @@ import {
   pretty,
   runEnd,
   runEndTone,
+  sessionBadge,
   stepTokens,
 } from "./format";
 
@@ -87,6 +88,20 @@ it("tells a run stopped by its case from one that failed", () => {
   expect(runEndTone({ ...run, status: "failed", error: "sem chave" })).toBe("error");
   expect(runEndTone({ ...run, status: "limit_reached", error: "25 passos" })).toBe("warning");
   expect(runEndTone({ ...run, status: "completed" })).toBeNull();
+});
+
+it("marks a session by its last run, and a stop by its case is not a failure", () => {
+  expect(sessionBadge({ run_status: "failed", run_error: RUN_STOPPED.archived })).toEqual({
+    label: "Parada",
+    tone: "outline",
+  });
+  expect(sessionBadge({ run_status: "failed", run_error: "sem chave" })).toEqual({ label: "Falhou", tone: "outline" });
+  expect(sessionBadge({ run_status: "waiting_approval", run_error: null })).toEqual({
+    label: "Esperando aprovação",
+    tone: "warning",
+  });
+  expect(sessionBadge({ run_status: "completed", run_error: null })).toBeNull();
+  expect(sessionBadge({ run_status: null, run_error: null })).toBeNull();
 });
 
 it("tells a request without an answer from one still waiting", () => {

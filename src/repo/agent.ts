@@ -153,11 +153,15 @@ export async function closedCaseOfRun(db: SqlDriver, runId: string): Promise<Clo
 export interface SessionItem extends AgentSession {
   /** Status of the latest run. */
   run_status: AgentRunStatus | null;
+  /** Why the latest run ended, when it says. */
+  run_error: string | null;
 }
 
 export function listSessions(db: SqlDriver, investigationId: string | null): Promise<SessionItem[]> {
+  const latest = (column: string) =>
+    `(SELECT r.${column} FROM agent_run r WHERE r.session_id = s.id ORDER BY r.id DESC LIMIT 1)`;
   return db.select<SessionItem>(
-    `SELECT s.*, (SELECT r.status FROM agent_run r WHERE r.session_id = s.id ORDER BY r.id DESC LIMIT 1) AS run_status
+    `SELECT s.*, ${latest("status")} AS run_status, ${latest("error")} AS run_error
      FROM agent_session s
      WHERE s.investigation_id IS ? AND s.deleted_at IS NULL
      ORDER BY s.updated_at DESC, s.id DESC`,
