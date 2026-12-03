@@ -319,7 +319,10 @@ modelo só age por funções de ferramenta, e essas funções montam o `Ctx` com
 Status: implementado. Tudo que um ator de máquina cria entra com
 `review_state = 'pending'`. `review()`, `reviewEntity()` e `reviewNote()`
 recusam atores de máquina ("Revisão é uma decisão humana"). `pendingReview` e
-`pendingCounts` alimentam a futura fila de revisão (M5).
+`pendingCounts` alimentam a fila de revisão (`src/features/review`), com as
+abas Pendentes, Aprovações e Duplicatas. O selo de Revisão na barra lateral
+(`reviewBadgeCount`) soma os registros pendentes e os pedidos do agente que
+esperam aprovação.
 
 ### Triggers
 
@@ -510,12 +513,15 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
 
 ### Resolução de identidade
 
-Status: parcial. O schema existe (`match_judgement` com `tier` verified,
-probable, possible e `match_signal` com `direction` for/against e peso em
+Status: implementado. O schema tem `match_judgement` (com `tier` verified,
+probable, possible) e `match_signal` (com `direction` for/against e peso em
 bits). `findDuplicateCandidates` sugere candidatos por nome ou atributo igual.
-Fila, decisão e consolidação reversível são planejado (M5). Um username igual
-nunca significa a mesma pessoa; só o usuário consolida, e a consolidação pode
-ser desfeita (`canonical_id`, ações `merge` e `unmerge` em `AuditAction`).
+A fila é a aba Duplicatas da Revisão (`src/features/review`): pares
+candidatos, pares que o agente propôs e decisões já tomadas. A decisão é
+`decideMatch` e `undoDecision` a desfaz (`src/repo/matches.ts`). Um username
+igual nunca significa a mesma pessoa; só o usuário consolida, e a
+consolidação pode ser desfeita (`canonical_id`, ações `merge` e `unmerge` em
+`AuditAction`).
 
 ### Riscos residuais
 
