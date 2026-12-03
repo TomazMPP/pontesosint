@@ -349,8 +349,9 @@ gerada pelo webview.
   dele. Uma linha com citação também fica, mesmo que o texto dela seja só
   "Nada a relatar.".
 - `canvasId` é o canvas aberto. `viewport` é a transformação que levou o
-  canvas à imagem (`getViewportForBounds`), não a vista da tela; com o tamanho
-  do PNG, ela diz que parte do canvas a imagem mostra.
+  canvas à imagem (`getViewportForBounds`), não a vista da tela. Ela está em
+  pixels CSS: com metade da largura e da altura do PNG (que tem o dobro de
+  pixels), diz que parte do canvas a imagem mostra.
 - Com o editor aberto, a imagem entra como transação do editor, fora do
   desfazer, como a sugestão do agente (`addedBlocks` em `src/repo/reports.ts`,
   `appendBlocks` no editor). Trocar "Nada a relatar." pela imagem só é aceito
