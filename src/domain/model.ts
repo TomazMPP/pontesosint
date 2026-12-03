@@ -224,6 +224,20 @@ export function platformLabel(platform: string): string {
   return PLATFORM_NAMES[platform.toLowerCase()] ?? platform;
 }
 
+/**
+ * Name of an entity on screen. Two accounts often share a handle, so an
+ * account also says its platform: "@ana (GitHub)". A label that already
+ * names the platform, or a platform of "other", stays as it is.
+ */
+export function entityName(entity: { type: string; label: string; data?: { platform?: unknown } | null }): string {
+  if (entity.type !== "account") return entity.label;
+  const id = typeof entity.data?.platform === "string" ? entity.data.platform.trim() : "";
+  if (!id || id.toLowerCase() === "other") return entity.label;
+  const platform = platformLabel(id);
+  if (entity.label.toLowerCase().includes(platform.toLowerCase())) return entity.label;
+  return `${entity.label} (${platform})`;
+}
+
 // ------------------------------------------------------------------ rows
 
 export const INVESTIGATION_STATUSES = ["active", "paused", "closed", "archived"] as const;
