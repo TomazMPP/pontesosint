@@ -4,7 +4,7 @@
  * closed as failed the next time this is used.
  */
 import { create } from "zustand";
-import type { ipc, WmnEvent, WmnObservation, WmnSummary } from "@/lib/ipc";
+import type { ipc, WmnEvent, WmnObservation } from "@/lib/ipc";
 import type { Ctx } from "@/repo/core";
 import {
   agentScanning,
@@ -15,7 +15,7 @@ import {
   type NewWmnRun,
   type ToolRun,
 } from "@/repo/tools";
-import { endText, everySite } from "./results";
+import { endText } from "./results";
 
 export interface Scan {
   runId: string;
@@ -46,13 +46,9 @@ export interface ScanDeps {
   ctx: Ctx;
   ipc: Pick<typeof ipc, "wmnScan" | "wmnCancel">;
   onEnd: (end: ScanEnd) => void;
-  /** How long to wait for answers that are still on their way. */
-  deliveryMs?: number;
 }
 
-const POLL_MS = 25;
-
-export function createScanStore({ ctx, ipc, onEnd, deliveryMs = 10_000 }: ScanDeps) {
+export function createScanStore({ ctx, ipc, onEnd }: ScanDeps) {
   let recovery: Promise<void> | null = null;
   let busy = false;
 
@@ -67,19 +63,10 @@ export function createScanStore({ ctx, ipc, onEnd, deliveryMs = 10_000 }: ScanDe
       else patch({ observations: [...seen(), event.observation] });
     }
 
-    /** Events and the answer of the command travel apart: the last sites can arrive after it. */
-    async function allDelivered(summary: WmnSummary): Promise<void> {
-      const expected = everySite(summary.stats);
-      for (let waited = 0; seen().length < expected; waited += POLL_MS) {
-        if (waited >= deliveryMs) throw new Error("A busca terminou, mas o app não recebeu a resposta de todos os sites.");
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      }
-    }
-
     async function follow(run: ToolRun, overridesSha: string | undefined): Promise<ScanEnd> {
       try {
+        // wmnScan ends once every site of the summary reached onEvent, or fails.
         const summary = await ipc.wmnScan(run.id, (event) => onEvent(run.id, event));
-        await allDelivered(summary);
         patch({ phase: "recording" });
         await recordWmnRun(ctx.db, run.id, seen(), summary, overridesSha);
         return { runId: run.id, ok: true, message: endText(run.input.username, summary.stats, summary.stopped) };

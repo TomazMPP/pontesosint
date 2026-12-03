@@ -74,7 +74,7 @@ beforeEach(() => {
   ends = [];
 });
 
-const open = (deliveryMs = 200) => createScanStore({ ctx, ipc, deliveryMs, onEnd: (end) => ends.push(end) });
+const open = () => createScanStore({ ctx, ipc, onEnd: (end) => ends.push(end) });
 const ended = () => vi.waitFor(() => expect(ends).toHaveLength(1));
 
 describe("a scan", () => {
@@ -111,24 +111,11 @@ describe("a scan", () => {
     expect(await getRun(db, failed.id)).toMatchObject({ status: "failed", input: { overridesSha } });
   });
 
-  it("waits for answers that come after the end of the command", async () => {
+  it("records nothing when wmnScan did not hear from every site", async () => {
     const store = open();
     const run = await store.getState().start(INPUT);
     ipc.send(FOUND);
-    ipc.finish();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(store.getState().scan?.phase).toBe("scanning");
-    ipc.send(MISSING);
-    await ended();
-    expect(ends[0].ok).toBe(true);
-    expect(await listResults(db, run.id)).toHaveLength(2);
-  });
-
-  it("does not record half of the answers", async () => {
-    const store = open(50);
-    const run = await store.getState().start(INPUT);
-    ipc.send(FOUND);
-    ipc.finish();
+    ipc.fail(new Error("A busca terminou, mas o app não recebeu a resposta de todos os sites."));
     await ended();
     expect(ends[0]).toMatchObject({ ok: false, message: expect.stringContaining("não recebeu a resposta") });
     expect((await getRun(db, run.id))?.status).toBe("failed");

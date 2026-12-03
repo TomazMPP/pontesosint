@@ -163,7 +163,7 @@ A especificação de assinatura de WACZ é um working draft. Ela assina o hash d
 
 ## 3. M6: checador nativo sobre o WhatsMyName
 
-Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. A tela (3.10), a ferramenta `username_scan` do agente (3.10) e a atribuição no app e nos relatórios (3.11) também. Falta "Verificar dataset" (3.9). O relatório ainda mostra o texto geral das modificações, não o resumo dos overrides (3.11).
+Status: parcial. O motor em Rust está pronto (seções 3.2 a 3.6 e os comandos de 3.10). A migração também. O repositório (3.7 e 3.8) também. A tela (3.10), a ferramenta `username_scan` do agente (3.10) e a atribuição no app e nos relatórios (3.11) também. Falta "Verificar dataset" (3.9). O relatório resume os overrides que cada execução citada usou (3.11).
 
 ### 3.1 Decisão e motivo
 
@@ -279,7 +279,7 @@ Toda escrita da execução usa o ator `tool:<tool_run.id>`. O tipo `Actor` em `s
 
 | O quê | Onde (schema atual) |
 |---|---|
-| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias e NSFW; ao fechar, também `overridesSha`, o SHA-256 dos overrides que `wmn_info` informou), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
+| A execução | `tool_run`: `tool = 'wmn'`, `tool_version` (versão do app), `dataset_sha` (SHA-256 do dataset), `input` (nome, categorias, NSFW e `overridesSha`, o SHA-256 dos overrides que `wmn_info` informou ao abrir a busca), `initiated_by` (`'user'` ou `'agent:<run>'`), `status`, `stats` (contagem por categoria), `started_at`, `finished_at` |
 | Cada site | `tool_result`: `site`, `category`, `url`, `outcome`, `http_status`, `detail`, `body_sha256`, `evidence_id`, `triage = 'new'`, `entity_id` |
 | Manifesto da execução | Blob JSON no cofre com versão do motor, SHA do dataset e dos overrides, UA usado, proxy (sim ou não) e, por site, método, URL, status, `Location`, SHA do corpo e tempo. Vira evidência `kind = 'tool_output'`, `tool = 'wmn'`, `tool_version`, `sha256`, `collector = 'tool:<run>'`. O WMN nativo não tem argv; nos adaptadores externos, o argv vai neste manifesto (seção 4.3) |
 | Corpo de `found`, `conflicting` e `partial` | Blob no cofre, evidência `kind = 'webpage'` (ou `'api_response'` quando há `uri_pretty`, sinal de que `uri_check` é uma API), `url = uri_check`, `derived_from` = evidência do manifesto, `collected_at` da resposta |
@@ -306,10 +306,13 @@ Decisões da implementação:
 - Buscas do agente que ficaram abertas quando a janela fechou são fechadas na
   abertura do app (`failAgentOrphanRuns`), depois que a recuperação do agente
   marca as execuções interrompidas (`src/app/agent-recovery.ts`).
-- O `overridesSha` entra em `input` só ao fechar a execução, com sucesso ou
-  falha. Enquanto ela está `running`, o Rust lê `input` com
-  `deny_unknown_fields` e recusaria um campo a mais. Vale para a tela e para o
-  agente. Uma execução fechada pela limpeza de órfãs fica sem o SHA.
+- O `overridesSha` entra em `input` quando a execução é aberta
+  (`startWmnRun`), com o valor que `wmn_info` deu. O Rust aceita o campo e
+  confere: se a lista do build for outra, `wmn_scan` recusa com "A lista de
+  sites que a busca nunca consulta mudou desde que esta busca foi aberta.
+  Abra uma nova busca." Vale para a tela e para o agente. Uma execução aberta
+  sem o SHA recebe o valor ao fechar, com sucesso ou falha; se a limpeza de
+  órfãs a fechar, fica sem ele.
 - Contas e evidências de corpo só entram na investigação da execução quando uma
   pessoa aceita o resultado. O manifesto entra sempre.
 - Achar de novo uma conta que já tem a afirmação acrescenta uma citação a ela,
@@ -358,7 +361,7 @@ Status: comandos, repositório, tela e ferramenta do agente implementados. A tel
 
 ### 3.11 Atribuição CC BY-SA
 
-Status: implementado no app ("Sobre" e página Ferramentas) e nos relatórios (`src/domain/report/attribution.ts`). O resumo dos overrides está pronto (`wmnAttribution`), mas o relatório ainda usa o texto geral: falta a montagem do relatório passar os `overridesSha` das execuções que ele cita. Os valores ficam em `src/domain/wmn-dataset.ts` e, para os overrides, em `WMN_OVERRIDES`; testes os comparam com os arquivos fixados.
+Status: implementado no app ("Sobre" e página Ferramentas) e nos relatórios (`src/domain/report/attribution.ts`). A montagem do relatório (`src/repo/report-resolve.ts`) junta as execuções WMN que ele alcança: a que coletou uma evidência citada ou uma evidência de que ela deriva, a que tem um resultado apontando para ela (as duas em `wmnEvidenceRuns`), e a que escreveu uma linha que o relatório mostra. Lê o `overridesSha` delas (`wmnOverrides`) e monta a linha com `wmnAttribution`. Os valores ficam em `src/domain/wmn-dataset.ts` e, para os overrides, em `WMN_OVERRIDES`; testes os comparam com os arquivos fixados.
 
 **Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) na página Ferramentas, junto dos resultados e antes de confirmar uma busca.
 
@@ -414,11 +417,11 @@ Modificações: [uma das três formas abaixo]
 Os resultados são pistas a verificar, não fatos.
 ```
 
-A linha de modificações depende do `overridesSha` das execuções que o relatório cita:
+A linha de modificações depende do `overridesSha` das execuções que o relatório alcança:
 
 - **Todas usaram a lista deste build:** "nenhuma nos registros do dataset. A lista própria do app, wmn-overrides.json (CC BY-SA 4.0), deixa 34 sites fora da consulta: 31 que perguntam a uma tela de cadastro, login ou disponibilidade se o nome está em uso, 2 que enviam uma chave de API de outra pessoa e 1 que busca em dados tirados de computadores infectados.", seguida do SHA-256 da lista.
 - **Outra lista, mais de uma, ou alguma execução sem SHA:** a linha diz que alguns sites ficam fora por uma lista própria do app, lista os SHA-256 registrados e avisa quando alguma busca não registrou a lista.
-- **Nenhum SHA registrado:** "nenhuma nos registros do dataset. Alguns sites ficam fora da consulta, por uma lista própria do app." É o texto que o relatório usa hoje.
+- **Nenhum SHA registrado:** "nenhuma nos registros do dataset. Alguns sites ficam fora da consulta, por uma lista própria do app." É o texto de relatórios com execuções antigas, abertas antes de o app registrar a lista.
 
 A pesquisa entende que código que só lê o arquivo não é "adaptação", mas marca isso como UNVERIFIED e não é parecer jurídico. Para um app pessoal que não é distribuído, talvez nem haja "compartilhamento" no sentido da licença. Atribuímos assim mesmo: custa pouco, e relatórios podem sair da máquina.
 

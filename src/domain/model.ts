@@ -2,7 +2,11 @@
  * Domain model: row types mirroring the schema plus the controlled
  * vocabularies (entity types, statuses, relation types, attribute props).
  */
+import type { AgentRunStatus } from "@/repo/agent";
+import type { ApprovalStatus } from "@/repo/approvals";
 import type { Origin, ReviewState } from "@/repo/core";
+import type { ReportStatus } from "@/repo/reports";
+import type { RunStatus, Triage } from "@/repo/tools";
 
 // ------------------------------------------------------------------ vocabularies
 
@@ -461,6 +465,45 @@ export const JUDGEMENT_LABEL: Record<Judgement, string> = {
   positive: "Mesma identidade",
   negative: "Identidades diferentes",
   unsure: "Inconclusivo",
+};
+
+// ------------------------------------------------------------------ agent, tools and reports
+
+/** Status words shared by the screens and the audit trail. */
+export const AGENT_RUN_STATUS_LABEL: Record<AgentRunStatus, string> = {
+  running: "Em andamento",
+  waiting_approval: "Esperando aprovação",
+  completed: "Concluída",
+  failed: "Falhou",
+  cancelled: "Cancelada",
+  limit_reached: "Limite atingido",
+};
+
+export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = {
+  pending: "Pendente",
+  approved: "Aprovado",
+  rejected: "Rejeitado",
+  expired: "Expirado",
+};
+
+export const TOOL_RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  queued: "Na fila",
+  running: "Em andamento",
+  completed: "Concluída",
+  failed: "Falhou",
+  cancelled: "Interrompida",
+};
+
+/** What a person made of one answer of a tool run. */
+export const TRIAGE_LABEL: Record<Triage, string> = {
+  new: "Por triar",
+  accepted: "Aceito",
+  dismissed: "Descartado",
+};
+
+export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
+  draft: "Rascunho",
+  final: "Final",
 };
 
 /** Who wrote a row, for people to read. */

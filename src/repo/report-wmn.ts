@@ -23,6 +23,32 @@ export async function wmnEvidence(db: SqlDriver, ids: Iterable<string>): Promise
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * The WhatsMyName runs behind evidence: the run that collected it, or one it
+ * derives from, and the run whose result points to it.
+ */
+export async function wmnEvidenceRuns(db: SqlDriver, ids: Iterable<string>): Promise<Set<string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Set();
+  const rows = await db.select<{ id: string }>(
+    `WITH RECURSIVE chain(id) AS (
+       SELECT id FROM evidence WHERE id IN (${marks(unique)})
+       UNION
+       SELECT ev.derived_from FROM chain JOIN evidence ev ON ev.id = chain.id
+       WHERE ev.derived_from IS NOT NULL
+     )
+     SELECT t.id FROM chain
+       JOIN evidence ev ON ev.id = chain.id AND ev.origin = 'tool'
+       JOIN tool_run t ON t.id = ev.origin_ref AND t.tool = 'wmn'
+     UNION
+     SELECT t.id FROM chain
+       JOIN tool_result r ON r.evidence_id = chain.id
+       JOIN tool_run t ON t.id = r.run_id AND t.tool = 'wmn'`,
+    unique,
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function wmnRunIds(db: SqlDriver): Promise<Set<string>> {
   const rows = await db.select<{ id: string }>("SELECT id FROM tool_run WHERE tool = 'wmn'");
   return new Set(rows.map((r) => r.id));

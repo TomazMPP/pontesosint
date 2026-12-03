@@ -15,7 +15,7 @@ import {
   type StatementBase,
   type Status,
 } from "@/domain/model";
-import { WMN_ATTRIBUTION } from "@/domain/report/attribution";
+import { wmnAttribution } from "@/domain/report/attribution";
 import {
   CONFIDENCE_LABEL,
   EVIDENCE_COLUMN_LABEL,
@@ -51,7 +51,8 @@ import {
 } from "@/domain/report/ir";
 import type { Origin, ReviewState } from "./core";
 import { acceptedSections, loadReportData, statementKey, type ReportData, type SourcedEvidence } from "./report-data";
-import { fromRun, wmnEvidence, wmnRunIds } from "./report-wmn";
+import { fromRun, wmnEvidence, wmnEvidenceRuns, wmnRunIds } from "./report-wmn";
+import { wmnOverrides } from "./tools";
 
 /**
  * Origin in the running text of a report, in lower case. The screens' words,
@@ -502,7 +503,12 @@ export async function resolveReport(db: SqlDriver, doc: ReportDoc, options: Reso
   const cited = [...scope.numbers.keys()];
   const wmn = await wmnEvidence(db, cited);
   const runs = await wmnRunIds(db);
-  const usesWmn = wmn.size > 0 || shownRows(data).some((row) => fromRun(row, runs));
+  const wrote = shownRows(data).flatMap((row) => (fromRun(row, runs) && row.origin_ref ? [row.origin_ref] : []));
+  // The attribution names the overrides each run it reaches recorded.
+  const attributions =
+    wmn.size > 0 || wrote.length > 0
+      ? [wmnAttribution(await wmnOverrides(db, [...(await wmnEvidenceRuns(db, wmn)), ...wrote]))]
+      : [];
   return {
     schemaVersion: 1,
     reportId: options.reportId,
@@ -515,7 +521,7 @@ export async function resolveReport(db: SqlDriver, doc: ReportDoc, options: Reso
     tlp: tlp ?? null,
     sections: irSections,
     sources: cited.map((id, i) => source(scope, id, i + 1, wmn)),
-    attributions: usesWmn ? [WMN_ATTRIBUTION] : [],
+    attributions,
   };
 }
 

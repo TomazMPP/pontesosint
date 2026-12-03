@@ -4,11 +4,12 @@ import { Link, useNavigate } from "react-router";
 import { toolRunHref } from "@/app/links";
 import { useDb } from "@/app/query";
 import { DataTable, type Column } from "@/components/domain/data-table";
+import { TOOL_RUN_STATUS_LABEL } from "@/domain/model";
 import { formatDateTime } from "@/lib/utils";
 import { INVESTIGATION_TABLES, listInvestigations } from "@/repo/investigations";
 import type { ToolRun } from "@/repo/tools";
 import { RunStatusMark } from "./marks";
-import { askedSites, RUN_STATUS_LABEL, uncertainSites } from "./results";
+import { askedSites, uncertainSites } from "./results";
 import { useWidthStep } from "./use-width-step";
 
 const rowKey = (run: ToolRun) => run.id;
@@ -32,7 +33,7 @@ function columnsFor(step: number, titles: ReadonlyMap<string, string>): Column<T
   const status: Column<ToolRun> = {
     id: "status",
     header: "Situação",
-    sort: (r) => RUN_STATUS_LABEL[r.status],
+    sort: (r) => TOOL_RUN_STATUS_LABEL[r.status],
     cell: (r) => <RunStatusMark status={r.status} />,
   };
   const number = (id: string, header: string, value: (r: ToolRun) => number): Column<ToolRun> => ({

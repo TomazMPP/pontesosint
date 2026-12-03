@@ -1,16 +1,11 @@
 /** Labels and short lines of the agent screens. */
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
-import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, ToolCallStatus } from "@/repo/agent";
-import type { ApprovalPayload, ApprovalStatus } from "@/repo/approvals";
+import type { AgentEgress, AgentRun, AgentStep, ToolCallStatus } from "@/repo/agent";
+import type { ApprovalPayload } from "@/repo/approvals";
+import { AGENT_RUN_STATUS_LABEL, APPROVAL_STATUS_LABEL } from "@/domain/model";
 
-export const RUN_STATUS: Record<AgentRunStatus, string> = {
-  running: "Em andamento",
-  waiting_approval: "Esperando aprovação",
-  completed: "Concluída",
-  failed: "Falhou",
-  cancelled: "Cancelada",
-  limit_reached: "Limite atingido",
-};
+/** Shared with the audit trail. */
+export const RUN_STATUS = AGENT_RUN_STATUS_LABEL;
 
 export const CALL_STATUS: Record<ToolCallStatus, string> = {
   running: "Em andamento",
@@ -20,12 +15,8 @@ export const CALL_STATUS: Record<ToolCallStatus, string> = {
   awaiting_approval: "Esperando aprovação",
 };
 
-export const APPROVAL_STATUS: Record<ApprovalStatus, string> = {
-  pending: "Pendente",
-  approved: "Aprovado",
-  rejected: "Rejeitado",
-  expired: "Expirado",
-};
+/** Shared with the audit trail. */
+export const APPROVAL_STATUS = APPROVAL_STATUS_LABEL;
 
 export const CLASS_LABEL: Record<PermissionClass, string> = {
   R0: "Lê a base",

@@ -1,5 +1,7 @@
 /** A picture of the canvas into a draft report of the same investigation, which the person chooses. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { openReportsOf } from "@/app/open-reports";
 import { useDb } from "@/app/query";
 import { listReports, REPORT_TABLES } from "@/repo/reports";
 import { Button } from "@/components/ui/button";
@@ -44,8 +46,18 @@ export function ReportDialog({
   const [caption, setCaption] = useState(canvasName);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const navigate = useNavigate();
   // With one draft there is nothing to choose; a draft that went away is not chosen.
   const report = drafts.length === 1 ? drafts[0] : drafts.find((r) => r.id === chosen);
+
+  // The person may close the dialog while the picture is still being made.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   const submit = async () => {
     if (!report) return;
@@ -54,12 +66,21 @@ export function ReportDialog({
     try {
       await onInsert(report.id, caption.trim());
       toast.show("Imagem inserida no relatório", report.title);
-      onClose();
+      // Closed already: another dialog may be open now.
+      if (!closed.current) onClose();
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      // Nothing on screen would say it any more.
+      if (closed.current) toast.error("Não foi possível inserir a imagem no relatório", e);
+      else setProblem(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const toReports = () => {
+    onClose();
+    // Relatórios shows the active case; this canvas's case may not be it.
+    openReportsOf(investigationId, navigate);
   };
 
   let body;
@@ -67,9 +88,14 @@ export function ReportDialog({
   else if (!reports) body = <Spinner />;
   else if (drafts.length === 0) {
     body = (
-      <p className="text-sm text-muted-foreground">
-        Esta investigação não tem relatório em rascunho. Crie um em Relatórios e volte aqui.
-      </p>
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-sm text-muted-foreground">
+          {reports.length === 0
+            ? "Esta investigação ainda não tem relatório. Em Relatórios, crie um com Novo relatório e volte aqui."
+            : "Os relatórios desta investigação estão finalizados. Em Relatórios, abra um e use Nova revisão, ou crie um com Novo relatório."}
+        </p>
+        <Button onClick={toReports}>Ir para Relatórios</Button>
+      </div>
     );
   } else {
     body = (

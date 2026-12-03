@@ -3,7 +3,7 @@ import { Bot, Check, ChevronsUpDown, Globe2, Moon, PanelLeft, Plus, Search, Sun 
 import { useUi } from "@/app/store";
 import { useDb } from "@/app/query";
 import { listInvestigations, INVESTIGATION_TABLES } from "@/repo/investigations";
-import { pendingCounts, REVIEW_TABLES } from "@/repo/review";
+import { BADGE_TABLES, reviewBadgeCount } from "@/features/review/approvals";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +17,7 @@ import { Kbd } from "@/components/ui/misc";
 import { cn, modKey } from "@/lib/utils";
 
 const MOD = modKey();
-import { NAV, NAV_FOOTER, type NavItem } from "./nav";
+import { NAV, NAV_FOOTER, navName, type NavItem } from "./nav";
 
 function InvestigationSwitcher({ collapsed }: { collapsed: boolean }) {
   const navigate = useNavigate();
@@ -89,7 +89,7 @@ function NavRow({ item, collapsed, badge }: { item: NavItem; collapsed: boolean;
   const link = (
     <NavLink
       to={item.to}
-      aria-label={collapsed ? (badge ? `${item.label} ${badge}` : item.label) : undefined}
+      aria-label={collapsed || badge ? navName(item.label, badge) : undefined}
       className={({ isActive }) =>
         cn(
           "relative flex h-7 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground outline-none",
@@ -103,6 +103,7 @@ function NavRow({ item, collapsed, badge }: { item: NavItem; collapsed: boolean;
       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
       {!!badge && (
         <span
+          aria-hidden
           className={cn(
             "tabular rounded-full bg-foreground px-1.5 text-[10px] leading-4 font-semibold text-background",
             collapsed && "absolute -top-0.5 -right-0.5 px-1",
@@ -130,7 +131,7 @@ export function Sidebar() {
   const setTheme = useUi((s) => s.setTheme);
   const rightPanel = useUi((s) => s.rightPanel);
   const toggleRightPanel = useUi((s) => s.toggleRightPanel);
-  const { data: pending } = useDb(["review", "counts"], pendingCounts, REVIEW_TABLES);
+  const { data: waiting } = useDb(["review", "badge"], reviewBadgeCount, BADGE_TABLES);
 
   return (
     <aside
@@ -182,7 +183,7 @@ export function Sidebar() {
 
       <nav className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 py-1">
         {NAV.map((item) => (
-          <NavRow key={item.to} item={item} collapsed={collapsed} badge={item.to === "/review" ? pending?.total : undefined} />
+          <NavRow key={item.to} item={item} collapsed={collapsed} badge={item.to === "/review" ? waiting : undefined} />
         ))}
       </nav>
 

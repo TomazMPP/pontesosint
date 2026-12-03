@@ -42,8 +42,9 @@ export interface WmnInput {
   categories: string[] | null;
   nsfw: boolean;
   /**
-   * SHA-256 of the `wmn-overrides.json` the scan used. Written when the run
-   * closes, once Rust has read the rest; absent in runs that did not say it.
+   * SHA-256 of the `wmn-overrides.json` that `wmnInfo` gave when the run was
+   * opened. Rust refuses the run when its own differs. Absent in runs that
+   * did not say it; older runs got it only when they closed.
    */
   overridesSha?: string;
 }
@@ -162,13 +163,19 @@ export async function startWmnRun(ctx: Ctx, input: NewWmnRun): Promise<ToolRun> 
   const username = input.username.trim();
   const problem = usernameProblem(username);
   if (problem) throw new Error(problem);
+  const sha = input.info.overridesSha;
   const now = nowIso();
   const row: ToolRun = {
     id: newId(),
     tool: "wmn",
     tool_version: input.info.version,
     dataset_sha: input.info.datasetSha,
-    input: { username, categories: input.categories ?? null, nsfw: input.nsfw ?? false },
+    input: {
+      username,
+      categories: input.categories ?? null,
+      nsfw: input.nsfw ?? false,
+      ...(sha && SHA256.test(sha) ? { overridesSha: sha } : {}),
+    },
     investigation_id: input.investigationId ?? null,
     status: "running",
     initiated_by: ctx.actor,
@@ -190,11 +197,12 @@ export async function startWmnRun(ctx: Ctx, input: NewWmnRun): Promise<ToolRun> 
 }
 
 /**
- * Closes the run. `overridesSha` joins its input only now: Rust no longer
- * reads the input of a run that is not `running`.
+ * Closes the run. `overridesSha` joins its input only when the run was opened
+ * without one: the one written at the start is what Rust checked.
  */
 function closeStmts(ctx: Ctx, run: ToolRun, values: Record<string, SqlParam>, overridesSha?: string): Statement[] {
-  const input = overridesSha && SHA256.test(overridesSha) ? { input: JSON.stringify({ ...run.input, overridesSha }) } : {};
+  const late = !run.input.overridesSha && overridesSha && SHA256.test(overridesSha);
+  const input = late ? { input: JSON.stringify({ ...run.input, overridesSha }) } : {};
   const after = { finished_at: nowIso(), ...values, ...input };
   return [
     updateStmt("tool_run", { id: run.id }, after),

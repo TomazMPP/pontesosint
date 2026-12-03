@@ -35,3 +35,9 @@ export const NAV_FOOTER: NavItem[] = [
   { to: "/search", label: "Busca", icon: Search, chord: "g b" },
   { to: "/settings", label: "Configurações", icon: Settings, chord: "g s" },
 ];
+
+/** The name a row is read by: with a count, the full number, not the "99+" of the pill. */
+export function navName(label: string, badge: number | undefined): string {
+  if (!badge) return label;
+  return `${label}, ${badge} ${badge === 1 ? "pendente" : "pendentes"}`;
+}

@@ -4,6 +4,7 @@
  * Writes go through the real repositories, so audit, review states and the
  * agent guards behave exactly as in the app.
  */
+import { WMN_OVERRIDES } from "@/domain/report/attribution";
 import { WMN_DATASET } from "@/domain/wmn-dataset";
 import type { Outcome, WmnObservation } from "@/lib/ipc";
 import { nowIso } from "@/lib/utils";
@@ -61,7 +62,7 @@ async function seedToolRun(user: Ctx, investigationId: string): Promise<void> {
   const run = await startWmnRun(user, {
     username,
     investigationId,
-    info: { version: "0.1.0", datasetSha: WMN_DATASET.sha256 },
+    info: { version: "0.1.0", datasetSha: WMN_DATASET.sha256, overridesSha: WMN_OVERRIDES.sha256 },
   });
   const manifest = JSON.stringify(observations);
   await recordWmnRun(user.db, run.id, observations, {
