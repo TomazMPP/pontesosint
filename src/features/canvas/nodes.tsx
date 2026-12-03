@@ -69,26 +69,20 @@ function Dot({ selected, mark }: { selected?: boolean; mark: boolean }) {
 }
 
 /**
- * The name of a node: a long name is cut short before the platform of an
- * account is. A platform outside the known list can be long, so it keeps at
- * most three quarters of the line and the name stays in sight.
+ * The name has the first line to itself and the platform of an account goes
+ * on the line below, so neither cuts the other short: on one line a chip
+ * showed "@… (Mastodon)", and two handles on different sites must read apart.
  */
-function Title({ view, className }: { view: CanvasNodeView; className: string }) {
-  const [name, platform] = nodeTitleParts(view);
-  return (
-    <p className={cn("flex min-w-0 gap-1", className)}>
-      <span className="truncate">{name}</span>
-      {platform && <span className="max-w-[75%] shrink-0 truncate">{platform}</span>}
-    </p>
-  );
-}
-
 function Chip({ view, selected, mark }: { view: CanvasNodeView; selected?: boolean; mark: boolean }) {
   const Icon = iconOf(view);
+  const [name, platform] = nodeTitleParts(view);
   return (
     <div className={cn(surface(selected, mark), "flex items-center gap-2 border-l-4 border-(--node) px-3")}>
       <Icon aria-hidden className="size-5 shrink-0 text-(--node)" />
-      <Title view={view} className="text-lg font-medium" />
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="truncate text-lg font-medium">{name}</p>
+        {platform && <p className="truncate text-base text-muted-foreground">{platform}</p>}
+      </div>
     </div>
   );
 }
@@ -152,14 +146,16 @@ function EntityCardView({ id, data, selected }: Pick<Props, "id" | "data" | "sel
   const Icon = iconOf(view);
   const neighbors = view.entity?.neighbors ?? 0;
   const deleted = isDeleted(view);
+  const [name, platform] = nodeTitleParts(view);
   return (
     <>
       <div className={cn(surface(selected, data.mark), "flex items-center gap-2 border-l-3 border-(--node) pr-2 pl-2.5")}>
         <Icon aria-hidden className="size-4 shrink-0 text-(--node)" />
         <div className="min-w-0 flex-1">
-          <Title view={view} className="text-sm font-medium" />
+          <p className="truncate text-sm font-medium">{name}</p>
           <p className="truncate text-2xs text-muted-foreground">
             {deleted ? "Entidade excluída" : nodeKindLabel(view)}
+            {platform && ` ${platform}`}
             {view.entity && !view.entity.member && !deleted && " · fora da investigação"}
           </p>
         </div>

@@ -75,8 +75,9 @@ export function nodeTitle(n: CanvasNodeView): string {
 }
 
 /**
- * The title in two parts for a narrow card: the name may be cut short, the
- * platform of an account may not, or two equal handles would read the same.
+ * The title in two parts for a narrow card: the card shows the platform of
+ * an account on its own line, so a long name cannot push it out of sight and
+ * two equal handles still read apart.
  */
 export function nodeTitleParts(n: CanvasNodeView): [name: string, platform: string | null] {
   const title = nodeTitle(n);
