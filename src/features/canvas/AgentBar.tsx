@@ -42,10 +42,13 @@ export function useAgentLayer(session: CanvasSession, commands: CanvasCommands) 
           setHighlight({ nodeIds, relationIds, ttlMs });
         } else {
           const { nodeIds } = e.command;
-          // The same batch may have moved them: look after the canvas is read again.
-          void queryClient
-            .invalidateQueries({ queryKey: ["canvas", bus.canvasId] })
-            .then(() => requestAnimationFrame(() => commands.focusNodes(nodeIds)));
+          // The same batch may have added or moved them: frame them where the
+          // canvas, read again, puts them, once React Flow shows them there.
+          const queryKey = ["canvas", bus.canvasId];
+          void queryClient.invalidateQueries({ queryKey }).then(() => {
+            const data = queryClient.getQueryData<CanvasData>(queryKey);
+            if (data) commands.focusWhenPlaced(nodeIds, data);
+          });
         }
       }),
     [bus, commands],
