@@ -268,7 +268,7 @@ describe("runTainted", () => {
       user,
       [
         insertStmt("agent_session", { id: "s1", title: "S", provider: "anthropic", model: "m", created_at: T, updated_at: T }),
-        insertStmt("agent_run", { ...run, id: "outside", tainted: 1 }),
+        insertStmt("agent_run", { ...run, id: "outside", status: "completed", tainted: 1 }),
         insertStmt("agent_run", { ...run, id: "inside" }),
       ],
       ["agent_run"],
