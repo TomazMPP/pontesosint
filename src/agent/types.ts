@@ -270,16 +270,21 @@ export function requestTool<S extends z.ZodType>(def: RequestTool<S>): ToolDef {
 // ------------------------------------------------------------------ budget and plan
 
 /**
- * Stored in `agent_run.budget`. The Rust side reads `steps` and `networkCalls`
- * and enforces them again.
+ * Stored in `agent_run.budget`. The loop (`drive.ts`) enforces `steps`,
+ * `minutes`, `tokens` and `costMicroUsd` between answers. The Rust side
+ * (`egress.rs`) reads only `steps` and `networkCalls`, before each request
+ * leaves: `networkCalls` is enforced there alone, and `steps` again by
+ * counting the run's model requests, a request sent again included.
  */
 export interface Budget {
   steps: number;
+  /** Each search and each page fetch, redirects included; a username scan counts once. */
   networkCalls: number;
   minutes: number;
   /** Input and output tokens of the run. Empty means no ceiling. */
   tokens?: number;
   costMicroUsd?: number;
+  /** Not a limit: after outside content, a network call whose checks all pass needs no approval. */
   autoNetwork?: boolean;
 }
 
