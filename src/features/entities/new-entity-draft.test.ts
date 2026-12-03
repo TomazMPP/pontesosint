@@ -32,6 +32,13 @@ describe("accountFromUrl", () => {
     expect(accountFromUrl("https://discord.com/users/42")).toMatchObject({ platform: "discord", platform_id: "42" });
   });
 
+  it("names an account known only by its id after the id", () => {
+    const d = account("https://discord.com/users/42");
+    expect(draftLabel(d)).toBe("#42");
+    expect(draftKey(d)).toBe("account:discord#42");
+    expect(draftLabel(account("https://discord.com/users/42", { display_name: "Ana" }))).toBe("Ana");
+  });
+
   it("ignores posts, pages of the site, other sites and broken text", () => {
     expect(accountFromUrl("https://www.instagram.com/p/Cxyz/")).toBeNull();
     expect(accountFromUrl("https://github.com/anadev/repo")).toBeNull();

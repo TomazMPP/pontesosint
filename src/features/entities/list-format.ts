@@ -18,7 +18,7 @@ export function identifyingData(e: Pick<Entity, "type" | "label" | "data">): str
   switch (e.type) {
     case "account": {
       const handle = data.handle && normalizeHandle(data.handle) !== normalizeHandle(label) ? `@${data.handle}` : "";
-      const id = data.platform_id ? `#${data.platform_id}` : "";
+      const id = data.platform_id && `#${data.platform_id}` !== label ? `#${data.platform_id}` : "";
       return [data.platform && platformLabel(data.platform), handle, id].filter(Boolean).join(" · ");
     }
     case "email":

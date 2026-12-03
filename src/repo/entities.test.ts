@@ -157,7 +157,7 @@ describe("deleting and restoring many", () => {
 
 describe("keys of a record", () => {
   const account = (data: Record<string, string>) =>
-    createEntity(user, { type: "account", label: data.handle ?? "Conta", data: { platform: "x", ...data } });
+    createEntity(user, { type: "account", label: data.handle, data: { platform: "x", ...data } });
   const keysOf = async (id: string) =>
     (await db.select<{ key: string }>("SELECT key FROM entity_key WHERE entity_id = ? ORDER BY key", [id])).map((r) => r.key);
 

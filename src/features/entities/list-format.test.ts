@@ -10,6 +10,7 @@ describe("identifyingData", () => {
     expect(of("account", "@anadev", { platform: "x", handle: "AnaDev", platform_id: "42" })).toBe("X · #42");
     expect(of("account", "Ana Dev", { platform: "x", handle: "anadev" })).toBe("X · @anadev");
     expect(of("account", "@anadev", { platform: "koo", handle: "anadev" })).toBe("koo");
+    expect(of("account", "#42", { platform: "discord", platform_id: "42" })).toBe("Discord");
   });
 
   it("shows the value of a selector only when the label differs from it", () => {

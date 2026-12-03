@@ -121,9 +121,13 @@ export function defaultLabel(type: EntityType, data: EntityData, fallback = ""):
       return data.name ? normalizeDomain(data.name) : fallback;
     case "url":
       return data.url ? String(data.url).trim() : fallback;
-    case "account":
+    case "account": {
       if (data.handle) return `@${normalizeHandle(data.handle)}`;
-      return data.display_name ?? fallback;
+      if (data.display_name) return data.display_name;
+      // An account known only by its id, as on a Discord profile address.
+      const id = data.platform_id == null ? "" : String(data.platform_id).trim();
+      return id ? `#${id}` : fallback;
+    }
     default:
       return fallback;
   }
