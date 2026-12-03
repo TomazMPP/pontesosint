@@ -118,6 +118,18 @@ describe("citedTarget", () => {
     expect(citedTarget(use({ target_type: "match", target_label: "Ana", other_label: "Bia" })).label).toBe("Ana e Bia");
   });
 
+  it("names an account with its platform", () => {
+    const gh = { owner_label: "@ana", owner_type: "account", owner_platform: "github" } as const;
+    const rd = { other_label: "@ana", other_type: "account", other_platform: "reddit" } as const;
+    const label = (patch: Partial<CitationUse>) => citedTarget(use(patch)).label;
+    expect(label({ target_type: "entity", target_label: "@ana", ...gh })).toBe("@ana (GitHub)");
+    expect(label({ target_type: "match", target_label: "@ana", ...gh, ...rd })).toBe("@ana (GitHub) e @ana (Reddit)");
+    expect(label({ target_type: "relation", prop: "owns_account", ...rd })).toBe("Ana possui a conta @ana (Reddit)");
+    expect(label({ target_type: "attribute", prop: "display_name", target_label: "Ana", ...gh })).toMatch(
+      /^@ana \(GitHub\) · .+: Ana$/,
+    );
+  });
+
   it("has no link when the target is gone or has no investigation", () => {
     expect(citedTarget(use({ target_type: "attribute", target_label: null }))).toEqual({
       label: "Registro removido",

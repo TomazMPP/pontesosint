@@ -6,7 +6,17 @@
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { normalizeDomain } from "@/domain/normalize";
-import type { AuditEntry, Citation, CitationTarget, Evidence, EvidenceKind, Source, Stance, Status } from "@/domain/model";
+import type {
+  AuditEntry,
+  Citation,
+  CitationTarget,
+  EntityType,
+  Evidence,
+  EvidenceKind,
+  Source,
+  Stance,
+  Status,
+} from "@/domain/model";
 import {
   assertEditable,
   assertHuman,
@@ -16,10 +26,12 @@ import {
   deleteStmt,
   insertStmt,
   mustGet,
+  nameData,
   newId,
   one,
   originOf,
   originRef,
+  platformSql,
   updateStmt,
   type Ctx,
 } from "./core";
@@ -315,11 +327,14 @@ export async function unlinkEvidenceEntity(ctx: Ctx, evidenceId: string, entityI
 }
 
 export async function evidenceEntities(db: SqlDriver, evidenceId: string) {
-  return db.select<{ id: string; label: string; type: string }>(
-    `SELECT e.id, e.label, e.type FROM evidence_entity ee JOIN entity e ON e.id = ee.entity_id
+  const rows = await db.select<{ id: string; label: string; type: EntityType; platform: unknown }>(
+    `SELECT e.id, e.label, e.type, ${platformSql("e")} AS platform
+     FROM evidence_entity ee JOIN entity e ON e.id = ee.entity_id
      WHERE ee.evidence_id = ? AND e.deleted_at IS NULL ORDER BY e.label`,
     [evidenceId],
   );
+  // `data` is what the on-screen name needs (entityName): the platform of an account.
+  return rows.map(({ platform, ...e }) => ({ ...e, data: nameData(platform) }));
 }
 
 // ------------------------------------------------------------------ citations
@@ -397,8 +412,13 @@ export interface CitationUse extends Citation {
   /** The entity (attribute, relation, entity, match) or investigation (note) to open. */
   owner_id: string | null;
   owner_label: string | null;
+  /** Type and platform of an owner that is an entity, for its on-screen name (entityName). */
+  owner_type: EntityType | null;
+  owner_platform: string | null;
   /** The other end of a relation or of a match. */
   other_label: string | null;
+  other_type: EntityType | null;
+  other_platform: string | null;
   retracted_at: string | null;
   /** Epistemic status, for attributes and relations. */
   status: Status | null;
@@ -412,7 +432,11 @@ export async function citationsOfEvidence(db: SqlDriver, evidenceId: string): Pr
             coalesce(a.prop, r.type) AS prop,
             coalesce(a.entity_id, r.source_id, n.investigation_id, e.id, m.a_id) AS owner_id,
             coalesce(ao.label, rs.label, i.title, e.label, ma.label) AS owner_label,
+            coalesce(ao.type, rs.type, e.type, ma.type) AS owner_type,
+            coalesce(${["ao", "rs", "e", "ma"].map(platformSql).join(", ")}) AS owner_platform,
             coalesce(rt.label, mb.label) AS other_label,
+            coalesce(rt.type, mb.type) AS other_type,
+            coalesce(${platformSql("rt")}, ${platformSql("mb")}) AS other_platform,
             coalesce(a.retracted_at, r.retracted_at) AS retracted_at,
             coalesce(a.status, r.status) AS status
      FROM citation c

@@ -9,6 +9,7 @@ import {
   createEvidence,
   deleteEvidence,
   evidenceByHash,
+  evidenceEntities,
   evidenceHistory,
   getEvidence,
   linkEvidenceEntity,
@@ -114,6 +115,32 @@ describe("citationsOfEvidence", () => {
     expect(of("entity")).toMatchObject({ target_label: "Bia", owner_id: bia.id });
     expect(of("match")).toMatchObject({ target_label: a.label, owner_id: a.id, other_label: b.label });
     expect(uses.find((u) => u.target_id === "gone")).toMatchObject({ target_label: null, owner_id: null });
+  });
+
+  it("gives what the names of accounts need: type and platform", async () => {
+    const ana = await person("Ana");
+    const gh = (await createEntity(user, { type: "account", data: { platform: "github", handle: "ana_exemplo" } })).entity;
+    const ev = await evidence("Página");
+    const rel = await addRelation(user, { sourceId: ana.id, targetId: gh.id, type: "owns_account" });
+    const attr = await addAttribute(user, { entityId: gh.id, prop: "display_name", value: "Ana" });
+    await linkEvidenceEntity(user, ev.id, gh.id);
+    await cite(user, { evidenceId: ev.id, targetType: "relation", targetId: rel.id });
+    await cite(user, { evidenceId: ev.id, targetType: "attribute", targetId: attr.id });
+
+    const uses = await citationsOfEvidence(db, ev.id);
+    expect(uses.find((u) => u.target_type === "relation")).toMatchObject({
+      owner_type: "person",
+      owner_platform: null,
+      other_type: "account",
+      other_platform: "github",
+    });
+    expect(uses.find((u) => u.target_type === "attribute")).toMatchObject({
+      owner_type: "account",
+      owner_platform: "github",
+    });
+    expect(await evidenceEntities(db, ev.id)).toEqual([
+      { id: gh.id, label: "@ana_exemplo", type: "account", data: { platform: "github" } },
+    ]);
   });
 
   it("tells a retracted statement apart", async () => {

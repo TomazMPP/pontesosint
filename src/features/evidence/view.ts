@@ -1,5 +1,5 @@
 /** Pure rules of the evidence screens: what can be previewed, how values read, where a citation leads. */
-import { propLabel, relationLabel, type EvidenceKind } from "@/domain/model";
+import { entityName, propLabel, relationLabel, type EvidenceKind } from "@/domain/model";
 import { normalizeText } from "@/domain/normalize";
 import type { CitationUse, EvidenceView } from "@/repo/evidence";
 import { entityHref, investigationHref } from "@/app/links";
@@ -103,19 +103,27 @@ export interface CitedTarget {
   href: string | null;
 }
 
+/** An entity by its on-screen name: an account says its platform. Other owners keep their label. */
+function named(label: string | null, type: string | null | undefined, platform: string | null | undefined): string {
+  if (label == null) return "";
+  return type ? entityName({ type, label, data: { platform } }) : label;
+}
+
 /** The sentence and the link for one place where an evidence is cited. */
 export function citedTarget(use: CitationUse): CitedTarget {
   if (use.target_label == null) return { label: "Registro removido", href: null };
   const owner = use.owner_id;
+  const ownerName = named(use.owner_label, use.owner_type, use.owner_platform);
+  const otherName = named(use.other_label, use.other_type, use.other_platform);
   switch (use.target_type) {
     case "attribute":
       return {
-        label: `${use.owner_label} · ${propLabel(use.prop ?? "")}: ${attributeText({ prop: use.prop ?? "", value: use.target_label })}`,
+        label: `${ownerName} · ${propLabel(use.prop ?? "")}: ${attributeText({ prop: use.prop ?? "", value: use.target_label })}`,
         href: owner && entityHref(owner),
       };
     case "relation":
       return {
-        label: `${use.owner_label} ${relationLabel(use.prop ?? "")} ${use.other_label}`,
+        label: `${ownerName} ${relationLabel(use.prop ?? "")} ${otherName}`,
         href: owner && entityHref(owner),
       };
     case "note":
@@ -124,8 +132,8 @@ export function citedTarget(use: CitationUse): CitedTarget {
         href: owner && `${investigationHref(owner)}?tab=notes&note=${encodeURIComponent(use.target_id)}`,
       };
     case "match":
-      return { label: `${use.target_label} e ${use.other_label}`, href: owner && entityHref(owner) };
+      return { label: `${ownerName} e ${otherName}`, href: owner && entityHref(owner) };
     default:
-      return { label: use.target_label, href: owner && entityHref(owner) };
+      return { label: named(use.target_label, use.owner_type, use.owner_platform), href: owner && entityHref(owner) };
   }
 }

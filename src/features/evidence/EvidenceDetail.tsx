@@ -5,11 +5,11 @@ import { Download, FolderPlus, MoreHorizontal, Plus, Trash2, Unlink, X } from "l
 import { useAction, useDb } from "@/app/query";
 import {
   actorLabel,
+  entityName,
   EVIDENCE_KIND_LABEL,
   RELIABILITY,
   RELIABILITY_LABEL,
   STANCE_LABEL,
-  type EntityType,
   type Reliability,
 } from "@/domain/model";
 import {
@@ -300,14 +300,14 @@ function LinkedEntities({ evidence }: { evidence: EvidenceView }) {
           {data.map((e) => (
             <li key={e.id} className="flex min-h-7 items-center gap-1">
               <span className="flex min-w-0 flex-1">
-                <EntityChip id={e.id} type={e.type as EntityType} label={e.label} />
+                <EntityChip id={e.id} type={e.type} label={entityName(e)} />
               </span>
               {!locked && (
                 <Tip content="Desligar">
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Desligar ${e.label}`}
+                    aria-label={`Desligar ${entityName(e)}`}
                     disabled={unlink.isPending}
                     onClick={() => unlink.mutate(e.id)}
                   >
