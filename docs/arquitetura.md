@@ -1,6 +1,6 @@
 # Arquitetura
 
-Estado em 2026-12-02. Cada seção ou item traz um status:
+Estado em 2026-12-03. Cada seção ou item traz um status:
 
 - **implementado**: existe no código e tem teste ou foi conferido.
 - **parcial**: parte existe, parte falta (o texto diz qual).
@@ -140,31 +140,52 @@ Regras da fronteira:
   No `vault_export` o nome pode vir de texto de fora (título de página, URL,
   nome de usuário). O Rust lê as linhas de `evidence` daquele arquivo,
   inclusive as removidas (`save::stored`), e confere a extensão do nome com o
-  mime gravado. Se não combinar, ou se for uma extensão que o Windows executa
-  (`.exe`, `.hta`, `.lnk`, `.js`, Office com macro e as outras da lista
-  `EXECUTABLE`), acrescenta a extensão do mime (`vault::extension_for`) ou
-  `.bin`: uma página HTML com título `fatura.hta` sai como
-  `fatura.hta.html`. Bytes de tipo desconhecido (sem mime, ou
+  mime gravado (`save::export_extension`). Conteúdo ativo (página HTML, XML,
+  SVG e os outros tipos `+xml`, página salva MHTML, e-mail EML) só combina
+  com `.txt`, para abrir como texto e não rodar nada. Se não combinar, ou se
+  for uma extensão que o Windows executa (`.exe`, `.hta`, `.lnk`, `.js`,
+  Office com macro e as outras da lista `EXECUTABLE`), acrescenta a extensão
+  que cabe (`save::fitting_extension`) ou `.bin`: uma página HTML com título
+  `fatura.hta` sai como `fatura.hta.txt`, e uma com título `perfil.html`
+  como `perfil.html.txt`. Bytes de tipo desconhecido (sem mime, ou
   `application/octet-stream`) só combinam com `.bin`, porque a lista do que o
   Windows executa nunca é completa: `acesso.rdp` sai como `acesso.rdp.bin`.
-  A exceção é o arquivo que a pessoa importou (soltou na
-  janela ou escolheu no diálogo, linha com `origin = 'user'`) com aquele
-  nome e sem mime que diga outra coisa: ele sai com o nome com que entrou,
-  mesmo executável, porque o mime dele veio do próprio nome. No webview,
-  `exportName` (`src/features/evidence/view.ts`) já sugere a extensão do mime
-  para o que não tem nome de arquivo; o Rust confere de novo.
+  A exceção é o arquivo que a pessoa importou (soltou na janela ou escolheu
+  no diálogo, linha com `origin = 'user'`) com aquele nome e sem mime que
+  diga outra coisa: ele sai com o nome com que entrou, mesmo executável ou
+  de conteúdo ativo, porque o mime dele veio do próprio nome. No webview,
+  `exportName` (`src/features/evidence/view.ts`) já sugere a extensão de
+  `exportExtension` para o que não tem nome de arquivo; o Rust confere de
+  novo. No Windows, o arquivo cujos bytes vieram de fora
+  (`save::from_outside`: alguma linha com `origin` diferente de `user`, ou
+  nenhuma linha) ganha a marca de origem: o fluxo `Zone.Identifier` com
+  `ZoneId=3` (`zone.rs`), como um download do navegador. A marca não leva
+  URL, e uma falha ao gravá-la vai para o log sem desfazer a exportação. A
+  exportação da investigação segue as mesmas regras. Decisão e limites no
+  ADR-015 de [decisoes.md](decisoes.md).
   Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
   `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
   ele só quantos chegaram e chama `vault_import_dropped`. Status:
   implementado.
 - `native_confirm` faz a pergunta num diálogo nativo. O texto pode trazer o
   que veio de fora (título de evidência, trecho de uma afirmação do agente,
-  nome de entidade, título de fonte), então o Rust escreve cada caractere de
-  controle ou invisível como `[U+XXXX]` antes de cortar no tamanho máximo:
-  um controle bidi não reordena a frase e nada some da vista. Quebras de
-  linha e tabulação ficam. Título, texto e botão passam por isso; a
-  restauração de backup faz o mesmo com a data e a versão lidas do
-  manifesto. Status: implementado.
+  nome de entidade, título de fonte), então o Rust escreve cada caractere
+  que ninguém vê como `[U+XXXX]`: um controle bidi não reordena a frase e
+  nada some da vista. A regra é a de `visible` em `src/agent/visible.ts`:
+  controles (menos quebra de linha e tabulação, que ficam), os invisíveis de
+  `save::invisible` e os outros caracteres de formatação (`format_char`: os
+  sinais árabes, siríacos e kaithi desenhados sobre os dígitos seguintes e
+  os controles de hieróglifos egípcios). Nomes de arquivo mantêm estes
+  últimos: `safe_name` não mudou. Um teste em `commands.rs` percorre todos
+  os pontos de código contra a tabela do que o TS esconde (`UNSEEN_IN_TS`),
+  e um teste em `src/lib/confirm.test.ts` lê essa tabela e confere `quote()`.
+  Título até 120 caracteres, texto até 4.000 e botão até 40, contados como
+  aparecem: o marcador conta inteiro. Título e botão guardam o começo. Um
+  texto mais longo guarda o começo e o fim, com `[…]` entre eles, para que o
+  aviso ou o lembrete do fim continue no diálogo. Nenhum corte parte um
+  marcador. Título, texto e botão passam por isso; a restauração de backup
+  mostra a data e a versão lidas do manifesto pelo mesmo `visible`. Status:
+  implementado.
 - O webview grava e apaga chaves, mas só lê se cada uma existe
   (`secret_status` devolve `{name, configured}`). `secrets::get` é só do Rust.
   Status: implementado.
@@ -254,8 +275,10 @@ src-tauri/
                            agent_egress
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
     save.rs                diálogo de salvar comum a export_save, vault_export
-                           e relatórios; limpa o nome e confere a extensão
-                           de um arquivo do cofre com o mime gravado
+                           e relatórios; limpa o nome, confere a extensão
+                           de um arquivo do cofre com o mime gravado (conteúdo
+                           ativo como .txt) e diz se os bytes vieram de fora
+    zone.rs                marca de origem (Zone.Identifier) no Windows
     export.rs              uma investigação como pasta aberta, com SHA256SUMS
     backup.rs              backup e restauração do banco e do cofre
     testing.rs             só nos testes: pasta de dados e servidores locais
@@ -264,6 +287,8 @@ src-tauri/
   migrations/0002 a 0008   travas, canvas, ferramentas, relatórios, agente e
                            busca em citações
   migrations/0009          uma execução aberta por sessão; contaminação permanente
+  migrations/0010          regras da sessão do agente: contaminação herdada e
+                           canvas e relatório fixos na sessão
   capabilities/default.json  o que a janela main pode chamar
   build.rs                 lista dos comandos do app (COMMANDS) para o ACL
   tauri.conf.json, Cargo.toml
@@ -489,7 +514,15 @@ Status: implementado.
 - A exportação de uma investigação (`export.rs`) leva as evidências dela, as
   exportações dos relatórios dela e as imagens que esses relatórios mostram,
   das versões também, e só de relatórios não apagados. Uma imagem que falta
-  no cofre entra na lista `missing` de `investigacao.json`.
+  no cofre entra na lista `missing` de `investigacao.json`. Cada evidência
+  sai como `arquivos/<sha256>.<ext>`, com a extensão do mime de todas as
+  linhas daquele arquivo (`save::fitting_extension`), nunca do nome:
+  conteúdo ativo sai como `.txt`, como no `vault_export`. No Windows, uma
+  evidência cujos bytes vieram de fora ganha a marca de origem depois de
+  conferido o hash. Relatórios e imagens são do app e só ganham a marca
+  quando uma linha de evidência com o mesmo hash veio de fora (um relatório
+  pode mostrar um PNG capturado). `investigacao.json` e `SHA256SUMS` nunca
+  são marcados (ADR-015 de [decisoes.md](decisoes.md)).
 - `content_text` de evidência é texto não confiável e nunca é renderizado
   como HTML.
 
@@ -664,13 +697,16 @@ Status: implementado.
 
 Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 
-| Comando | O que cobre | Resultado em 2026-12-02 |
+| Comando | O que cobre | Resultado esperado |
 |---|---|---|
-| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 1042 testes em 106 arquivos passaram |
-| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 924 kB |
-| `cargo test` | migrações (0010 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, registro da busca do agente, relatórios, backup, comandos e capability | 123 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
+| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo e todos os testes passam |
+| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o tamanho do chunk principal aparece na saída do Vite |
+| `cargo test` | migrações (0010 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, registro da busca do agente, relatórios, backup, exportação, marca de origem (só no Windows), comandos e capability | todos passam, menos `live_sites_answer`, ignorado porque usa a rede |
 | `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos |
 | `cargo build` | build script: gera as permissões dos comandos e valida a capability | ok |
+
+A tabela não guarda contagens de testes nem tamanhos: mudam a cada rodada. O
+resultado de uma rodada é a saída dos comandos.
 
 Para rodar o app: `pnpm tauri dev`. O Tauri chama `pnpm dev` antes
 (`beforeDevCommand`) e `pnpm build` antes do empacotamento
