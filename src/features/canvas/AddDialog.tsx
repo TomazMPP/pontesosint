@@ -107,7 +107,8 @@ function NoteChoice({
   const notes = data.filter((n) => !shown.has(n.id));
   if (notes.length === 0) return null;
   return (
-    <fieldset>
+    // A fieldset grows to its widest row unless told not to.
+    <fieldset className="min-w-0">
       <legend className="pb-1 text-xs font-medium text-muted-foreground">Notas desta investigação</legend>
       <div className="max-h-48 overflow-y-auto">
         {notes.map((n) => (
