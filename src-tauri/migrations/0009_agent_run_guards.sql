@@ -78,6 +78,9 @@ WHERE status IN ('running', 'waiting_approval');
 
 -- Taint only rises. A run inherits it from its session and passes it on, so
 -- clearing it would let untrusted content reach the model unmarked.
+-- The only change allowed is 0 to 1. Readers test the value in different
+-- ways (= 1, <> 0, truthiness), so any other value, or a NULL that
+-- UPDATE OR REPLACE turns into the default 0, would clear it for some of them.
 CREATE TRIGGER agent_run_taint_stays BEFORE UPDATE OF tainted ON agent_run
-WHEN old.tainted <> 0 AND new.tainted = 0
+WHEN new.tainted IS NOT old.tainted AND (old.tainted IS NOT 0 OR new.tainted IS NOT 1)
 BEGIN SELECT RAISE(ABORT, 'run taint is permanent'); END;

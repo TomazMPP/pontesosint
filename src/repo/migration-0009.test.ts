@@ -105,11 +105,18 @@ describe("after migration 0009", () => {
 
   it("keeps the taint of a run", () => {
     const db = fresh();
-    db.exec("UPDATE agent_run SET tainted = 0 WHERE id = 'r1'");
-    db.exec("UPDATE agent_run SET tainted = 1 WHERE id = 'r1'");
-    for (const clear of ["0", "'0'", "0.0"]) {
-      expect(() => db.exec(`UPDATE agent_run SET tainted = ${clear} WHERE id = 'r1'`)).toThrow("run taint is permanent");
+    const set = (value: string, or = "") => db.exec(`UPDATE ${or} agent_run SET tainted = ${value} WHERE id = 'r1'`);
+    // Values some reader takes for "not tainted"; NULL under OR REPLACE becomes the default 0.
+    const odd = ["'x'", "2", "-1"];
+    for (const value of odd) expect(() => set(value), value).toThrow("run taint is permanent");
+    expect(() => set("NULL", "OR REPLACE")).toThrow("run taint is permanent");
+    set("0");
+    set("1");
+    for (const clear of ["0", "'0'", "0.0", ...odd]) {
+      expect(() => set(clear), clear).toThrow("run taint is permanent");
     }
+    expect(() => set("NULL", "OR REPLACE")).toThrow("run taint is permanent");
+    set("'1'");
     db.exec("UPDATE agent_run SET status = 'completed', tainted = 1 WHERE id = 'r1'");
     expect(db.prepare("SELECT tainted FROM agent_run WHERE id = 'r1'").get()).toEqual({ tainted: 1 });
   });

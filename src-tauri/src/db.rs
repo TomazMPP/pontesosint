@@ -528,12 +528,24 @@ mod tests {
         let db = db();
         exec(&db, SESSIONS).unwrap();
         exec(&db, "INSERT INTO agent_run (id, session_id, started_at) VALUES ('r', 's', '2026')").unwrap();
-        exec(&db, "UPDATE agent_run SET tainted = 0 WHERE id = 'r'").unwrap();
-        exec(&db, "UPDATE agent_run SET tainted = 1 WHERE id = 'r'").unwrap();
-        for clear in ["0", "'0'", "0.0"] {
-            let err = exec(&db, &format!("UPDATE agent_run SET tainted = {clear} WHERE id = 'r'")).unwrap_err();
-            assert!(err.to_string().contains("run taint is permanent"), "{clear}: {err}");
+        let set = |value: &str, or: &str| exec(&db, &format!("UPDATE {or} agent_run SET tainted = {value} WHERE id = 'r'"));
+        let refused = |value: &str, or: &str| {
+            let err = set(value, or).unwrap_err();
+            assert!(err.to_string().contains("run taint is permanent"), "{or} {value}: {err}");
+        };
+        // Values some reader takes for "not tainted"; NULL under OR REPLACE becomes the default 0.
+        let odd = ["'x'", "2", "-1"];
+        for value in odd {
+            refused(value, "");
         }
+        refused("NULL", "OR REPLACE");
+        set("0", "").unwrap();
+        set("1", "").unwrap();
+        for clear in ["0", "'0'", "0.0"].into_iter().chain(odd) {
+            refused(clear, "");
+        }
+        refused("NULL", "OR REPLACE");
+        set("'1'", "").unwrap();
         exec(&db, "UPDATE agent_run SET tainted = 1, status = 'completed' WHERE id = 'r'").unwrap();
         assert_eq!(pairs(&db, "SELECT id, CAST(tainted AS TEXT) FROM agent_run"), owned(&[("r", "1")]));
     }
