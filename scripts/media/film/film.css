@@ -1,0 +1,415 @@
+/*
+ * Pontes OSINT presentation film.
+ * Same language as the app (src/styles/globals.css): tempered dark neutral,
+ * ink as the only accent, Inter with negative tracking on headings.
+ * Fonts come from the repository's node_modules, by relative path.
+ */
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("../../../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 800;
+  src: url("../../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Dark theme tokens of the app (globals.css). */
+  --app: oklch(0.155 0.0048 80);
+  --stage: oklch(0.175 0.005 80);
+  --card: oklch(0.19 0.006 80);
+  --fg: oklch(0.93 0.003 80);
+  --muted: oklch(0.7 0.006 80);
+  --faint: oklch(0.62 0.006 80);
+  --border: color-mix(in oklch, var(--fg) 9%, transparent);
+  --border-strong: color-mix(in oklch, var(--fg) 15%, transparent);
+  --sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: oklch(0.12 0.004 80);
+}
+
+body {
+  font-family: var(--sans);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+/* Fits the stage to the window when the page is opened in a browser.
+   During capture the viewport is 1920x1080 and the scale stays at 1. */
+.fit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+}
+
+[data-stage] {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: var(--stage);
+  contain: strict;
+}
+
+/* Only transform, opacity and visibility change per frame. Layers and lines
+   start hidden; once mounted, a line inherits from its layer. */
+.layer,
+.line,
+.shot,
+.lens {
+  visibility: hidden;
+}
+
+.w,
+.ch {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* ---------- Opening and end card: lockup ---------- */
+
+.center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.lockup {
+  display: flex;
+  align-items: center;
+}
+
+.lockup .icon {
+  display: block;
+  flex: none;
+}
+
+.lockup .mark {
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  white-space: pre;
+}
+
+.lockup .mark .dim {
+  color: var(--muted);
+}
+
+.open .lockup {
+  gap: 40px;
+  margin-top: -56px;
+}
+
+.open .icon {
+  width: 120px;
+  height: 120px;
+}
+
+.open .mark {
+  font-size: 116px;
+}
+
+.open .promise {
+  margin-top: 52px;
+  font-size: 40px;
+  font-weight: 450;
+  letter-spacing: -0.015em;
+  color: var(--muted);
+}
+
+/* ---------- Scene header ---------- */
+
+.hdr {
+  position: absolute;
+  left: 160px;
+  top: 0;
+  width: 1600px;
+}
+
+.eyebrow {
+  position: absolute;
+  top: 62px;
+  left: 0;
+  font-family: var(--mono);
+  font-feature-settings: "zero" 1;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--faint);
+  white-space: pre;
+}
+
+.title {
+  position: absolute;
+  top: 104px;
+  left: -4px;
+  font-size: 72px;
+  font-weight: 620;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sub {
+  position: absolute;
+  top: 200px;
+  left: 0;
+  font-size: 34px;
+  font-weight: 430;
+  letter-spacing: -0.012em;
+  line-height: 1.1;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* The app's status shapes: the shape carries the status, not the colour. */
+.mk {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.28em;
+  border-radius: 3px;
+  vertical-align: 0.04em;
+}
+
+.mk.fact {
+  background: var(--fg);
+}
+
+.mk.claim {
+  box-shadow: inset 0 0 0 2px var(--fg);
+}
+
+.mk.inference {
+  border: 2px dashed var(--muted);
+}
+
+.mk.hypothesis {
+  border: 2px dotted var(--muted);
+  background: repeating-linear-gradient(45deg, color-mix(in oklch, var(--fg) 35%, transparent) 0 1.5px, transparent 1.5px 5px);
+}
+
+/* ---------- App window (the camera lens) ---------- */
+
+.lens {
+  position: absolute;
+  left: 160px;
+  top: 290px;
+  width: 1600px;
+  height: 860px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--app);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 2px 4px rgb(0 0 0 / 0.22),
+    0 24px 56px -16px rgb(0 0 0 / 0.75),
+    0 64px 128px -48px rgb(0 0 0 / 0.6);
+}
+
+.lens-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--card);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 1px 0 var(--border);
+  z-index: 2;
+}
+
+.lens-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.lens-title svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lens-ctl {
+  display: flex;
+  height: 100%;
+}
+
+.lens-ctl i {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 100%;
+}
+
+.lens-ctl i::before,
+.lens-ctl i::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+
+.lens-ctl .min::before {
+  width: 10px;
+  height: 1px;
+  margin: 0 0 0 -5px;
+  background: var(--faint);
+}
+
+.lens-ctl .max::before {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+.lens-ctl .close::before,
+.lens-ctl .close::after {
+  width: 13px;
+  height: 1px;
+  margin: 0 0 0 -6.5px;
+  background: var(--faint);
+  transform: rotate(45deg);
+}
+
+.lens-ctl .close::after {
+  transform: rotate(-45deg);
+}
+
+.lens-view {
+  position: absolute;
+  left: 0;
+  top: 34px;
+  width: 1600px;
+  height: 826px;
+  overflow: hidden;
+  background: var(--app);
+}
+
+.shot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1600px;
+  height: 1000px;
+  transform-origin: 0 0;
+}
+
+.shot img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 1600px;
+  height: 1000px;
+}
+
+/* The screenshot's top row stretched over 100 px above it: covers the gap
+   a scene opens under the window bar while it enters (ENTRY_D < 100). */
+.shot .pad {
+  position: absolute;
+  left: 0;
+  top: -100px;
+  display: block;
+  width: 1600px;
+  height: 100px;
+}
+
+/* ---------- End card ---------- */
+
+.end .lockup {
+  gap: 22px;
+}
+
+.end .icon {
+  width: 64px;
+  height: 64px;
+}
+
+.end .mark {
+  font-size: 58px;
+}
+
+.end .headline {
+  margin-top: 64px;
+  text-align: center;
+  font-size: 112px;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.02;
+}
+
+.end .headline .line {
+  display: block;
+}
+
+.end .tagline {
+  margin-top: 40px;
+  font-size: 38px;
+  font-weight: 430;
+  letter-spacing: -0.015em;
+  color: var(--muted);
+}
+
+.end .url {
+  margin-top: 60px;
+  padding: 18px 36px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--app);
+  font-family: var(--mono);
+  font-feature-settings: "zero" 1;
+  font-size: 32px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  white-space: pre;
+}
