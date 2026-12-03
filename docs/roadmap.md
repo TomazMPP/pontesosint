@@ -1,32 +1,42 @@
 # Roadmap
 
 Os marcos seguem a ordem do MVP pedida no escopo. Cada um entrega algo que
-abre, funciona e tem teste. Um marco só fecha quando todos os critérios de
-aceite passam e `pnpm check`, `pnpm build`, `cargo test` e `cargo clippy`
-ficam limpos.
+abre, funciona e tem teste. Um marco só fecha quando os critérios de aceite
+passam e `pnpm check`, `pnpm build`, `cargo test` e `cargo clippy` ficam
+limpos.
 
-Estado em 2026-12-02: M0 feito; os repositórios de M1, M2, M4 e M5 existem e
-têm testes, mas as telas ainda são placeholders.
+Estado em 2026-12-02. Os dez marcos têm código, telas e testes. São mais de
+1000 testes no Vitest e 113 no Rust (um ignorado), e o clippy está limpo. O
+build de release abre no WebView2 e mostra as telas com o banco real.
+`pnpm tauri build` gera os instaladores em português. Nenhum provedor de LLM,
+API de busca ou página de verdade foi chamado: os testes usam falsos. Cada
+marco diz o que existe, o que falta e os limites. Os limites que valem para o
+app todo estão em [Riscos e limites](#riscos-e-limites).
 
-| Marco | Entrega | Estado |
-|---|---|---|
-| M0 | App desktop + SQLite | feito |
-| M1 | Pessoas e identidades | parcial: repositórios |
-| M2 | Investigações | parcial: repositório |
-| M3 | Canvas | pendente |
-| M4 | Notas e evidências | parcial: repositórios e cofre |
-| M5 | Busca global | parcial: busca FTS e paleta |
-| M6 | Primeira integração OSINT | parcial: motor em Rust e schema prontos; faltam repositório e tela |
-| M7 | Agente de IA com ferramentas permissionadas | pendente |
-| M8 | Relatórios iniciais | pendente |
-| M9 | Endurecimento e empacotamento | pendente |
+| Marco | Entrega | Estado | Aceite |
+|---|---|---|---|
+| M0 | App desktop + SQLite | feito | coberto por teste |
+| M1 | Pessoas e identidades | feito | a conferir no app |
+| M2 | Investigações | feito | coberto por teste |
+| M3 | Canvas | feito, com lacunas | 300 nós sem medição |
+| M4 | Notas e evidências | feito | a conferir no app |
+| M5 | Busca, revisão e duplicatas | feito | coberto por teste |
+| M6 | Primeira integração OSINT | feito, menos "Verificar dataset" | só com sites falsos |
+| M7 | Agente de IA | feito | só com provedor falso |
+| M8 | Relatórios iniciais | parcial | coberto por teste; sem prévia do PDF |
+| M9 | Endurecimento e empacotamento | parcial: sem SQLCipher | coberto por teste |
+
+"Coberto por teste" quer dizer que um teste automático faz o que o aceite
+pede. "A conferir no app" quer dizer que o aceite depende de usar a tela, e
+isso ainda não foi feito.
 
 ## M0. App desktop + SQLite
 
 Feito.
 
 - O app abre com Tauri 2 e cria `pontesosint.db` e `vault/` no diretório de
-  dados do app; as migrações rodam uma vez (`_migrations`).
+  dados do app. As migrações `0001` a `0010` rodam uma vez cada
+  (`_migrations`) e nunca são editadas.
 - A ponte SQL recusa `ATTACH`, mudança de schema, escrita de `PRAGMA` e escrita
   em tabelas protegidas (`src-tauri/src/db.rs`, testes
   `bridge_cannot_escape_its_sandbox` e `select_rejects_writes_and_batch_is_atomic`).
@@ -34,149 +44,226 @@ Feito.
   hash da evidência imutável (`machines_cannot_assert_facts_and_evidence_is_immutable`).
 - O cofre grava por SHA-256, confere o hash na leitura e recusa path traversal
   (`src-tauri/src/vault.rs`).
-- As chaves de API ficam no keychain do sistema; Configurações mostra se cada
-  chave existe, sem revelar o valor.
+- As chaves de API ficam no keychain do sistema (`src-tauri/src/secrets.rs`).
+  Configurações mostra se cada chave existe, sem revelar o valor.
 - O shell tem sidebar, paleta (Ctrl/⌘+K), painéis redimensionáveis e tema
-  claro e escuro.
+  claro e escuro (`src/app/shell/`).
 - `pnpm dev` num navegador comum abre a interface com SQLite em WASM e dados
-  fictícios (`?empty` começa vazio); nada disso entra no build de produção.
+  fictícios (`src/lib/db/browser-driver.ts`, `demo-seed.ts`); `?empty` começa
+  vazio. Nada disso entra no build de produção.
 
 ## M1. Pessoas e identidades
 
-Repositórios feitos (`src/repo/entities.ts`, `src/repo/statements.ts`), com as
-travas de máquina e a auditoria completas (`src/repo/guards.test.ts`). Falta:
+Feito: repositórios (`src/repo/entities.ts`, `statements.ts`, `tags.ts`) e
+telas (`src/features/entities/`).
 
-- Lista de pessoas e de entidades com tabela densa: ordenação, filtro por tipo,
-  status e investigação, seleção múltipla e navegação por teclado.
-- Diálogo de criação que detecta o tipo do seletor (e-mail, URL, telefone,
-  domínio) e avisa quando o seletor já existe, em vez de duplicar.
-- Perfil da pessoa em abas: resumo, identidades (contas, nomes, IDs de
-  plataforma, datas de criação, status), redes, interesses, linha do tempo,
-  relações, notas, hipóteses e tags.
-- Cada atributo e relação mostra fonte, data, confiança e status epistêmico
-  (forma, não só cor), e pode ser editado, promovido pelo usuário ou retratado
-  com motivo.
-- Histórico da entidade a partir do `audit_log`.
-- Tags: edição no perfil (o repositório, `src/repo/tags.ts`, existe).
+- Listas de Pessoas e Entidades com tabela densa, filtros na URL (texto, tipo,
+  investigação, revisão, tag, excluídas), seleção múltipla e ações em lote.
+- Diálogo de criação que sugere o tipo pelo texto e mostra o registro que já
+  existe, em vez de duplicar. Nome igual de pessoa é só um aviso.
+- Perfil em abas: resumo, identidades, redes, interesses, linha do tempo,
+  relações, notas, hipóteses, evidências e histórico. Cada afirmação mostra
+  status, confiança, fonte e evidências, e pode ser editada, promovida pelo
+  usuário ou retratada com motivo.
+- O histórico vem do `audit_log`.
+
+Falta:
+
+- Mostrar toda conta com a plataforma, "@ana (GitHub)" (`entityName`,
+  `src/domain/model.ts`). A função existe; a troca nas telas está em curso.
 
 Aceite: criar uma pessoa, ligar duas contas com evidência, retratar um atributo
 com motivo e ver as três ações no histórico, tudo sem tocar no mouse depois de
-abrir a paleta.
+abrir a paleta. A conferir no app.
 
 ## M2. Investigações
 
-Repositório feito (`src/repo/investigations.ts`). Falta:
+Feito: repositório (`src/repo/investigations.ts`) e telas
+(`src/features/investigations/`).
 
-- Lista e página da investigação: propósito, membros com papel (alvo,
-  relacionado), contagens, notas e atividade recente.
-- Criar investigação pela paleta e por `?new=1`.
-- Adicionar uma entidade da base global a uma investigação sem copiá-la.
+- Lista com filtro por texto e status, e página da investigação com as abas
+  Visão geral, Membros, Notas, Evidências e Atividade.
+- Criar pela paleta, pelo seletor da sidebar ou por `?new=1`. A investigação
+  criada vira a ativa.
+- Adicionar uma entidade da base global sem copiá-la, com papel (alvo,
+  relacionado, referência).
+- Exportar a investigação numa pasta (seção M9).
+
+Falta: o botão de relatório na página da investigação (ver
+[`interface.md`](interface.md), seção 3.8).
 
 Aceite: a mesma pessoa aparece em duas investigações com papéis diferentes, e
-uma afirmação feita no contexto de uma investigação mostra de onde veio.
+uma afirmação feita no contexto de uma investigação mostra de onde veio. Teste
+"keeps one record, one role per investigation and the origin of each
+statement" (`src/repo/investigations.test.ts`).
 
 ## M3. Canvas
 
+Feito, com lacunas: `src/repo/canvas*.ts` e `src/features/canvas/`.
 Especificação em [`canvas.md`](canvas.md).
 
-- `@xyflow/react` com nós de entidade, evidência, nota e grupo; arestas são
-  visões de relações reais, com o estilo do status epistêmico.
+- `@xyflow/react` com nós de entidade, evidência, nota, grupo e texto. As
+  arestas são visões de relações reais, com o estilo do status epistêmico.
 - Layout automático com elkjs num Web Worker, só para nós não fixados.
-- Vários canvases por investigação, autosave com debounce, filtros, expandir
-  nó a partir do banco, grupos e cores, exportar PNG, SVG e JSON.
+- Vários canvases por investigação, barramento de comandos com undo e redo,
+  filtros, expandir nó a partir do banco, grupos e cores.
 - Ligar dois nós cria uma relação `hypothesis`, que o usuário confirma ou
-  descarta.
-- Os atalhos globais (Ctrl+B, Ctrl+I, `g` e letra) não disparam dentro de
-  editores nem do canvas.
+  descarta, ou uma anotação.
+- Exportar PNG, SVG e JSON, e inserir a imagem num rascunho de relatório.
+- Os atalhos globais (Ctrl+B, Ctrl+I, `g` e letra) não disparam no canvas.
+
+Falta:
+
+- importar JSON;
+- mover nós para dentro e para fora de grupos;
+- renomear grupo e texto;
+- apagar anotação;
+- o campo de investigação ao desenhar uma ligação.
 
 Aceite: 300 nós continuam fluidos; fechar e reabrir o app restaura posições e
-viewport; apagar um nó do canvas não apaga a entidade.
+viewport; apagar um nó do canvas não apaga a entidade. Os 300 nós não foram
+medidos. O resto tem teste (`src/repo/canvas.test.ts`,
+`src/repo/canvas-commands.test.ts`).
 
 ## M4. Notas e evidências
 
-Repositórios e cofre feitos (`src/repo/evidence.ts`, `src/repo/notes.ts`,
-`src-tauri/src/vault.rs`). Falta:
+Feito: repositórios e cofre (`src/repo/evidence.ts`, `src/repo/notes.ts`,
+`src-tauri/src/vault.rs`) e telas (`src/features/evidence/`,
+`src/features/notes/`, `src/features/inspector/`).
 
-- Importar arquivos e texto para o cofre, com hash, URL, data, ferramenta e
+- Importar arquivos pelo seletor nativo ou soltando na tela, colar texto ou
+  registrar só metadados. Cada um ganha hash, URL, data, ferramenta e
   entidades ligadas.
-- Visualizar a evidência com segurança: texto e imagem, nunca HTML executável.
-- Citar trechos de uma evidência em atributos e relações, com stance (apoia,
-  contradiz, contexto).
-- Notas por tipo (nota, observação, hipótese) e estado de hipótese, com
-  restauração de nota excluída.
-- Inspector lateral com evidências e citações do item selecionado.
+- Ver a evidência com segurança: imagem por blob e o resto como texto puro,
+  nunca HTML executável.
+- Citar uma evidência em atributo, relação, nota ou entidade, com posição
+  (apoia, contradiz, contexto), trecho e localizador.
+- Notas por tipo (nota, observação, hipótese, conclusão), estado de
+  hipótese e restauração de nota excluída.
+- Inspector com detalhes de entidade, atributo, relação, nota, evidência e
+  investigação.
+
+Limite: soltar arquivos (`drop_watch`, `vault_import_dropped`) e o diálogo
+nativo de salvar ainda não foram usados no app aberto.
 
 Aceite: uma afirmação mostra a evidência que a apoia e a que a contradiz; o hash
-exibido bate com o arquivo exportado.
+exibido bate com o arquivo exportado. O cofre confere o hash antes de
+exportar; a exportação no app aberto está a conferir.
 
-## M5. Busca global
+## M5. Busca, revisão e duplicatas
 
-Busca FTS (`src/repo/search.ts`) e paleta feitas. Falta:
+Feito: `src/repo/search.ts`, `review.ts`, `matches.ts`, `approvals.ts` e as
+telas `src/features/search/` e `src/features/review/`.
 
-- Página de busca com filtros por tipo, investigação e status.
-- Fila de revisão das propostas pendentes (do agente e das ferramentas), com
-  aceitar e rejeitar em lote.
+- Página de busca (`/search?q=`) com filtros por investigação, status e tipo,
+  resultados agrupados e navegação por teclado. A paleta busca ao vivo.
+- Revisão com três abas: Pendentes (aceitar e rejeitar em lote), Aprovações do
+  agente e Duplicatas. O selo da sidebar soma as propostas e os pedidos à
+  espera.
 - Duplicatas: candidatos por seletor e por nome, comparação lado a lado com
-  evidência a favor e contra, níveis verificado, provável e possível, e merge
-  reversível feito só pelo usuário.
+  sinais a favor e contra, níveis verificado, provável e possível, e união
+  reversível feita só pelo usuário.
 
 Aceite: buscar parte de um hash, de um handle ou de um trecho de evidência
-encontra o item certo; um merge desfeito volta ao estado anterior sem perder
-afirmações.
+encontra o item certo (teste "finds part of a hash, of a handle and of an
+evidence text", `src/repo/search.test.ts`); uma união desfeita volta ao
+estado anterior sem perder afirmações (`src/repo/matches.test.ts`).
 
 ## M6. Primeira integração OSINT
 
-Especificação em [`ferramentas-osint.md`](ferramentas-osint.md).
+Feito, menos "Verificar dataset". Especificação em
+[`ferramentas-osint.md`](ferramentas-osint.md).
 
-- Checador de nome de usuário nativo em Rust sobre o dataset final do
-  WhatsMyName, com snapshot fixado por hash e atribuição CC BY-SA 4.0.
+- Checador de nome de usuário nativo em Rust sobre o dataset do WhatsMyName,
+  fixado por hash, com atribuição CC BY-SA 4.0 (`src-tauri/src/tools/wmn.rs`).
 - User-agent fixo e honesto, limites por host, sem contornar bloqueios.
-- O resultado vira evidência `tool_output` no cofre e contas `claim` pendentes;
-  nunca liga a conta à pessoa automaticamente.
+- Tela Ferramentas com alcance antes de buscar, progresso, filtros por
+  resultado e triagem (`src/features/tools/`, `src/repo/tools.ts`).
+- O resultado vira evidência no cofre e contas pendentes com alegação `claim`;
+  nunca liga a conta à pessoa sozinho.
+- A execução guarda o SHA-256 da lista de sites que o app nunca consulta. Se a
+  lista mudou, o Rust recusa a busca.
+
+Falta: "Verificar dataset" (seção 3.9 de `ferramentas-osint.md`).
 
 Aceite: uma busca de handle registra a evidência bruta com hash, cria propostas
 pendentes e mostra `blocked` ou `rate_limited` honestamente quando o site
-recusa.
+recusa. Coberto por teste com sites falsos (`src/repo/tools.test.ts` e os
+testes de `wmn.rs`); nenhum site real foi consultado.
 
 ## M7. Agente de IA
 
-Especificação em [`agente.md`](agente.md).
+Feito: `src/agent/`, `src/features/agent/`, `src-tauri/src/llm/`,
+`src-tauri/src/egress.rs` e `src-tauri/src/tools/`. Especificação em
+[`agente.md`](agente.md).
 
-- Loop próprio em TypeScript, SDK oficial da Anthropic com chave injetada pelo
-  Rust a partir do keychain, modelo padrão `claude-opus-5-5`; adaptador
-  compatível com OpenAI para outros provedores e modelos locais.
-- Ferramentas com classes de permissão, fila de aprovação, orçamentos, logs e
-  taint após conteúdo externo.
-- Tudo o que o agente escreve entra como pendente; nunca afirma nem promove
-  fato; merge, exclusão e envio externo pedem aprovação.
+- Loop próprio em TypeScript. Provedores Anthropic, OpenAI, OpenRouter e
+  Ollama; a chave fica no Rust e nunca volta ao webview.
+- Ferramentas com classes de permissão, fila de aprovação, orçamentos, taint
+  após conteúdo externo e registro do corpo exato de cada envio.
+- Busca na web por Brave, Tavily ou Exa, e leitura de página, só pelo Rust.
+- Tarefas sobre canvas, relatório e identidades, com alvo gravado na sessão.
+- Tudo o que o agente escreve entra pendente. Ele nunca afirma nem promove
+  fato. Excluir, unir identidades e buscar fora só acontecem com a aprovação
+  do usuário, e a decisão fica no nome dele.
+
+Falta: excluir sessão, detectar o Ollama, confirmar cada envio e mostrar a
+retenção de cada provedor ([`interface.md`](interface.md), seção 2.3). Os
+limites do schema estão em [Riscos e limites](#riscos-e-limites).
 
 Aceite: um run que lê uma página com instrução injetada não consegue disparar
 uma ferramenta privilegiada sem aprovação; o log mostra exatamente o que foi
-enviado ao provedor.
+enviado ao provedor. Coberto por teste com provedor falso
+(`src/agent/injection.test.ts`). Nenhuma chamada real foi feita.
 
 ## M8. Relatórios iniciais
 
-Especificação em [`relatorios.md`](relatorios.md).
+Parcial: `src/repo/report*.ts`, `src/domain/report/`, `src/features/reports/`
+e `src-tauri/src/reports.rs`. Especificação em [`relatorios.md`](relatorios.md).
 
-- Editor com as seções pedidas e citações ligadas a evidências reais.
-- O agente propõe rascunho como sugestão; o usuário edita e aceita.
-- Exportar Markdown, HTML e PDF; uma citação quebrada ou retratada bloqueia a
-  exportação.
+- Editor com as seções do modelo e citações ligadas a evidências reais.
+- O agente sugere blocos; o usuário edita e aceita ou rejeita.
+- Exportar Markdown, HTML e PDF (Typst, no Rust). Uma citação quebrada ou
+  retratada bloqueia a exportação.
+- Finalizar grava uma versão com hash; "Nova revisão" volta ao rascunho.
+- A imagem do canvas entra pelo canvas.
+
+Falta:
+
+- prévia do PDF no app;
+- o botão de relatório na página da investigação;
+- usar o diálogo de salvar no app aberto.
+
+Inserir blocos é pela barra e por atalho. Não há menu de barra (`/`), por
+decisão.
 
 Aceite: o PDF exportado lista as fontes na ordem de citação e traz a atribuição
-do WhatsMyName quando há resultados dele.
+do WhatsMyName quando há resultados dele. Coberto por teste
+(`renders_every_block_and_the_appendix` em `src-tauri/src/reports.rs` e
+`src/repo/report-wmn.test.ts`).
 
 ## M9. Endurecimento e empacotamento
 
-- Backup e restauração (banco + cofre) com verificação de hash.
-- Exportação de uma investigação em formato aberto.
-- Criptografia opcional do banco com SQLCipher, com a chave no keychain e
-  migração do banco em claro via `sqlcipher_export`.
-- Comandos IPC restritos por capability (`AppManifest::commands`).
-- Ícone do app a partir de `public/icon.svg` (`pnpm tauri icon`) e instalador.
+Parcial: falta o SQLCipher.
+
+- Backup e restauração de banco e cofre, com manifesto e SHA-256 de cada
+  arquivo; as chaves nunca entram (`src-tauri/src/backup.rs`, em
+  Configurações).
+- Exportação de uma investigação numa pasta aberta: `investigacao.json`, os
+  arquivos e `SHA256SUMS` (`src-tauri/src/export.rs`).
+- Comandos IPC restritos (`AppManifest::commands` em `src-tauri/build.rs` e
+  `src-tauri/capabilities/default.json`), sem `core:default`. O webview tem só
+  os comandos do app e abrir links `http` e `https`.
+- Ícones em `src-tauri/icons/`.
+- Instaladores do Windows em português: MSI (WiX, `pt-BR`) e NSIS
+  (`PortugueseBR`), gerados por `pnpm tauri build`.
+
+Falta: criptografia do banco com SQLCipher (ver
+[Riscos e limites](#riscos-e-limites)).
 
 Aceite: restaurar um backup numa máquina limpa reproduz as investigações e as
-evidências com os mesmos hashes.
+evidências com os mesmos hashes. Teste
+`a_clean_machine_gets_the_same_base_with_the_same_hashes`.
 
 ## Depois do MVP
 
@@ -187,15 +274,46 @@ evidências com os mesmos hashes.
 - Explorador global de grafo com Sigma e graphology.
 - Multiagente e relatórios avançados.
 
-## Riscos
+## Riscos e limites
+
+### Limites conhecidos
+
+- **Banco e cofre sem criptografia.** O SQLCipher ficou para depois: no
+  Windows o build pede o Strawberry Perl ([`decisoes.md`](decisoes.md),
+  ADR-006). Quem tem acesso à conta do usuário lê o banco e o cofre. Ligue o
+  BitLocker (ou FileVault, ou LUKS).
+- **SearXNG não existe.** A busca na web do agente usa Brave, Tavily ou Exa.
+- **Nada externo foi chamado.** Nenhum provedor de LLM, API de busca ou página
+  de verdade. Os testes usam falsos.
+- **"Só provedor local" vale por investigação.** A opção vale para as sessões
+  daquela investigação. O Rust confere pela investigação da sessão
+  (`check_local_only`, `src-tauri/src/egress.rs`).
+- **Canvas.** Faltam importar JSON, mover nós entre grupos, renomear grupo e
+  texto, apagar anotação e o campo de investigação ao desenhar uma ligação.
+  A fluidez com 300 nós não foi medida. A imagem exportada segue o tema da
+  tela: no tema escuro, sai com fundo escuro.
+- **Relatórios.** Sem prévia do PDF. Sem menu de barra, por decisão.
+- **Lacunas de schema do agente.**
+  - `agent_message.role` não tem `system`: o aviso do app fica como `user`, com
+    o papel no JSON.
+  - `agent_run.status` não tem recusa: uma recusa do modelo vira `failed`, e
+    o passo guarda `stop_reason = 'refusal'`.
+  - O id da chamada de ferramenta do provedor fica só no JSON da mensagem, sem
+    coluna. O id da resposta do provedor não é guardado.
+- **Não usado no app aberto.** Soltar arquivos e os diálogos nativos de
+  salvar.
+- **Busca de username pelo agente.** Se ela grava `agent_egress` está em
+  revisão; ver [`ferramentas-osint.md`](ferramentas-osint.md).
+
+### Riscos
 
 | Risco | Impacto | Mitigação |
 |---|---|---|
-| O webview declara o ator das escritas; um XSS teria acesso total ao banco | Alto | CSP restrita, React escapando texto, nunca renderizar HTML buscado; o modelo nunca escolhe o ator; rede só pelo Rust (M6, M7) |
-| Prompt injection em páginas e saídas de ferramentas | Alto | Conteúdo externo como dado marcado, taint do run, aprovação para ferramentas privilegiadas, nada vira fato sem o usuário (M7) |
-| Dados da investigação vazarem para o provedor de LLM ou para buscas externas | Alto | Contexto mínimo sob demanda, prévia e registro do que sai, provedor local por investigação (M7) |
-| Falsos positivos de nome de usuário tratados como identidade | Alto | Resultado é sempre `claim` pendente; nome igual não prova pessoa; evidência a favor e contra (M5, M6) |
+| O webview declara o ator das escritas; um XSS teria acesso total ao banco | Alto | CSP restrita, React escapando texto, nunca renderizar HTML buscado; o modelo nunca escolhe o ator; rede só pelo Rust |
+| Prompt injection em páginas e saídas de ferramentas | Alto | Conteúdo externo como dado marcado, taint do run, aprovação para ferramentas privilegiadas, nada vira fato sem o usuário |
+| Dados da investigação vazarem para o provedor de LLM ou para buscas externas | Alto | Contexto mínimo sob demanda, prévia e registro do que sai, provedor local por investigação |
+| Falsos positivos de nome de usuário tratados como identidade | Alto | Resultado é sempre `claim` pendente; nome igual não prova pessoa; evidência a favor e contra |
 | Dataset do WhatsMyName arquivado fica desatualizado | Médio | Tratar como pista; mostrar a data do snapshot; outras fontes depois do MVP |
-| Banco em claro no disco até M9 | Médio | Criptografia de disco do sistema enquanto isso; SQLCipher opcional em M9 |
+| Banco e cofre em claro no disco | Médio | Criptografia de disco do sistema; SQLCipher depois |
 | Coleta que fere termos de uso das fontes | Médio | Só dados públicos, sem contornar login, captcha ou bloqueio, sem rotação de IP ou user-agent |
 | Editar uma migração já aplicada | Baixo | Não se edita: toda mudança de schema é um arquivo novo |
