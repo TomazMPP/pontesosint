@@ -972,7 +972,7 @@ ajustar com uso real.
 | Tempo total do run | 15 min (`minutes`): o tempo desde que o run começou ou foi retomado, mais o tempo do modelo das vezes anteriores; a espera por uma pessoa não conta | loop TS |
 | Tempo por passo | 120 s | timeout do `reqwest`, no Rust (implementado) |
 | Silêncio no stream | 30 s | Rust (implementado) |
-| Tokens ou custo por run | teto configurável (`tokens`, `costMicroUsd`), sem valor definido | loop TS, somando o `usage` de cada passo; o custo só é contado em modelo com preço em `pricing.ts` |
+| Tokens ou custo por run | teto configurável (`tokens`, `costMicroUsd`), sem valor definido | loop TS, somando o `usage` de cada passo; o custo só é contado em modelo com preço em `pricing.ts` e quando o provedor informa o uso; sem uso informado, o custo do passo fica desconhecido |
 | Chamadas de rede por run | 40 (`networkCalls`): cada busca e cada leitura de página, redirects incluídos; uma varredura de nome de usuário conta como uma, por mais sites que consulte | só o Rust (`NETWORK_CALLS` em `src-tauri/src/egress.rs`); o loop não confere |
 | Ferramentas em paralelo | 4 | loop TS |
 | Por domínio (busca e página) | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
