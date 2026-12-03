@@ -192,17 +192,34 @@ fn check_run(c: &Connection, run_id: &str, tool_call_id: Option<&str>, kind: Kin
     }
 
     let budget: Budget = budget.map(|b| serde_json::from_str(&b)).transpose()?.unwrap_or_default();
-    let (sql, limit, unit) = match kind {
+    let (sql, limit, one, many) = match kind {
         Kind::Llm { .. } => {
-            ("SELECT count(*) FROM agent_egress WHERE run_id = ?1 AND kind = 'llm'", budget.steps, "passos")
+            ("SELECT count(*) FROM agent_egress WHERE run_id = ?1 AND kind = 'llm'", budget.steps, "passo", "passos")
         }
-        Kind::Search | Kind::Fetch | Kind::Username => (NETWORK_CALLS, budget.network_calls, "chamadas de rede"),
+        Kind::Search | Kind::Fetch | Kind::Username => {
+            (NETWORK_CALLS, budget.network_calls, "chamada de rede", "chamadas de rede")
+        }
     };
     let used: i64 = c.query_row(sql, [run_id], |r| r.get(0))?;
     if used >= i64::from(limit) {
-        return Err(AppError::msg(format!("{LIMIT}: {limit} {unit}.")));
+        return Err(AppError::msg(limit_reached(limit, one, many)));
     }
     Ok(())
+}
+
+/// The limit as the panel and the TypeScript loop write it (`formatQuantity`
+/// in `src/agent/numbers.ts`): a dot between thousands, and the noun in the
+/// singular only for one.
+fn limit_reached(limit: u32, one: &str, many: &str) -> String {
+    let digits = limit.to_string();
+    let mut count = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            count.push('.');
+        }
+        count.push(digit);
+    }
+    format!("{LIMIT}: {count} {}.", if limit == 1 { one } else { many })
 }
 
 /// Network calls of a run: each search and each fetch, redirects included,
@@ -410,7 +427,7 @@ mod tests {
         let out = home.egress();
         home.sql("UPDATE agent_run SET budget = '{\"steps\":1,\"networkCalls\":2,\"minutes\":15}'");
         out.record(&llm("run", &u, false)).unwrap();
-        assert_eq!(error(out.record(&llm("run", &u, false))), format!("{LIMIT}: 1 passos."));
+        assert_eq!(error(out.record(&llm("run", &u, false))), format!("{LIMIT}: 1 passo."));
         out.record(&fetch("call", &u)).unwrap();
         out.record(&fetch("call", &u)).unwrap();
         assert_eq!(error(out.record(&fetch("call", &u))), format!("{LIMIT}: 2 chamadas de rede."));
@@ -420,6 +437,16 @@ mod tests {
         assert!(out.record(&llm("run", &u, false)).is_err());
         home.sql("UPDATE agent_run SET budget = NULL");
         out.record(&llm("run", &u, false)).unwrap();
+    }
+
+    #[test]
+    fn a_limit_agrees_in_number_and_separates_thousands() {
+        assert_eq!(limit_reached(1, "passo", "passos"), format!("{LIMIT}: 1 passo."));
+        assert_eq!(limit_reached(0, "chamada de rede", "chamadas de rede"), format!("{LIMIT}: 0 chamadas de rede."));
+        assert_eq!(limit_reached(1, "chamada de rede", "chamadas de rede"), format!("{LIMIT}: 1 chamada de rede."));
+        assert_eq!(limit_reached(999, "passo", "passos"), format!("{LIMIT}: 999 passos."));
+        assert_eq!(limit_reached(1_000, "passo", "passos"), format!("{LIMIT}: 1.000 passos."));
+        assert_eq!(limit_reached(4_294_967_295, "passo", "passos"), format!("{LIMIT}: 4.294.967.295 passos."));
     }
 
     #[test]
