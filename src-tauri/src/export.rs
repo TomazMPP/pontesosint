@@ -8,8 +8,10 @@
 //!   (`save::fitting_extension`): pages, drawings, XML, saved pages and
 //!   e-mails go out as `.txt`. On Windows, one whose bytes came from outside
 //!   (`save::from_outside`) is marked as from the internet (`zone::mark`),
-//!   as `vault_export` marks it. Reports, pictures, `investigacao.json` and
-//!   `SHA256SUMS` are the app's and are not marked;
+//!   as `vault_export` marks it. Reports and pictures are the app's and are
+//!   marked only when an evidence row says their bytes came from outside (a
+//!   report can show a PNG of the evidence); `investigacao.json` and
+//!   `SHA256SUMS` never are;
 //! - `SHA256SUMS`: the hash of every file, as `sha256sum -c` reads it.
 //!
 //! Conversations with the agent, credentials and what other investigations
@@ -186,7 +188,7 @@ pub fn create(db: &Db, vault: &Vault, id: &str, parent: &Path, app_version: &str
 }
 
 /// The rows of the case, the hashes of the pictures its reports show and
-/// the rows of its evidence files.
+/// the evidence rows of every file that goes out.
 fn read(conn: &mut Connection, id: &str) -> AppResult<Case> {
     // One transaction, so the rows agree with each other.
     let tx = conn.transaction()?;
@@ -206,9 +208,10 @@ fn read(conn: &mut Connection, id: &str) -> AppResult<Case> {
            WHERE v.report_id IN (SELECT id FROM rep) AND {PICTURE}
          ORDER BY 1"
     );
-    let pictures = tx.prepare(&sql)?.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let pictures: Vec<String> = tx.prepare(&sql)?.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let mut rows = Rows::new();
-    for sha in out["evidence"].iter().filter_map(|row| row["sha256"].as_str()) {
+    let cited = out["evidence"].iter().chain(&out["report_export"]).filter_map(|row| row["sha256"].as_str());
+    for sha in cited.chain(pictures.iter().map(String::as_str)) {
         if !rows.contains_key(sha) {
             rows.insert(sha.to_string(), save::stored(&tx, sha)?);
         }
@@ -224,27 +227,33 @@ struct Entry {
 }
 
 /// The files of the vault the case takes, by hash. A file cited twice is
-/// written once, under the first name found. Only evidence can be marked:
-/// the reports and the pictures are what the app made.
+/// written once, under the first name found. The reports and the pictures
+/// are what the app made, and no row speaks for them, so they are marked
+/// only when some evidence row says their bytes came from outside: a report
+/// can show a PNG of the evidence, not only a picture of the canvas.
 fn entries(case: &Case) -> BTreeMap<&str, Entry> {
+    let rows = |sha: &str| case.rows.get(sha).map_or(&[][..], Vec::as_slice);
+    let made = |sha: &str, ext| {
+        let rows = rows(sha);
+        Entry { ext, mark: !rows.is_empty() && save::from_outside(rows) }
+    };
     let mut wanted = BTreeMap::new();
     for row in &case.tables["evidence"] {
         if let Some(sha) = row["sha256"].as_str() {
             wanted.entry(sha).or_insert_with(|| {
-                let rows = case.rows.get(sha).map_or(&[][..], Vec::as_slice);
+                let rows = rows(sha);
                 Entry { ext: save::fitting_extension(rows), mark: save::from_outside(rows) }
             });
         }
     }
     for row in &case.tables["report_export"] {
         if let Some(sha) = row["sha256"].as_str() {
-            let ext = report_extension(row["format"].as_str().unwrap_or_default());
-            wanted.entry(sha).or_insert(Entry { ext, mark: false });
+            wanted.entry(sha).or_insert_with(|| made(sha, report_extension(row["format"].as_str().unwrap_or_default())));
         }
     }
     // The app makes these itself, as PNG.
     for sha in &case.pictures {
-        wanted.entry(sha).or_insert(Entry { ext: "png", mark: false });
+        wanted.entry(sha).or_insert_with(|| made(sha, "png"));
     }
     wanted
 }
@@ -573,6 +582,43 @@ mod tests {
             }
             // The mark is beside the bytes, not in them.
             assert_eq!(fs::read(file(&page, "txt")).unwrap(), b"<html>");
+        }
+    }
+
+    /// A report can show a PNG of the case's evidence, not only a picture of
+    /// the canvas. When that evidence is no longer in the case, the file goes
+    /// out as a picture of the report, and bytes from outside keep the mark.
+    #[test]
+    fn a_picture_from_outside_carries_the_mark() {
+        let base = base();
+        let shot = base.captured("e1", None, "image/png", "agent", b"png capturado");
+        let mine = base.evidence("e2", "foto.png", b"png da pessoa");
+        let canvas = base.vault.put(b"png do grafo").unwrap().sha256;
+        let shown = [&shot, &mine, &canvas].map(|sha| json!({ "type": "graphImage", "attrs": { "assetSha256": sha } }));
+        let doc = json!({ "type": "doc", "content": shown });
+        // The capture was removed; the person's photo is in another case.
+        base.run(&format!(
+            "UPDATE evidence SET deleted_at = 'n' WHERE id = 'e1';
+             INSERT INTO investigation_evidence (investigation_id, evidence_id, added_at) VALUES ('i2', 'e2', 'n');
+             INSERT INTO report (id, investigation_id, title, doc, created_at, updated_at) VALUES ('r1', 'i1', 'R', '{doc}', 'n', 'n');"
+        ));
+
+        let case = base.db.with_conn(|c| read(c, "i1")).unwrap();
+        assert!(case.tables["evidence"].is_empty());
+        let wanted = entries(&case);
+        assert_eq!(wanted.len(), 3);
+        assert!(wanted.values().all(|entry| entry.ext == "png"));
+        assert!(wanted[shot.as_str()].mark);
+        assert!(!wanted[mine.as_str()].mark && !wanted[canvas.as_str()].mark);
+
+        let (made, _) = base.export();
+        assert_eq!(made.files, 3);
+        #[cfg(windows)]
+        {
+            let file = |sha: &str| Path::new(&made.path).join(FILES).join(format!("{sha}.png"));
+            assert_eq!(crate::zone::read(&file(&shot)).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"));
+            assert_eq!(crate::zone::read(&file(&mine)), None);
+            assert_eq!(crate::zone::read(&file(&canvas)), None);
         }
     }
 
