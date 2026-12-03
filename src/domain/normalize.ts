@@ -68,6 +68,26 @@ export function normalizePlatform(s: string): string {
  * people with the same name are never merged automatically.
  */
 export function dedupeKey(type: EntityType, label: string, data: EntityData): string | null {
+  return dedupeKeys(type, label, data)[0] ?? null;
+}
+
+/**
+ * Every key that names the record, the main one first. An account with an id
+ * is also named by its handle, so adding the handle again finds it.
+ */
+export function dedupeKeys(type: EntityType, label: string, data: EntityData): string[] {
+  if (type !== "account") {
+    const key = selectorKey(type, label, data);
+    return key ? [key] : [];
+  }
+  const platform = typeof data.platform === "string" ? normalizePlatform(data.platform) : "";
+  if (!platform) return [];
+  const id = accountId(data);
+  const handle = typeof data.handle === "string" ? normalizeHandle(data.handle) : "";
+  return [id && platformIdKey(platform, id), handle && `account:${platform}:${handle}`].filter((k): k is string => !!k);
+}
+
+function selectorKey(type: EntityType, label: string, data: EntityData): string | null {
   switch (type) {
     case "email": {
       const v = normalizeEmail(String(data.address ?? label));
@@ -84,14 +104,6 @@ export function dedupeKey(type: EntityType, label: string, data: EntityData): st
     case "url": {
       const v = normalizeUrl(String(data.url ?? label));
       return v ? `url:${v}` : null;
-    }
-    case "account": {
-      const platform = data.platform ? normalizePlatform(data.platform) : "";
-      if (!platform) return null;
-      const id = accountId(data);
-      if (id) return platformIdKey(platform, id);
-      const handle = data.handle ? normalizeHandle(data.handle) : "";
-      return handle ? `account:${platform}:${handle}` : null;
     }
     default:
       return null;

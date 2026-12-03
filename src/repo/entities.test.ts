@@ -7,11 +7,13 @@ import {
   createEntity,
   deleteEntities,
   entityLabels,
+  findExisting,
   getEntity,
   investigationCounts,
   listEntities,
   peopleNamed,
   restoreEntities,
+  updateEntity,
 } from "./entities";
 import { createInvestigation, deleteInvestigation } from "./investigations";
 import { addTag } from "./tags";
@@ -150,5 +152,85 @@ describe("deleting and restoring many", () => {
     const agent: Ctx = { db, actor: "agent:run1" };
     await expect(deleteEntities(agent, [ana.id])).rejects.toBeInstanceOf(PermissionError);
     await expect(restoreEntities(agent, [ana.id])).rejects.toBeInstanceOf(PermissionError);
+  });
+});
+
+describe("keys of a record", () => {
+  const account = (data: Record<string, string>) =>
+    createEntity(user, { type: "account", label: data.handle ?? "Conta", data: { platform: "x", ...data } });
+  const keysOf = async (id: string) =>
+    (await db.select<{ key: string }>("SELECT key FROM entity_key WHERE entity_id = ? ORDER BY key", [id])).map((r) => r.key);
+
+  it("keeps an account found by its handle after its id turns up", async () => {
+    const { entity } = await account({ handle: "ana" });
+    await updateEntity(user, entity.id, { data: { platform: "x", handle: "ana", platform_id: "12" } });
+    expect(await keysOf(entity.id)).toEqual(["account:x#12", "account:x:ana"]);
+    expect((await getEntity(db, entity.id))?.dedupe_key).toBe("account:x#12");
+
+    const again = await account({ handle: "@Ana" });
+    expect(again).toMatchObject({ created: false, entity: { id: entity.id } });
+    expect((await account({ platform_id: "12" })).entity.id).toBe(entity.id);
+    expect((await account({ handle: "ana", platform_id: "12" })).entity.id).toBe(entity.id);
+  });
+
+  it("finds by the handle a record made with its id", async () => {
+    const { entity } = await account({ handle: "ana", platform_id: "12" });
+    expect((await account({ handle: "ANA" })).entity.id).toBe(entity.id);
+    expect((await findExisting(db, "account", "@ana", { platform: "twitter", handle: "ana" }))?.id).toBe(entity.id);
+    expect(await findExisting(db, "account", "@bia", { platform: "x", handle: "bia" })).toBeNull();
+  });
+
+  it("takes the same handle with another id for another account", async () => {
+    const first = (await account({ handle: "ana", platform_id: "12" })).entity;
+    const second = await account({ handle: "ana", platform_id: "99" });
+    expect(second.created).toBe(true);
+    expect(await keysOf(second.entity.id)).toEqual(["account:x#99"]);
+    // The handle stays with the record that had it first.
+    expect((await account({ handle: "ana" })).entity.id).toBe(first.id);
+  });
+
+  it("drops the keys a record no longer has", async () => {
+    const { entity } = await account({ handle: "ana", platform_id: "12" });
+    await updateEntity(user, entity.id, { data: { platform: "x", handle: "ana_2", platform_id: "12" } });
+    expect(await keysOf(entity.id)).toEqual(["account:x#12", "account:x:ana_2"]);
+    expect((await account({ handle: "ana" })).created).toBe(true);
+  });
+
+  it("refuses a main key another record holds and leaves it the others", async () => {
+    await account({ handle: "ana", platform_id: "12" });
+    const bia = (await account({ handle: "bia" })).entity;
+    await expect(
+      updateEntity(user, bia.id, { data: { platform: "x", handle: "bia", platform_id: "12" } }),
+    ).rejects.toThrow("Já existe uma entidade com esse identificador: ana");
+    await expect(updateEntity(user, bia.id, { data: { platform: "x", handle: "ana" } })).rejects.toThrow(": ana");
+
+    // A secondary key stays with whoever holds it: renaming is not refused.
+    const carla = (await account({ handle: "carla", platform_id: "7" })).entity;
+    await updateEntity(user, carla.id, { data: { platform: "x", handle: "bia", platform_id: "7" } });
+    expect(await keysOf(carla.id)).toEqual(["account:x#7"]);
+    expect((await account({ handle: "bia" })).entity.id).toBe(bia.id);
+    expect(await keysOf(bia.id)).toEqual(["account:x:bia"]);
+  });
+
+  it("mends missing keys when a record is saved unchanged", async () => {
+    const { entity } = await account({ handle: "ana", platform_id: "12" });
+    db.raw.exec("DELETE FROM entity_key");
+    await updateEntity(user, entity.id, {});
+    expect(await keysOf(entity.id)).toEqual(["account:x#12", "account:x:ana"]);
+    const audit = await db.select<{ action: string }>("SELECT action FROM audit_log WHERE row_id = ?", [entity.id]);
+    expect(audit.map((r) => r.action)).toEqual(["create"]);
+  });
+
+  it("gives other selectors one key and people none", async () => {
+    const mail = (await createEntity(user, { type: "email", label: "Ana@Example.com" })).entity;
+    const ana = await person("Ana");
+    expect(await keysOf(mail.id)).toEqual(["email:ana@example.com"]);
+    expect(await keysOf(ana.id)).toEqual([]);
+  });
+
+  it("finds a deleted record, to be restored", async () => {
+    const { entity } = await account({ handle: "ana", platform_id: "12" });
+    await deleteEntities(user, [entity.id]);
+    expect((await account({ handle: "ana" })).entity).toMatchObject({ id: entity.id, deleted_at: expect.any(String) });
   });
 });

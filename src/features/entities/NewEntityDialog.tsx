@@ -16,7 +16,7 @@ import { db, userCtx } from "@/lib/db";
 import {
   createEntity,
   ENTITY_TABLES,
-  findByDedupeKey,
+  findExisting,
   mustGetEntity,
   peopleNamed,
   restoreEntities,
@@ -28,7 +28,7 @@ import {
   derivedValues,
   draftData,
   draftErrors,
-  draftKey,
+  draftKeys,
   draftLabel,
   suggestType,
   type Values,
@@ -101,12 +101,12 @@ function NewEntityForm({
   // The active investigation may have been deleted.
   const investigation = investigations?.find((i) => i.id === wanted)?.id;
 
-  const key = draftKey(draft);
+  const keys = draftKeys(draft);
   const { data: existing, refetch } = useDb(
-    ["new-entity", "key", key],
-    (db) => (key ? findByDedupeKey(db, key) : Promise.resolve(null)),
-    ENTITY_TABLES,
-    { enabled: key !== null },
+    ["new-entity", "keys", ...keys],
+    (db) => findExisting(db, type, draftLabel(draft), draftData(draft)),
+    [...ENTITY_TABLES, "entity_key"],
+    { enabled: keys.length > 0 },
   );
   const name = type === "person" ? normalizeText(text) : "";
   const { data: namesakes = [] } = useDb(["new-entity", "people", name], (db) => peopleNamed(db, name), ENTITY_TABLES, {
@@ -135,7 +135,7 @@ function NewEntityForm({
     setAttempted(true);
     if (Object.keys(draftErrors(draft)).length > 0) return false;
     // Found only now: the panel shows the record and the person decides.
-    if (key && (await refetch({ throwOnError: true })).data) return false;
+    if (keys.length > 0 && (await refetch({ throwOnError: true })).data) return false;
     const result = await createEntity(userCtx(), {
       type,
       label: draftLabel(draft),

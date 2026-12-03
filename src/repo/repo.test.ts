@@ -18,7 +18,7 @@ import { cite, citationsFor, createEvidence, listEvidence } from "./evidence";
 import { createNote, listNotes } from "./notes";
 import { findDuplicateCandidates, ftsQuery, search, snippetParts, trigramQuery } from "./search";
 import { entityHistory } from "./audit";
-import { dedupeKey, normalizeText, normalizeUrl, detectSelector } from "@/domain/normalize";
+import { dedupeKey, dedupeKeys, normalizeText, normalizeUrl, detectSelector } from "@/domain/normalize";
 
 let db: MemoryDriver;
 let user: Ctx;
@@ -40,6 +40,12 @@ describe("normalize", () => {
     expect(dedupeKey("account", "x", { platform: "github", handle: "a", platform_id: "123" })).toBe("account:github#123");
     expect(dedupeKey("domain", "https://www.Example.com/path", {})).toBe("domain:example.com");
     expect(dedupeKey("person", "Ana", {})).toBeNull();
+    expect(dedupeKeys("account", "x", { platform: "github", handle: "@A", platform_id: "123" })).toEqual([
+      "account:github#123",
+      "account:github:a",
+    ]);
+    expect(dedupeKeys("account", "x", { handle: "a", platform_id: "1" })).toEqual([]);
+    expect(dedupeKeys("person", "Ana", {})).toEqual([]);
   });
   it("normalizes urls", () => {
     expect(normalizeUrl("HTTPS://WWW.Example.com:443/a/#frag")).toBe("https://example.com/a");

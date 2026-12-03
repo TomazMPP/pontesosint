@@ -71,8 +71,9 @@ declara qualquer ator. Registro da decisão: ADR-002 em
 Convenções do schema:
 
 - IDs são ULIDs gerados no TypeScript (`newId = monotonicFactory()` em
-  `src/repo/core.ts`). A exceção é `search_doc`, que precisa de `rowid`
-  inteiro estável para o FTS5.
+  `src/repo/core.ts`). As exceções são `search_doc`, que precisa de `rowid`
+  inteiro estável para o FTS5, e `entity_key`, cuja chave primária é a
+  própria chave de deduplicação.
 - Datas são texto ISO-8601 UTC (`nowIso()` em `src/lib/utils.ts`, que usa
   `new Date().toISOString()`).
 - Colunas JSON (`data`, `qualifiers`, `style`, `input`, `stats`, `content`,
@@ -198,6 +199,7 @@ id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 | `investigation_entity` | membros da investigação, com papel | `investigations.ts`, `entities.ts` | implementado |
 | `investigation_evidence` | evidências da investigação | `investigations.ts`, `evidence.ts` | implementado |
 | `entity` | pessoas, contas, organizações, seletores | `src/repo/entities.ts` | implementado |
+| `entity_key` | toda chave de deduplicação de cada registro, com um dono por chave | `src/repo/entities.ts` | implementado (`0011`) |
 | `attribute` | afirmação "entidade tem prop = valor" | `src/repo/statements.ts` | implementado |
 | `relation` | afirmação "A tipo B" | `src/repo/statements.ts` | implementado |
 | `source` | origem e confiabilidade | `src/repo/evidence.ts` | implementado |
@@ -226,6 +228,7 @@ Tabelas principais. Linhas tracejadas são referências polimórficas
 erDiagram
   investigation ||--o{ investigation_entity : "membros"
   entity ||--o{ investigation_entity : "participa"
+  entity ||--o{ entity_key : "chaves"
   investigation ||--o{ investigation_evidence : "inclui"
   evidence ||--o{ investigation_evidence : "participa"
   investigation |o--o{ note : "investigation_id"
@@ -312,12 +315,13 @@ Status: implementado. Telas em `src/features/entities/`.
 `entity_canonical`. O índice único de `dedupe_key` não é parcial: inclui linhas
 excluídas.
 
-**Tipos e chave de deduplicação** (`dedupeKey()` em `src/domain/normalize.ts`):
+**Tipos e chave de deduplicação** (`dedupeKeys()` em `src/domain/normalize.ts`;
+`dedupeKey()` dá a primeira, a principal, que fica em `dedupe_key`):
 
 | `type` | Rótulo | Campos em `data` (`EntityData` em `src/domain/model.ts`) | `dedupe_key` |
 |---|---|---|---|
 | `person` | Pessoa | livre | nunca |
-| `account` | Conta | `platform`, `handle`, `url`, `platform_id`, `id_scheme`, `display_name`, `status` | `account:<platform>#<id>` se o id estiver no esquema principal da plataforma, `account:<platform>#<esquema>:<id>` se estiver em outro; senão `account:<platform>:<handle>`; sem `platform`, nenhuma |
+| `account` | Conta | `platform`, `handle`, `url`, `platform_id`, `id_scheme`, `display_name`, `status` | a do id, `account:<platform>#<id>` se o id estiver no esquema principal da plataforma ou `account:<platform>#<esquema>:<id>` se estiver em outro; depois a do handle, `account:<platform>:<handle>`; sem `platform`, nenhuma |
 | `organization` | Organização | livre | nunca |
 | `email` | E-mail | `address` | `email:<endereço em minúsculas>` |
 | `phone` | Telefone | `number` | `phone:<dígitos>`, com `+` na frente só se a entrada tinha; exige ao menos 5 dígitos |
@@ -351,6 +355,22 @@ nem entra na comparação de registros. O esquema principal de cada plataforma �
 escrito sem prefixo na chave, então as chaves gravadas antes dos esquemas
 continuam valendo.
 
+**Chaves de um registro** (`entity_key`, migração `0011`). Uma conta com id
+tem duas chaves: a do id, que é a principal, e a do handle. `entity_key`
+guarda todas, cada uma com um só dono (`key` é a chave primária;
+`entity_id` com `ON DELETE CASCADE` e o índice `entity_key_entity`). Assim a
+conta cadastrada pelo handle continua a mesma quando o id aparece, e o
+handle digitado de novo acha o registro que já tem id. Quem grava as linhas
+é `createEntity()` e `updateEntity()`, na mesma transação do registro; elas
+não entram no histórico, como `search_doc`. Registros excluídos mantêm as
+chaves, como mantêm `dedupe_key`. A `0011` deu a cada registro a sua
+`dedupe_key` e a cada conta com id o handle, escrito em SQL como
+`normalize.ts` escreve; handle fora do ASCII imprimível ganha a chave na
+próxima vez que o registro for salvo, e de dois registros com o mesmo
+handle o mais antigo fica com ela. `entity_key` não vai na exportação
+(`export.rs`): é derivada de `data`. Testes em `src/repo/entities.test.ts`
+("keys of a record") e `src/repo/migration-0011.test.ts`.
+
 `data` guarda só o núcleo identificador do tipo. Todo o resto sobre a entidade
 é atributo, com status e citação. O banco só exige JSON válido; `EntityData`
 aceita chaves extras.
@@ -358,21 +378,30 @@ aceita chaves extras.
 Como os repositórios usam:
 
 - `createEntity()`: rótulo informado ou `defaultLabel()` (conta vira
-  `@handle`). Se a chave já existe, devolve a linha existente com
-  `created: false` (e só cria o vínculo com a investigação, se pedido). Isso
-  vale mesmo se a linha existente estiver excluída; restaurar fica com quem
-  chamou.
-- `updateEntity()`: recalcula `dedupe_key` e recusa a mudança se colidir com
-  outra entidade ("Já existe uma entidade com esse identificador").
+  `@handle`). Procura as chaves em ordem (`findExisting()`, que o diálogo de
+  criação também usa); se outro registro tem uma delas, devolve esse registro
+  sem mudá-lo, com `created: false` (e só cria o vínculo com a investigação,
+  se pedido). Isso vale mesmo se a linha existente estiver excluída;
+  restaurar fica com quem chamou. Uma conta achada pelo handle mas com outro
+  id no mesmo esquema (`idsDiffer()`) é outra conta: handles trocam de dono,
+  ids não. A nova é criada sem a chave do handle, que fica com quem a tinha.
+- `updateEntity()`: recalcula as chaves e recusa a mudança se a principal for
+  de outra entidade ("Já existe uma entidade com esse identificador"). Uma
+  chave secundária que outro registro tem fica com ele, sem erro. As chaves
+  são regravadas também quando nada mais mudou, o que conserta as que
+  faltam.
 - `deleteEntity()` (só usuário), `restoreEntity()`, `reviewEntity()` (só
   usuário).
 - Pessoas e organizações nunca deduplicam: dois "Ana Souza" viram duas linhas
   (teste "never dedupes persons with the same name" em `src/repo/repo.test.ts`).
   Igualdade aparece só como candidata a duplicata (seção 10).
 
-Limitações conhecidas da chave: a mesma conta criada uma vez pelo handle e
-outra pelo `platform_id` gera duas chaves diferentes; uma troca de handle gera
-outra chave; telefones com e sem código do país não coincidem.
+Limitações conhecidas da chave: uma conta só com handle e outra só com id
+continuam dois registros até alguém ligar os dois (nada consolida sozinho);
+o handle antigo deixa de achar o registro depois de uma troca de handle;
+chaves gravadas antes da `0011` com um id em grafia não canônica (Steam ID3,
+Telegram `-100…`) só mudam quando o registro é salvo; telefones com e sem
+código do país não coincidem.
 
 ### 5.4 attribute
 
@@ -916,7 +945,7 @@ em partes simples e realçadas para renderizar sem HTML.
 
 Status: implementado (M5; o pedido do agente, M7).
 
-- Seletores deduplicam por `dedupe_key` (seção 5.3). Pessoas nunca.
+- Seletores deduplicam pelas suas chaves (`dedupe_key` e `entity_key`, seção 5.3). Pessoas nunca.
 - `findDuplicateCandidates()` em `src/repo/search.ts` sugere grupos para revisão
   humana, de dois jeitos:
   - `same_label`: pessoas e organizações (sem `dedupe_key`) com o mesmo
@@ -1039,7 +1068,7 @@ Status: implementado.
 
 - `MIGRATIONS` em `src-tauri/src/db.rs` é a lista ordenada de pares (nome,
   SQL), com o SQL embutido no binário por `include_str!`. Hoje vai de
-  `0001_init` a `0010_agent_session_rules`.
+  `0001_init` a `0011_entity_keys`.
 - `Db::migrate()` cria `_migrations` (`name` PK, `applied_at`) e aplica cada
   migração pendente em uma transação própria, gravando o nome. Roda na
   inicialização (`src-tauri/src/lib.rs`). O teste `migrations_apply_once`

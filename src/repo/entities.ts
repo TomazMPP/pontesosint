@@ -5,7 +5,8 @@
  */
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
-import { dedupeKey, defaultLabel, normalizeText } from "@/domain/normalize";
+import { dedupeKeys, defaultLabel, normalizeText } from "@/domain/normalize";
+import { idsDiffer } from "@/domain/platform-id";
 import type { Entity, EntityData, EntityType } from "@/domain/model";
 import {
   assertEditable,
@@ -14,6 +15,7 @@ import {
   changed,
   commit,
   defaultReviewState,
+  deleteStmt,
   insertStmt,
   mustGet,
   nameData,
@@ -64,9 +66,50 @@ export async function mustGetEntity(db: SqlDriver, id: string): Promise<Entity> 
   return parseEntity(await mustGet<EntityRow>(db, "entity", id));
 }
 
-export async function findByDedupeKey(db: SqlDriver, key: string): Promise<Entity | null> {
-  const row = await one<EntityRow>(db, "SELECT * FROM entity WHERE dedupe_key = ?", [key]);
-  return row ? parseEntity(row) : null;
+/** The record that holds each of these keys. */
+async function keyOwners(db: SqlDriver, keys: string[]): Promise<Map<string, string>> {
+  if (keys.length === 0) return new Map();
+  const rows = await db.select<{ key: string; entity_id: string }>(
+    `SELECT key, entity_id FROM entity_key WHERE key IN (${keys.map(() => "?").join(", ")})`,
+    keys,
+  );
+  return new Map(rows.map((r) => [r.key, r.entity_id]));
+}
+
+/** The record named by the first key that names one, and who holds each key. */
+async function lookup(db: SqlDriver, type: EntityType, data: EntityData, keys: string[]) {
+  const owners = await keyOwners(db, keys);
+  for (const key of keys) {
+    const owner = owners.get(key);
+    const entity = owner ? await getEntity(db, owner) : null;
+    // Handles change hands and ids do not: the same handle with another id is another account.
+    if (entity && !(type === "account" && idsDiffer(data, entity.data))) return { entity, owners };
+  }
+  return { entity: null, owners };
+}
+
+/**
+ * The record a new one would repeat, deleted ones included: one that holds
+ * any of its keys, the main key first. Null when nothing makes it unique.
+ */
+export async function findExisting(
+  db: SqlDriver,
+  type: EntityType,
+  label: string,
+  data: EntityData,
+): Promise<Entity | null> {
+  return (await lookup(db, type, data, dedupeKeys(type, label, data))).entity;
+}
+
+/**
+ * Statements that make `keys` the keys of the record, less those another
+ * record holds. None when they already are.
+ */
+async function keyStmts(db: SqlDriver, id: string, keys: string[], owners: Map<string, string>): Promise<Statement[]> {
+  const want = keys.filter((k) => (owners.get(k) ?? id) === id);
+  const have = await db.select<{ key: string }>("SELECT key FROM entity_key WHERE entity_id = ?", [id]);
+  if (want.length === have.length && have.every((r) => want.includes(r.key))) return [];
+  return [deleteStmt("entity_key", { entity_id: id }), ...want.map((key) => insertStmt("entity_key", { key, entity_id: id }))];
 }
 
 export interface EntityFilter {
@@ -185,25 +228,24 @@ async function isMember(db: SqlDriver, investigationId: string, entityId: string
 }
 
 /**
- * Creates an entity, or returns the existing selector with the same dedupe
- * key (restoring it if it had been deleted by a human is left to the caller).
+ * Creates an entity, or returns the existing selector that holds one of its
+ * keys, unchanged (restoring it if it had been deleted by a human is left to
+ * the caller).
  */
 export async function createEntity(ctx: Ctx, input: NewEntity): Promise<CreateResult> {
   const data = input.data ?? {};
   const label = (input.label?.trim() || defaultLabel(input.type, data)).trim();
   if (!label) throw new Error("O rótulo é obrigatório");
-  const key = dedupeKey(input.type, label, data);
+  const keys = dedupeKeys(input.type, label, data);
+  const { entity: existing, owners } = await lookup(ctx.db, input.type, data, keys);
 
-  if (key) {
-    const existing = await findByDedupeKey(ctx.db, key);
-    if (existing) {
-      if (input.investigationId && !(await isMember(ctx.db, input.investigationId, existing.id))) {
-        await commit(ctx, membershipStmts(ctx, input.investigationId, existing.id, input.role ?? "related"), [
-          "investigation_entity",
-        ]);
-      }
-      return { entity: existing, created: false };
+  if (existing) {
+    if (input.investigationId && !(await isMember(ctx.db, input.investigationId, existing.id))) {
+      await commit(ctx, membershipStmts(ctx, input.investigationId, existing.id, input.role ?? "related"), [
+        "investigation_entity",
+      ]);
     }
+    return { entity: existing, created: false };
   }
 
   const now = nowIso();
@@ -211,7 +253,8 @@ export async function createEntity(ctx: Ctx, input: NewEntity): Promise<CreateRe
     id: newId(),
     type: input.type,
     label,
-    dedupe_key: key,
+    // Free: whoever held it would have been returned above.
+    dedupe_key: keys[0] ?? null,
     summary: input.summary?.trim() || null,
     data,
     origin: originOf(ctx.actor),
@@ -223,8 +266,12 @@ export async function createEntity(ctx: Ctx, input: NewEntity): Promise<CreateRe
     updated_by: ctx.actor,
     deleted_at: null,
   };
-  const stmts: Statement[] = [insertStmt("entity", row), auditStmt(ctx, "create", "entity", row.id, null, row)];
-  const tables = [...ENTITY_TABLES];
+  const stmts: Statement[] = [
+    insertStmt("entity", row),
+    ...(await keyStmts(ctx.db, row.id, keys, owners)),
+    auditStmt(ctx, "create", "entity", row.id, null, row),
+  ];
+  const tables = [...ENTITY_TABLES, "entity_key"];
   if (input.investigationId) {
     stmts.push(...membershipStmts(ctx, input.investigationId, row.id, input.role ?? "related"));
     tables.push("investigation_entity");
@@ -246,30 +293,32 @@ export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Pr
   const data = patch.data ?? parsed.data;
   const label = patch.label !== undefined ? patch.label.trim() : parsed.label;
   if (!label) throw new Error("O rótulo é obrigatório");
-  const key = dedupeKey(parsed.type, label, data);
-  if (key && key !== parsed.dedupe_key) {
-    const clash = await findByDedupeKey(ctx.db, key);
-    if (clash && clash.id !== id) {
-      throw new Error(`Já existe uma entidade com esse identificador: ${clash.label}`);
-    }
+  const keys = dedupeKeys(parsed.type, label, data);
+  const owners = await keyOwners(ctx.db, keys);
+  // The main key is the record's own; another key another record holds stays with it.
+  const holder = keys[0] === undefined ? undefined : owners.get(keys[0]);
+  if (holder !== undefined && holder !== id) {
+    const clash = await getEntity(ctx.db, holder);
+    throw new Error(`Já existe uma entidade com esse identificador: ${clash?.label ?? keys[0]}`);
   }
   const next = {
     label,
     summary: patch.summary !== undefined ? patch.summary?.trim() || null : undefined,
     data: patch.data,
-    dedupe_key: key,
+    dedupe_key: keys[0] ?? null,
   };
   const diff = changed(current as unknown as Record<string, unknown>, next);
-  if (!diff.any) return parsed;
+  // Keys are rewritten also when nothing else changed: saving a record mends them.
+  const rekey = await keyStmts(ctx.db, id, keys, owners);
+  if (!diff.any && rekey.length === 0) return parsed;
   const now = nowIso();
-  await commit(
-    ctx,
-    [
-      updateStmt("entity", { id }, { ...next, updated_at: now, updated_by: ctx.actor }),
-      auditStmt(ctx, "update", "entity", id, diff.before, diff.after),
-    ],
-    ENTITY_TABLES,
-  );
+  const stmts = diff.any
+    ? [
+        updateStmt("entity", { id }, { ...next, updated_at: now, updated_by: ctx.actor }),
+        auditStmt(ctx, "update", "entity", id, diff.before, diff.after),
+      ]
+    : [];
+  await commit(ctx, [...stmts, ...rekey], [...ENTITY_TABLES, "entity_key"]);
   return mustGetEntity(ctx.db, id);
 }
 

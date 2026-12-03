@@ -137,8 +137,10 @@ export function resolvePlatformId(platform: unknown, value: unknown, declared?: 
   return fit ? canonical(p, fit.kind, id) : null;
 }
 
+type AccountIdData = { platform?: unknown; platform_id?: unknown; id_scheme?: unknown };
+
 /** The id an account record carries in its data. */
-export function accountId(data: { platform?: unknown; platform_id?: unknown; id_scheme?: unknown }): PlatformId | null {
+export function accountId(data: AccountIdData): PlatformId | null {
   return resolvePlatformId(data.platform, data.platform_id, data.id_scheme);
 }
 
@@ -156,6 +158,18 @@ export function platformIdKey(platform: string, ref: PlatformId): string {
 /** Two ids that can be told equal or different: same platform, same scheme. */
 export function comparable(a: { platform: string } & PlatformId, b: { platform: string } & PlatformId): boolean {
   return a.platform === b.platform && a.scheme === b.scheme;
+}
+
+/**
+ * Two accounts that their ids tell apart: same platform and scheme, another
+ * id. Accounts without comparable ids are not told apart.
+ */
+export function idsDiffer(a: AccountIdData, b: AccountIdData): boolean {
+  const x = accountId(a);
+  const y = accountId(b);
+  if (!x || !y) return false;
+  const platform = (d: AccountIdData) => normalizePlatform(String(d.platform));
+  return comparable({ platform: platform(a), ...x }, { platform: platform(b), ...y }) && x.id !== y.id;
 }
 
 /** Epochs of the platforms whose ids carry their creation time (snowflakes). */

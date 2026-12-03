@@ -1,6 +1,6 @@
 /** What the creation dialog understands from the typed text. Pure functions. */
 import type { EntityData, EntityType } from "@/domain/model";
-import { dataFromLabel, dedupeKey, defaultLabel, detectSelector, normalizeDomain } from "@/domain/normalize";
+import { dataFromLabel, dedupeKey, dedupeKeys, defaultLabel, detectSelector, normalizeDomain } from "@/domain/normalize";
 import { parseDateInput } from "./profile/dates";
 import { fieldError, fieldsOf } from "./profile/entity-fields";
 
@@ -136,6 +136,11 @@ export function draftLabel(draft: Draft): string {
 /** Key of the record this draft would be. Null when nothing makes it unique. */
 export function draftKey(draft: Draft): string | null {
   return dedupeKey(draft.type, draftLabel(draft), draftData(draft));
+}
+
+/** Every key that would name the record, the main one first. */
+export function draftKeys(draft: Draft): string[] {
+  return dedupeKeys(draft.type, draftLabel(draft), draftData(draft));
 }
 
 /** Problems by field; `text` is the main one. */

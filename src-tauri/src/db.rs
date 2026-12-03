@@ -37,6 +37,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0008_citation_search", include_str!("../migrations/0008_citation_search.sql")),
     ("0009_agent_run_guards", include_str!("../migrations/0009_agent_run_guards.sql")),
     ("0010_agent_session_rules", include_str!("../migrations/0010_agent_session_rules.sql")),
+    ("0011_entity_keys", include_str!("../migrations/0011_entity_keys.sql")),
 ];
 
 /// Upper bound on rows a single bridge SELECT may return.
