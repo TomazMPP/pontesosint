@@ -5,7 +5,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import { SectionHeader, Spinner } from "@/components/ui/misc";
 import { readBlobText } from "@/lib/ipc";
 import { formatBytes, formatDateTime } from "@/lib/utils";
-import { AGENT_TABLES, listEgress, listSteps, type AgentEgress, type AgentRun, type AgentStep, type AgentToolCall } from "@/repo/agent";
+import { AGENT_TABLES, listEgress, listSteps, type AgentEgress, type AgentRun, type AgentRunStatus, type AgentStep, type AgentToolCall } from "@/repo/agent";
 import type { Approval } from "@/repo/approvals";
 import { Caption, Disclosure, ErrorLine, Verbatim } from "./bits";
 import { egressEntries, scanSummary } from "./egress-log";
@@ -83,7 +83,7 @@ function RunEntry({
       {log.isPending && <Spinner />}
       {log.isError && <ErrorLine error={log.error} />}
       {log.data && <Steps steps={log.data.steps} />}
-      {log.data && <Egress rows={log.data.egress} ended={run.finished_at !== null} />}
+      {log.data && <Egress rows={log.data.egress} runStatus={run.status} />}
       {calls.length > 0 && (
         <Group title={`Ferramentas (${calls.length})`}>
           {calls.map((call) => (
@@ -141,16 +141,17 @@ function Steps({ steps }: { steps: AgentStep[] }) {
 
 /**
  * One scan can ask hundreds of sites: its requests show as one entry that
- * opens to them. `ended`: the run has ended, as its line above says.
+ * opens to them. `runStatus` tells a request still out from one a crash left
+ * without its answer (`egressStatus`).
  */
-function Egress({ rows, ended }: { rows: AgentEgress[]; ended: boolean }) {
+function Egress({ rows, runStatus }: { rows: AgentEgress[]; runStatus: AgentRunStatus }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <Caption>Saiu da máquina ({rows.length})</Caption>
       {rows.length === 0 && <p className="text-xs text-faint-foreground">Nenhum pedido registrado.</p>}
-      {egressEntries(rows, ended).map((entry) =>
+      {egressEntries(rows, runStatus).map((entry) =>
         entry.type === "row" ? (
-          <EgressRow key={entry.key} row={entry.row} ended={ended} />
+          <EgressRow key={entry.key} row={entry.row} runStatus={runStatus} />
         ) : (
           <Disclosure
             key={entry.key}
@@ -161,7 +162,7 @@ function Egress({ rows, ended }: { rows: AgentEgress[]; ended: boolean }) {
             }
           >
             {entry.rows.map((row) => (
-              <EgressRow key={row.id} row={row} ended={ended} />
+              <EgressRow key={row.id} row={row} runStatus={runStatus} />
             ))}
           </Disclosure>
         ),
@@ -170,12 +171,12 @@ function Egress({ rows, ended }: { rows: AgentEgress[]; ended: boolean }) {
   );
 }
 
-function EgressRow({ row, ended }: { row: AgentEgress; ended: boolean }) {
+function EgressRow({ row, runStatus }: { row: AgentEgress; runStatus: AgentRunStatus }) {
   return (
     <Disclosure
       summary={
         <span className="min-w-0 break-all">
-          {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row, ended)} ·{" "}
+          {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row, runStatus)} ·{" "}
           {formatDateTime(row.sent_at)}
         </span>
       }

@@ -4,7 +4,7 @@
  * call show as one entry that opens to them. Every other row stands alone.
  */
 import { formatBytes } from "@/lib/utils";
-import type { AgentEgress } from "@/repo/agent";
+import type { AgentEgress, AgentRunStatus } from "@/repo/agent";
 import { egressStatus, formatCount } from "./format";
 
 export interface EgressScan {
@@ -30,9 +30,9 @@ export type EgressEntry = { type: "row"; key: string; row: AgentEgress } | Egres
  * The rows in order, with the username rows of each tool call gathered into
  * one entry where the first of them was. A username row without a tool call
  * counts as a scan of its own in the budget, so it stands alone here too.
- * `ended`: the run of the rows has ended (`egressStatus`).
+ * `runStatus`: the status of the run of the rows (`egressStatus`).
  */
-export function egressEntries(rows: readonly AgentEgress[], ended: boolean): EgressEntry[] {
+export function egressEntries(rows: readonly AgentEgress[], runStatus: AgentRunStatus): EgressEntry[] {
   type Slot = Extract<EgressEntry, { type: "row" }> | { type: "scan"; toolCallId: string; rows: AgentEgress[] };
   const slots: Slot[] = [];
   const scans = new Map<string, AgentEgress[]>();
@@ -49,13 +49,13 @@ export function egressEntries(rows: readonly AgentEgress[], ended: boolean): Egr
     }
     scan.push(row);
   }
-  return slots.map((s) => (s.type === "scan" ? summarize(s.toolCallId, s.rows, ended) : s));
+  return slots.map((s) => (s.type === "scan" ? summarize(s.toolCallId, s.rows, runStatus) : s));
 }
 
-function summarize(toolCallId: string, rows: AgentEgress[], ended: boolean): EgressScan {
+function summarize(toolCallId: string, rows: AgentEgress[], runStatus: AgentRunStatus): EgressScan {
   const statuses = new Map<string, number>();
   for (const row of rows) {
-    const label = egressStatus(row, ended);
+    const label = egressStatus(row, runStatus);
     statuses.set(label, (statuses.get(label) ?? 0) + 1);
   }
   return {

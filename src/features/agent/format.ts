@@ -1,7 +1,7 @@
 /** Labels and short lines of the agent screens. */
 import { stoppedByCase } from "@/agent/closed-case";
 import type { ApprovalSpec, Budget, DbPermission, PermissionClass, PlanStep } from "@/agent/types";
-import type { AgentEgress, AgentRun, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
+import type { AgentEgress, AgentRun, AgentRunStatus, AgentStep, SessionItem, ToolCallStatus } from "@/repo/agent";
 import type { ApprovalPayload } from "@/repo/approvals";
 import { AGENT_RUN_STATUS_LABEL, APPROVAL_STATUS_LABEL } from "@/domain/model";
 
@@ -135,15 +135,16 @@ export function sessionBadge(
 }
 
 /**
- * How a request ended. Rust writes the answer however a request ends, so one
- * without it (`bytes_in` null) is still out while its run goes on; once the
- * run ended (`ended`, its `finished_at` set), only a crash or a kill left it
- * so, and waiting would never end.
+ * How a request ended. Rust records a request only while its run is running
+ * and writes the answer however the request ends, so one without it
+ * (`bytes_in` null) is still out only while the run is running. In any other
+ * status, waiting for approval too (the run stops once every call of its step
+ * ended), a crash or a kill left it so, and waiting would never end.
  */
-export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">, ended: boolean): string {
+export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">, runStatus: AgentRunStatus): string {
   if (row.http_status !== null) return `HTTP ${row.http_status}`;
   if (row.bytes_in !== null) return "sem resposta";
-  return ended ? "resposta não registrada" : "aguardando resposta";
+  return runStatus === "running" ? "aguardando resposta" : "resposta não registrada";
 }
 
 export function errorText(error: unknown): string {
