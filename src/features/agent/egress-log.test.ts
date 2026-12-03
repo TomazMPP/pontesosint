@@ -68,7 +68,7 @@ describe("egressEntries", () => {
       ],
     });
     expect(scanSummary(scan!)).toBe(
-      "6 pedidos · 5 sites · 4 responderam · HTTP 200: 3, aguardando resposta: 1, HTTP 404: 1, sem resposta: 1 · 10 B enviados · 2.0 KB recebidos",
+      "6 pedidos · 5 sites · 4 responderam · HTTP 200: 3, aguardando resposta: 1, HTTP 404: 1, sem resposta: 1 · 10 B enviados · 2,0 KB recebidos",
     );
   });
 
