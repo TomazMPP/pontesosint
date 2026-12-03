@@ -1,5 +1,5 @@
 import { useDb } from "@/app/query";
-import { relationLabel } from "@/domain/model";
+import { entityName, relationLabel } from "@/domain/model";
 import { RELATION_TABLES } from "@/repo/statements";
 import { EntityEndChip } from "./EntityEndChip";
 import { PanelBody, PanelMissing, PanelPending } from "./parts";
@@ -25,7 +25,7 @@ export function RelationDetails({ id }: { id: string }) {
       <StatementSection
         type="relation"
         statement={rel}
-        text={`${rel.source.label} ${relationLabel(rel.type)} ${rel.target.label}`}
+        text={`${entityName(rel.source)} ${relationLabel(rel.type)} ${entityName(rel.target)}`}
       />
     </PanelBody>
   );

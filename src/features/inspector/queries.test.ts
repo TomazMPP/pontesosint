@@ -53,6 +53,27 @@ describe("single statements", () => {
   });
 });
 
+describe("account names", () => {
+  it("gives each end what its on-screen name needs", async () => {
+    const ana = await person("Ana");
+    const gh = (await createEntity(user, { type: "account", data: { platform: "github", handle: "ana_exemplo" } })).entity;
+    const rel = await addRelation(user, { sourceId: ana.id, targetId: gh.id, type: "owns_account" });
+    const attr = await addAttribute(user, { entityId: gh.id, prop: "display_name", value: "Ana" });
+    const found = await getRelation(db, rel.id);
+    expect(found?.source.data).toEqual({});
+    expect(found?.target).toMatchObject({ label: "@ana_exemplo", data: { platform: "github" } });
+    expect((await getAttribute(db, attr.id))?.owner.data).toEqual({ platform: "github" });
+
+    const ev = await evidence("Perfil");
+    await cite(user, { evidenceId: ev.id, targetType: "relation", targetId: rel.id });
+    await cite(user, { evidenceId: ev.id, targetType: "entity", targetId: gh.id });
+    expect((await evidenceUses(db, ev.id)).map((u) => u.label)).toEqual([
+      "Ana possui a conta @ana_exemplo (GitHub)",
+      "@ana_exemplo (GitHub)",
+    ]);
+  });
+});
+
 describe("citations", () => {
   it("counts citations per statement", async () => {
     const ana = await person("Ana");

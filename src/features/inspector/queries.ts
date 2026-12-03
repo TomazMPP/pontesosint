@@ -9,11 +9,12 @@ import {
   type Stance,
   type Status,
 } from "@/domain/model";
-import { one, parseJson } from "@/repo/core";
+import { nameData, one, parseJson, platformSql, type NameData } from "@/repo/core";
 import { citationsFor, citationsOfEvidence } from "@/repo/evidence";
 import { citedTarget } from "@/features/evidence/view";
 
-export type EntityEnd = Pick<Entity, "id" | "label" | "type" | "deleted_at">;
+/** An end of a statement; `data` is what its on-screen name needs (entityName). */
+export type EntityEnd = Pick<Entity, "id" | "label" | "type" | "deleted_at"> & { data: NameData };
 
 interface Scope {
   /** Title of the investigation the statement is limited to. */
@@ -23,12 +24,13 @@ interface Scope {
 export type AttributeView = Attribute & Scope & { owner: EntityEnd };
 export type RelationView = Relation & Scope & { source: EntityEnd; target: EntityEnd };
 
-const ENTITY_END = "SELECT id, label, type, deleted_at FROM entity WHERE id = ?";
+const ENTITY_END = `SELECT id, label, type, deleted_at, ${platformSql("entity")} AS platform FROM entity WHERE id = ?`;
 
 async function entityEnd(db: SqlDriver, id: string): Promise<EntityEnd> {
-  const row = await one<EntityEnd>(db, ENTITY_END, [id]);
+  const row = await one<Omit<EntityEnd, "data"> & { platform: unknown }>(db, ENTITY_END, [id]);
   if (!row) throw new Error("A entidade desta afirmação não existe mais");
-  return row;
+  const { platform, ...end } = row;
+  return { ...end, data: nameData(platform) };
 }
 
 async function statement<T>(db: SqlDriver, table: "attribute" | "relation", id: string) {
