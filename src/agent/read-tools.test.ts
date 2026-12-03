@@ -100,4 +100,34 @@ describe("a proposed account", () => {
     });
     expect(summary).toBe("Entidade proposta: @bia (GitHub)");
   });
+
+  it("may carry the id the platform gives it, and is found by it", async () => {
+    const first = await call("propose_entity", {
+      type: "account",
+      label: "Bia",
+      platform: "github",
+      platformId: "583231",
+    });
+    expect(first.summary).toBe("Entidade proposta: Bia (GitHub)");
+    const again = await call("propose_entity", {
+      type: "account",
+      label: "@bia",
+      platform: "GitHub",
+      handle: "bia",
+      platformId: "583231",
+      idScheme: "ID",
+    });
+    expect(again.out).toMatchObject({ id: first.out.id, created: false });
+  });
+
+  it("refuses an account with neither handle nor id, or an id of no scheme", async () => {
+    for (const input of [
+      { type: "account", label: "Bia", platform: "github" },
+      { type: "account", label: "Bia", platform: "github", platformId: "1", idScheme: "não é tipo" },
+    ]) {
+      const runId = await h.run({ investigationId: inv }, calls([["propose_entity", input]]), says("Li."));
+      const [row] = await listToolCalls(h.db, runId);
+      expect(row).toMatchObject({ status: "error" });
+    }
+  });
 });

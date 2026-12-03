@@ -590,7 +590,7 @@ recusa `fact` de máquina; `defaultReviewState()` em `src/repo/core.ts` grava
 
 | Ferramenta | Base | Regra |
 |---|---|---|
-| `propose_entity` | `createEntity` | `pending`; seletores deduplicam por `dedupe_key` |
+| `propose_entity` | `createEntity` | `pending`; seletores deduplicam pelas suas chaves (`dedupe_key` e `entity_key`); conta pede plataforma e handle ou `platformId` (com `idScheme` opcional, recusado se não for um tipo); registro que já existe volta sem mudança |
 | `propose_attribute` | `addAttribute` | `status` em `claim`, `inference` ou `hypothesis`; pelo menos uma evidência existente, conferida antes e citada na mesma gravação |
 | `propose_relation` | `addRelation` | igual |
 | `add_note` | `createNote` | `pending`; inclusive `kind = 'conclusion'` |

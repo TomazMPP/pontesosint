@@ -13,6 +13,7 @@ import {
   STATUS_LABEL,
 } from "@/domain/model";
 import { dataFromLabel } from "@/domain/normalize";
+import { normalizeScheme } from "@/domain/platform-id";
 import type { SqlDriver } from "@/lib/db/driver";
 import { isAgentPending, mustGetRun, setPlan } from "@/repo/agent";
 import { createEntity, mustGetEntity } from "@/repo/entities";
@@ -49,7 +50,7 @@ async function liveEvidence(db: SqlDriver, ids: string[]): Promise<void> {
 const proposeEntity = agentTool({
   name: "propose_entity",
   description:
-    "Propõe uma entidade, que entra como pendente. Se o seletor já existir, devolve a que existe. Uma conta precisa de plataforma e nome de usuário.",
+    "Propõe uma entidade, que entra como pendente. Se o seletor já existir, devolve a que existe. Uma conta precisa de plataforma e de nome de usuário ou ID na plataforma.",
   permission: "W1",
   dbPermission: "write",
   input: z.object({
@@ -58,12 +59,24 @@ const proposeEntity = agentTool({
     platform: z.string().trim().max(60).optional().describe("só para conta"),
     handle: z.string().trim().max(100).optional().describe("só para conta, sem @"),
     url: z.string().trim().max(2000).optional().describe("só para conta: endereço do perfil"),
+    platformId: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe("só para conta: o ID que a própria plataforma dá à conta, quando a fonte o mostra"),
+    idScheme: z.string().trim().max(100).optional().describe("só para conta: tipo do ID, como node_id; omita para deduzir"),
   }),
-  async run({ type, label, platform, handle, url }, ctx) {
-    if (type === "account" && !(platform && handle)) {
-      throw new Error("Uma conta precisa de plataforma e nome de usuário.");
+  async run({ type, label, platform, handle, url, platformId, idScheme }, ctx) {
+    if (type === "account" && !(platform && (handle || platformId))) {
+      throw new Error("Uma conta precisa de plataforma e de nome de usuário ou ID na plataforma.");
     }
-    const data = type === "account" ? { platform, handle, url } : dataFromLabel(type, label);
+    const scheme = idScheme ? normalizeScheme(idScheme) : undefined;
+    if (scheme === null) throw new Error(`Tipo de ID inválido: ${idScheme}`);
+    const data =
+      type === "account"
+        ? { platform, handle, url, platform_id: platformId || undefined, id_scheme: platformId ? scheme : undefined }
+        : dataFromLabel(type, label);
     const investigationId = ctx.investigationId ?? undefined;
     const { entity, created } = await createEntity(ctx, { type, label, data, investigationId });
     if (entity.deleted_at) throw new Error("Esta entidade já existiu e foi excluída por uma pessoa.");
