@@ -193,14 +193,25 @@ describe("validator: what it warns about", () => {
     await retractAttribute(f.user, backed.id, "engano");
     expect(await codes(sections)).toEqual(["warning:wmn_only_account"]);
   });
+
+  it("names the WhatsMyName-only account with its platform", async () => {
+    const { owns, capture } = await wmnAccount("github");
+    const sections = {
+      identities: [para(words("Conta"), cites(capture.id, { table: "relation", id: owns.id }))],
+    };
+    expect((await issues(sections)).map((i) => i.message)).toEqual([
+      'A conta "ana@exemplo (GitHub)" só tem o WhatsMyName como base; deixe em "Pontos não confirmados"',
+    ]);
+  });
 });
 
 /** An account that a WhatsMyName run found, linked by a person to the subject. */
-async function wmnAccount() {
+async function wmnAccount(platform?: string) {
   const tool = await wmnRun(f.db, f.investigation.id);
   const { entity: account } = await createEntity(tool, {
     type: "account",
     label: "ana@exemplo",
+    data: platform === undefined ? undefined : { platform },
     investigationId: f.investigation.id,
   });
   const capture = await createEvidence(tool, {
@@ -443,6 +454,12 @@ describe("first document", () => {
     expect(textOf(doc, "identities")).toBe("Nada a relatar.");
     expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo: a única base é o WhatsMyName.");
     expect((await resolve(doc)).attributions).toEqual([WMN_ATTRIBUTION]);
+  });
+
+  it("names a WhatsMyName-only account with its platform in the first draft", async () => {
+    await wmnAccount("github");
+    const doc = await build();
+    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo (GitHub): a única base é o WhatsMyName.");
   });
 
   it("shows identity comparisons with the signals for and against", async () => {
