@@ -30,6 +30,27 @@ describe("accountFromUrl", () => {
   it("keeps the stable id of a page that shows it", () => {
     expect(accountFromUrl("https://steamcommunity.com/profiles/7656")).toMatchObject({ platform: "steam", platform_id: "7656" });
     expect(accountFromUrl("https://discord.com/users/42")).toMatchObject({ platform: "discord", platform_id: "42" });
+    expect(accountFromUrl("https://x.com/i/user/12")).toMatchObject({ platform: "x", platform_id: "12" });
+    expect(accountFromUrl("https://twitter.com/intent/user?user_id=12")).toMatchObject({ platform: "x", platform_id: "12" });
+    expect(accountFromUrl("https://x.com/intent/user?screen_name=ana_dev")).toMatchObject({ platform: "x", handle: "ana_dev" });
+    expect(accountFromUrl("https://www.facebook.com/profile.php?id=1000&sk=about")).toMatchObject({
+      platform: "facebook",
+      platform_id: "1000",
+    });
+    const channel = "UCabcdefghijklmnopqrstuv";
+    expect(accountFromUrl(`https://youtube.com/channel/${channel}`)).toMatchObject({ platform: "youtube", platform_id: channel });
+    expect(accountFromUrl("https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur")).toMatchObject({
+      platform: "bluesky",
+      platform_id: "did:plc:z72i7hdynmk6r22z27h6tvur",
+    });
+    expect(accountFromUrl("https://bsky.app/profile/ana.bsky.social")).toMatchObject({ handle: "ana.bsky.social" });
+  });
+
+  it("refuses an id the address does not carry whole", () => {
+    expect(accountFromUrl("https://www.facebook.com/profile.php")).toBeNull();
+    expect(accountFromUrl("https://www.facebook.com/profile.php?id=abc")).toBeNull();
+    expect(accountFromUrl("https://x.com/intent/user?user_id=12x")).toBeNull();
+    expect(accountFromUrl("https://youtube.com/channel/UCshort")).toBeNull();
   });
 
   it("names an account known only by its id after the id", () => {

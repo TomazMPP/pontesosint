@@ -14,14 +14,30 @@ export interface Draft {
   values: Values;
 }
 
-/** Profile pages whose path holds only the handle or the id. */
-const PROFILES: { host: string; platform: string; path: RegExp; key?: "platform_id" }[] = [
+interface Profile {
+  host: string;
+  platform: string;
+  /** The whole path; its first group is the value unless `query` holds it. */
+  path: RegExp;
+  /** A query parameter that holds the value, which must fit `value`. */
+  query?: { name: string; value: RegExp };
+  key?: "platform_id";
+}
+
+/** Profile pages whose path holds only the handle or the id. The first that fits wins. */
+const PROFILES: Profile[] = [
   { host: "instagram.com", platform: "instagram", path: /^\/([\w.]+)$/ },
-  { host: "x.com", platform: "x", path: /^\/(\w+)$/ },
-  { host: "twitter.com", platform: "x", path: /^\/(\w+)$/ },
+  ...["x.com", "twitter.com"].flatMap((host): Profile[] => [
+    { host, platform: "x", path: /^\/(\w+)$/ },
+    { host, platform: "x", path: /^\/i\/user\/(\d+)$/, key: "platform_id" },
+    { host, platform: "x", path: /^\/intent\/user$/, query: { name: "user_id", value: /^\d+$/ }, key: "platform_id" },
+    { host, platform: "x", path: /^\/intent\/user$/, query: { name: "screen_name", value: /^\w+$/ } },
+  ]),
+  { host: "facebook.com", platform: "facebook", path: /^\/profile\.php$/, query: { name: "id", value: /^\d+$/ }, key: "platform_id" },
   { host: "facebook.com", platform: "facebook", path: /^\/([\w.]+)$/ },
   { host: "tiktok.com", platform: "tiktok", path: /^\/@([\w.]+)$/ },
   { host: "youtube.com", platform: "youtube", path: /^\/@([^/]+)$/ },
+  { host: "youtube.com", platform: "youtube", path: /^\/channel\/(UC[\w-]{22})$/, key: "platform_id" },
   { host: "linkedin.com", platform: "linkedin", path: /^\/in\/([^/]+)$/ },
   { host: "github.com", platform: "github", path: /^\/([\w-]+)$/ },
   { host: "gitlab.com", platform: "gitlab", path: /^\/([\w.-]+)$/ },
@@ -29,6 +45,7 @@ const PROFILES: { host: string; platform: string; path: RegExp; key?: "platform_
   { host: "t.me", platform: "telegram", path: /^\/(\w+)$/ },
   { host: "discord.com", platform: "discord", path: /^\/users\/(\d+)$/, key: "platform_id" },
   { host: "twitch.tv", platform: "twitch", path: /^\/(\w+)$/ },
+  { host: "bsky.app", platform: "bluesky", path: /^\/profile\/(did:(?:plc|web):[^/]+)$/, key: "platform_id" },
   { host: "bsky.app", platform: "bluesky", path: /^\/profile\/([^/]+)$/ },
   { host: "threads.net", platform: "threads", path: /^\/@([\w.]+)$/ },
   { host: "threads.com", platform: "threads", path: /^\/@([\w.]+)$/ },
@@ -41,7 +58,19 @@ const PROFILES: { host: string; platform: string; path: RegExp; key?: "platform_
 ];
 
 /** Pages of the sites themselves, which look like a profile. */
-const NOT_PROFILES = new Set(["about", "explore", "groups", "home", "login", "marketplace", "search", "settings", "signup", "watch"]);
+const NOT_PROFILES = new Set([
+  "about",
+  "explore",
+  "groups",
+  "home",
+  "login",
+  "marketplace",
+  "profile.php",
+  "search",
+  "settings",
+  "signup",
+  "watch",
+]);
 
 function parseUrl(text: string): URL | null {
   const raw = text.trim();
@@ -61,12 +90,20 @@ export function accountFromUrl(text: string): Values | null {
   const host = url.hostname.replace(/^(?:www|m|mobile|old|[a-z]{2}(?:-[a-z]{2})?)\./, "");
   const path = url.pathname.replace(/\/+$/, "");
   for (const p of PROFILES) {
-    const found = p.host === host ? p.path.exec(path)?.[1] : undefined;
+    const found = p.host === host ? profileValue(p, path, url.searchParams) : undefined;
     if (found && !NOT_PROFILES.has(found.toLowerCase())) {
       return { platform: p.platform, [p.key ?? "handle"]: decode(found), url: text.trim() };
     }
   }
   return null;
+}
+
+function profileValue(p: Profile, path: string, search: URLSearchParams): string | undefined {
+  const match = p.path.exec(path);
+  if (!match) return undefined;
+  if (!p.query) return match[1];
+  const value = search.get(p.query.name)?.trim();
+  return value && p.query.value.test(value) ? value : undefined;
 }
 
 function decode(part: string): string {
