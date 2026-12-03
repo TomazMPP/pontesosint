@@ -8,13 +8,17 @@ import { EntityIcon } from "@/components/domain/entity-icon";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ReadError, Spinner } from "@/components/ui/misc";
 import { SegmentedList, SegmentedTab, Tabs } from "@/components/ui/tabs";
+import { entityName } from "@/domain/model";
 import { cn } from "@/lib/utils";
-import { PAIR_TABLES, isClosed, listCandidatePairs, listJudgements, orderPair } from "@/repo/matches";
+import { PAIR_TABLES, isClosed, listCandidatePairs, listJudgements, orderPair, type PairEnd } from "@/repo/matches";
 import { PairCompare } from "./PairCompare";
 import { endLabel } from "./identity";
 import { candidateRows, judgementRows, type PairRow } from "./pair-rows";
 
 type View = "open" | "decided";
+
+/** An end of a pair by its on-screen name: an account says its platform, so equal handles read apart. */
+const pairName = (end: PairEnd) => endLabel({ ...end, label: entityName(end) });
 
 const columns: Column<PairRow>[] = [
   {
@@ -25,8 +29,8 @@ const columns: Column<PairRow>[] = [
         {[row.a, row.b].map((end) => (
           <span key={end.id} className="flex min-w-0 items-center gap-1.5 text-sm">
             <EntityIcon type={end.type} className="size-3 shrink-0" />
-            <span className="truncate" title={endLabel(end)}>
-              {endLabel(end)}
+            <span className="truncate" title={pairName(end)}>
+              {pairName(end)}
             </span>
           </span>
         ))}
