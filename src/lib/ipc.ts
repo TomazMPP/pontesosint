@@ -340,7 +340,10 @@ function watchDrops(): void {
       }
     }
   });
-  dropWatch = invoke<void>("drop_watch", { onDrop: channel }).catch(() => {
+  dropWatch = invoke<void>("drop_watch", { onDrop: channel }).catch((error: unknown) => {
+    // Without the watch no drop is ever counted, and nothing else would say
+    // so. The error of drop_watch carries no path.
+    console.warn("drop_watch was refused; dropped files are not counted until a listener asks again.", error);
     // The next listener asks again.
     dropWatch = null;
   });

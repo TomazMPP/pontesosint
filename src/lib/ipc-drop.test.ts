@@ -94,6 +94,7 @@ test("the same callback twice is two listeners", async () => {
 
 test("a refused watch is asked again by the next listener", async () => {
   const onFilesDropped = await fresh();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   tauri.invoke.mockRejectedValueOnce(new Error("refused"));
   onFilesDropped(() => {});
   await new Promise((r) => setTimeout(r));
@@ -102,4 +103,23 @@ test("a refused watch is asked again by the next listener", async () => {
   expect(tauri.invoke).toHaveBeenCalledTimes(2);
   drop(5);
   expect(heard).toEqual([5]);
+  warn.mockRestore();
+});
+
+test("a refused watch says why in the console", async () => {
+  const onFilesDropped = await fresh();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const refused = new Error("refused");
+  tauri.invoke.mockRejectedValueOnce(refused);
+  onFilesDropped(() => {});
+  await new Promise((r) => setTimeout(r));
+  expect(warn).toHaveBeenCalledOnce();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("drop_watch"), refused);
+
+  // An accepted watch says nothing.
+  onFilesDropped(() => {});
+  await new Promise((r) => setTimeout(r));
+  expect(tauri.invoke).toHaveBeenCalledTimes(2);
+  expect(warn).toHaveBeenCalledOnce();
+  warn.mockRestore();
 });
