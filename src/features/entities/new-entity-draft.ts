@@ -1,6 +1,7 @@
 /** What the creation dialog understands from the typed text. Pure functions. */
 import type { EntityData, EntityType } from "@/domain/model";
 import { dataFromLabel, dedupeKey, dedupeKeys, defaultLabel, detectSelector, normalizeDomain } from "@/domain/normalize";
+import { normalizeScheme } from "@/domain/platform-id";
 import { parseDateInput } from "./profile/dates";
 import { fieldError, fieldsOf } from "./profile/entity-fields";
 
@@ -116,6 +117,7 @@ export function draftData({ type, text, values }: Draft): EntityData {
     if (kind === "coordinate") data[key] = toNumber(value);
     else if (kind === "date") data[key] = parseDateInput(value);
     else if (key === "handle") data[key] = value.replace(/^@+/, "");
+    else if (key === "id_scheme") data[key] = normalizeScheme(value) ?? value;
     else if (key === "platform" && value === "other") {
       // Equal handles on two sites out of the list are two accounts.
       const site = filled(values, "site");

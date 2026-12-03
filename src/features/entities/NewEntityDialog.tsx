@@ -35,9 +35,8 @@ import {
 } from "./new-entity-draft";
 import { NewEntityField } from "./new-entity-field";
 import { ExistingRecord, Namesakes } from "./new-entity-known";
-import { fieldsOf, type EntityField } from "./profile/entity-fields";
+import { fieldHint, fieldsOf, formFields } from "./profile/entity-fields";
 import { FormBody, FormDialog } from "./profile/FormBody";
-import { DATE_HINT } from "./profile/statement";
 
 export interface NewEntityDialogProps {
   open: boolean;
@@ -63,11 +62,6 @@ export function NewEntityDialog({ open, onOpenChange, ...props }: NewEntityDialo
 
 const NONE = "none";
 const TYPE_OPTIONS = ENTITY_TYPES.map((value) => ({ value, label: ENTITY_TYPE_LABEL[value] }));
-
-const FIELD_HINT: Partial<Record<EntityField["kind"], string>> = {
-  date: DATE_HINT,
-  coordinate: "Em graus decimais.",
-};
 
 function NewEntityForm({
   initialType,
@@ -198,8 +192,8 @@ function NewEntityForm({
       </Field>
       {fieldsOf(type).length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {fieldsOf(type).map((f) => (
-            <Field key={f.key} label={f.label} hint={FIELD_HINT[f.kind]} error={errors[f.key]}>
+          {formFields(type, values).map((f) => (
+            <Field key={f.key} label={f.label} hint={fieldHint(f)} error={errors[f.key]}>
               <NewEntityField kind={f.kind} value={values[f.key] ?? ""} onChange={edit(f.key)} />
             </Field>
           ))}

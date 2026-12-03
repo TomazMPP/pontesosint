@@ -6,9 +6,8 @@ import { userCtx } from "@/lib/db";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useProfile } from "./context";
-import { editedEntity, fieldError, fieldsOf, fieldText, type EntityField } from "./entity-fields";
+import { editedEntity, fieldError, fieldHint, fieldsOf, fieldText, formFields, type EntityField } from "./entity-fields";
 import { FormBody } from "./FormBody";
-import { DATE_HINT } from "./statement";
 
 const NONE = "none";
 
@@ -69,13 +68,8 @@ export function EntityForm({ onDone }: { onDone: () => void }) {
       </Field>
       {fields.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {fields.map((f) => (
-            <Field
-              key={f.key}
-              label={f.label}
-              error={errors[f.key]}
-              hint={f.kind === "date" ? DATE_HINT : f.kind === "coordinate" ? "Em graus decimais." : undefined}
-            >
+          {formFields(entity.type, texts).map((f) => (
+            <Field key={f.key} label={f.label} error={errors[f.key]} hint={fieldHint(f)}>
               <Control
                 field={f}
                 value={texts[f.key]}

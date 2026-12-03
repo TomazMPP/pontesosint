@@ -11,7 +11,7 @@ import { NotesSection } from "@/features/notes/NotesSection";
 import { entityHistory } from "@/repo/audit";
 import { cn } from "@/lib/utils";
 import { useProfile, type ProfileDialog } from "./context";
-import { fieldsOf, fieldText, type EntityField } from "./entity-fields";
+import { fieldsOf, fieldText, idNote, type EntityField } from "./entity-fields";
 import { DataRow } from "./parts";
 import { groupByRelation, identitySections } from "./sections";
 import { accountStatusLabel, isLive, type Statement } from "./statement";
@@ -39,6 +39,12 @@ function shownField(field: EntityField, text: string): string {
   return field.kind === "account_status" ? accountStatusLabel(text) : text;
 }
 
+function IdNote() {
+  const { entity } = useProfile();
+  const note = idNote(entity.data);
+  return note && <span className="mt-0.5 block text-xs text-muted-foreground">{note}</span>;
+}
+
 function EntityData() {
   const { entity } = useProfile();
   const rows = fieldsOf(entity.type).flatMap((field) => {
@@ -53,6 +59,7 @@ function EntityData() {
         {rows.map(({ field, text }) => (
           <DataRow key={field.key} label={field.label}>
             <span className={cn(field.kind === "code" && "font-mono text-xs break-all")}>{shownField(field, text)}</span>
+            {field.key === "platform_id" && <IdNote />}
           </DataRow>
         ))}
       </dl>

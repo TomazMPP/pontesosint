@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editedEntity, fieldError, fieldsOf, fieldText } from "./entity-fields";
+import { editedEntity, fieldError, fieldsOf, fieldText, formFields, idNote } from "./entity-fields";
 
 const account = { type: "account" as const, label: "@ana", data: { platform: "x", handle: "ana", avatar: "kept" } };
 const place = { type: "location" as const, label: "Praça", data: { lat: -23.5 } };
@@ -43,5 +43,29 @@ describe("fieldError", () => {
     expect(fieldError(lat, "abc")).toBeDefined();
     expect(fieldError(date, "31/02/2020")).toBeDefined();
     expect(fieldError(date, "")).toBeUndefined();
+  });
+});
+
+describe("ids", () => {
+  const scheme = fieldsOf("account").find((f) => f.key === "id_scheme")!;
+
+  it("asks for the scheme only once there is an id", () => {
+    const keys = (texts: Record<string, string>) => formFields("account", texts).map((f) => f.key);
+    expect(keys({ handle: "ana" })).not.toContain("id_scheme");
+    expect(keys({ platform_id: "12" })).toContain("id_scheme");
+    expect(keys({ id_scheme: "node_id" })).toContain("id_scheme");
+  });
+
+  it("checks and normalizes the scheme of an id", () => {
+    expect(fieldError(scheme, " Local @ Mastodon.Social ")).toBeUndefined();
+    expect(fieldError(scheme, "id com espaço!")).toBeDefined();
+    expect(editedEntity(account, "@ana", { id_scheme: " Node_ID " }).data.id_scheme).toBe("node_id");
+  });
+
+  it("tells when an id is not compared and how old a snowflake is", () => {
+    expect(idNote({ platform: "x", handle: "ana" })).toBeNull();
+    expect(idNote({ platform: "github", platform_id: "12" })).toBeNull();
+    expect(idNote({ platform: "mastodon", platform_id: "1" })).toMatch(/não é comparado/);
+    expect(idNote({ platform: "discord", platform_id: "175928847299117063" })).toMatch(/por volta de \d{2}\/\d{2}\/2016/);
   });
 });
