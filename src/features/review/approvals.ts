@@ -6,6 +6,7 @@ import { INVESTIGATION_STATUS_LABEL, type InvestigationStatus } from "@/domain/m
 import { isOpen } from "@/features/investigations/filter";
 import type { SqlDriver } from "@/lib/db/driver";
 import { pendingApprovals, type Approval, type ApprovalStatus } from "@/repo/approvals";
+import { pendingCounts, REVIEW_TABLES } from "@/repo/review";
 
 /** What the queue reads: requests, their runs and calls, and the session and investigation shown. */
 export const APPROVAL_TABLES = ["approval", "agent_run", "agent_tool_call", "agent_session", "investigation"];
@@ -93,6 +94,29 @@ export async function listApprovalQueue(db: SqlDriver): Promise<ApprovalGroup[]>
 
 export function approvalCount(groups: readonly ApprovalGroup[] | undefined): number | undefined {
   return groups?.reduce((sum, g) => sum + g.approvals.length, 0);
+}
+
+/**
+ * How many requests the queue lists, without reading them: the same joins as
+ * `pendingApprovals`, so a closed or deleted case still counts, as on the tab.
+ */
+export async function pendingApprovalCount(db: SqlDriver): Promise<number> {
+  const [row] = await db.select<{ n: number }>(
+    `SELECT count(*) AS n FROM approval a
+     JOIN agent_run r ON r.id = a.run_id
+     JOIN agent_session s ON s.id = r.session_id
+     WHERE a.status = 'pending'`,
+  );
+  return row?.n ?? 0;
+}
+
+/** What the badge of the review reads. */
+export const BADGE_TABLES = [...new Set([...REVIEW_TABLES, ...APPROVAL_TABLES])];
+
+/** The badge of the review in the sidebar: the proposals that wait plus the requests of the agent. */
+export async function reviewBadgeCount(db: SqlDriver): Promise<number> {
+  const counts = await pendingCounts(db);
+  return counts.total + (await pendingApprovalCount(db));
 }
 
 /** Said once a request this page showed has left the queue. */

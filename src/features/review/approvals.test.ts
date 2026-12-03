@@ -3,6 +3,7 @@ import { MemoryDriver } from "@/lib/db/testing";
 import { createRun, createSession, DEFAULT_BUDGET, startToolCall } from "@/repo/agent";
 import { createApproval, decideApproval, type Approval, type ApprovalStatus } from "@/repo/approvals";
 import { newId, type Ctx } from "@/repo/core";
+import { createEntity } from "@/repo/entities";
 import { createInvestigation, deleteInvestigation, updateInvestigation } from "@/repo/investigations";
 import {
   announcer,
@@ -12,6 +13,8 @@ import {
   groupBySession,
   leftText,
   listApprovalQueue,
+  pendingApprovalCount,
+  reviewBadgeCount,
 } from "./approvals";
 
 let db: MemoryDriver;
@@ -125,6 +128,37 @@ describe("the approvals queue", () => {
   it("says a deleted case is deleted whatever its status", () => {
     const place = { investigation_id: "i1", investigation_status: "active" as const, investigation_deleted_at: "2026-01-01" };
     expect(closedNote(place)).toBe("Investigação excluída: decida o pedido aqui.");
+  });
+});
+
+describe("the sidebar badge of the review", () => {
+  it("counts the requests the approvals tab lists, closed cases included", async () => {
+    const open = await createInvestigation(user, { title: "Aberta" });
+    const closed = await createInvestigation(user, { title: "Encerrada" });
+    const loose = await createSession(user, { investigationId: null, title: "Solta", provider: "anthropic", model: "m" });
+    const inOpen = await createSession(user, { investigationId: open.id, title: "Aberta", provider: "anthropic", model: "m" });
+    const inClosed = await createSession(user, { investigationId: closed.id, title: "Encerrada", provider: "anthropic", model: "m" });
+    await ask((await newRun(loose.id)).id);
+    const run = await newRun(inOpen.id);
+    await ask(run.id);
+    await ask((await newRun(inClosed.id)).id);
+    const decided = await ask(run.id);
+    await decideApproval(user, decided, { status: "approved" });
+    await updateInvestigation(user, closed.id, { status: "closed" });
+
+    expect(await pendingApprovalCount(db)).toBe(3);
+    expect(await pendingApprovalCount(db)).toBe(approvalCount(await listApprovalQueue(db)));
+  });
+
+  it("adds the requests of the agent to the proposals that wait", async () => {
+    expect(await reviewBadgeCount(db)).toBe(0);
+    const session = await createSession(user, { investigationId: null, title: "Solta", provider: "anthropic", model: "m" });
+    const run = await newRun(session.id);
+    await createEntity({ db, actor: `agent:${run.id}` }, { type: "person", label: "Ana" });
+    expect(await reviewBadgeCount(db)).toBe(1);
+    await ask(run.id);
+    await ask(run.id);
+    expect(await reviewBadgeCount(db)).toBe(3);
   });
 });
 
