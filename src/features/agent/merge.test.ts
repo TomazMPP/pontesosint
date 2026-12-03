@@ -68,7 +68,8 @@ describe("signalLine", () => {
     const line = (s: Partial<MergeSignal>) =>
       signalLine({ signal: "manual", strength: "weak", detail: null, evidenceId: null, ...s }, card).kind;
     expect(line({ reported_by: "user" })).toBe("Registrado à mão");
-    expect(line({})).toBe("Registrado à mão");
+    // A card made before signals kept their reporter: nobody is named.
+    expect(line({})).toBe("Registrado");
     expect(line({ reported_by: "tool:wmn" })).toBe("Relatado por uma ferramenta");
     expect(line({ signal: "same_avatar", reported_by: "agent:r1" })).toBe("Mesmo avatar, relatado pelo agente");
   });
