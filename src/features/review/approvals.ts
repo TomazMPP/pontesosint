@@ -2,8 +2,7 @@
  * The approvals queue of the review page (docs/agente.md, section 7): the
  * requests of the agent that wait for a person, one block per session.
  */
-import { INVESTIGATION_STATUS_LABEL, type InvestigationStatus } from "@/domain/model";
-import { isOpen } from "@/features/investigations/filter";
+import { INVESTIGATION_STATUS_LABEL, isOpenInvestigation, type InvestigationStatus } from "@/domain/model";
 import type { SqlDriver } from "@/lib/db/driver";
 import { pendingApprovals, type Approval, type ApprovalStatus } from "@/repo/approvals";
 import { pendingCounts, REVIEW_TABLES } from "@/repo/review";
@@ -19,10 +18,10 @@ export interface ApprovalGroup {
   investigationTitle: string | null;
   /**
    * Why the agent panel cannot show the session, or `null` when it can: only
-   * an open investigation can be the workspace (`isOpen`), so the panel never
-   * lists the sessions of a closed, archived or deleted one. The runtime does
-   * not approve a request of such a case either, so the note is also why
-   * Aprovar is off; rejecting still works.
+   * an open investigation can be the workspace (`isOpenInvestigation`), so
+   * the panel never lists the sessions of a closed, archived or deleted one.
+   * The runtime does not approve a request of such a case either, so the note
+   * is also why Aprovar is off; rejecting still works.
    */
   closedNote: string | null;
   /** Oldest first. */
@@ -43,20 +42,20 @@ export interface RunPlace {
 
 /**
  * Why a session cannot open in the agent panel and its requests cannot be
- * approved (`decideRequest` refuses), or `null` when they can. Each says what
- * the person can do instead.
+ * approved (`decideRequest` refuses), or `null` when they can: open is the
+ * rule of the domain (`isOpenInvestigation`). Each says what the person can do
+ * instead.
  */
 export function closedNote(
   place: Pick<RunPlace, "investigation_id" | "investigation_status" | "investigation_deleted_at">,
 ): string | null {
   if (place.investigation_id === null) return null;
-  if (place.investigation_status === null) return "Investigação não encontrada: rejeite o pedido aqui.";
-  if (place.investigation_deleted_at !== null) {
-    return "Investigação excluída: restaure-a para aprovar, ou rejeite o pedido aqui.";
-  }
-  if (isOpen(place.investigation_status)) return null;
-  const status = INVESTIGATION_STATUS_LABEL[place.investigation_status].toLowerCase();
-  return `Investigação ${status}: reabra-a para aprovar, ou rejeite o pedido aqui.`;
+  const { investigation_status: status, investigation_deleted_at: deleted_at } = place;
+  if (status === null) return "Investigação não encontrada: rejeite o pedido aqui.";
+  if (isOpenInvestigation({ status, deleted_at })) return null;
+  if (deleted_at !== null) return "Investigação excluída: restaure-a para aprovar, ou rejeite o pedido aqui.";
+  const label = INVESTIGATION_STATUS_LABEL[status].toLowerCase();
+  return `Investigação ${label}: reabra-a para aprovar, ou rejeite o pedido aqui.`;
 }
 
 /** Groups in the order of their oldest request; a request whose run is unknown is left out. */
