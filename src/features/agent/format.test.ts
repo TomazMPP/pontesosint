@@ -105,9 +105,13 @@ it("marks a session by its last run, and a stop by its case is not a failure", (
 });
 
 it("tells a request without an answer from one still waiting", () => {
-  expect(egressStatus({ http_status: 429, bytes_in: 10 })).toBe("HTTP 429");
-  expect(egressStatus({ http_status: null, bytes_in: 0 })).toBe("sem resposta");
-  expect(egressStatus({ http_status: null, bytes_in: null })).toBe("aguardando resposta");
+  for (const ended of [false, true]) {
+    expect(egressStatus({ http_status: 429, bytes_in: 10 }, ended)).toBe("HTTP 429");
+    expect(egressStatus({ http_status: null, bytes_in: 0 }, ended)).toBe("sem resposta");
+  }
+  expect(egressStatus({ http_status: null, bytes_in: null }, false)).toBe("aguardando resposta");
+  // Rust fills the answer however a request ends: on a run that ended, only a crash left it empty.
+  expect(egressStatus({ http_status: null, bytes_in: null }, true)).toBe("resposta não registrada");
 });
 
 it("formats cost and values", () => {

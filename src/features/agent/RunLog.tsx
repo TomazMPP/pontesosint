@@ -83,7 +83,7 @@ function RunEntry({
       {log.isPending && <Spinner />}
       {log.isError && <ErrorLine error={log.error} />}
       {log.data && <Steps steps={log.data.steps} />}
-      {log.data && <Egress rows={log.data.egress} />}
+      {log.data && <Egress rows={log.data.egress} ended={run.finished_at !== null} />}
       {calls.length > 0 && (
         <Group title={`Ferramentas (${calls.length})`}>
           {calls.map((call) => (
@@ -139,15 +139,18 @@ function Steps({ steps }: { steps: AgentStep[] }) {
   );
 }
 
-/** One scan can ask hundreds of sites: its requests show as one entry that opens to them. */
-function Egress({ rows }: { rows: AgentEgress[] }) {
+/**
+ * One scan can ask hundreds of sites: its requests show as one entry that
+ * opens to them. `ended`: the run has ended, as its line above says.
+ */
+function Egress({ rows, ended }: { rows: AgentEgress[]; ended: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <Caption>Saiu da máquina ({rows.length})</Caption>
       {rows.length === 0 && <p className="text-xs text-faint-foreground">Nenhum pedido registrado.</p>}
-      {egressEntries(rows).map((entry) =>
+      {egressEntries(rows, ended).map((entry) =>
         entry.type === "row" ? (
-          <EgressRow key={entry.key} row={entry.row} />
+          <EgressRow key={entry.key} row={entry.row} ended={ended} />
         ) : (
           <Disclosure
             key={entry.key}
@@ -158,7 +161,7 @@ function Egress({ rows }: { rows: AgentEgress[] }) {
             }
           >
             {entry.rows.map((row) => (
-              <EgressRow key={row.id} row={row} />
+              <EgressRow key={row.id} row={row} ended={ended} />
             ))}
           </Disclosure>
         ),
@@ -167,12 +170,12 @@ function Egress({ rows }: { rows: AgentEgress[] }) {
   );
 }
 
-function EgressRow({ row }: { row: AgentEgress }) {
+function EgressRow({ row, ended }: { row: AgentEgress; ended: boolean }) {
   return (
     <Disclosure
       summary={
         <span className="min-w-0 break-all">
-          {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row)} ·{" "}
+          {EGRESS_KIND[row.kind]} · {row.host} · {formatBytes(row.bytes_out)} · {egressStatus(row, ended)} ·{" "}
           {formatDateTime(row.sent_at)}
         </span>
       }

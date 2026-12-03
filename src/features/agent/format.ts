@@ -135,9 +135,16 @@ export function sessionBadge(
   return { label: RUN_STATUS[status], tone: status === "waiting_approval" ? "warning" : "outline" };
 }
 
-export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">): string {
+/**
+ * How a request ended. Rust writes the answer however a request ends, so one
+ * without it (`bytes_in` null) is still out while its run goes on; once the
+ * run ended (`ended`, its `finished_at` set), only a crash or a kill left it
+ * so, and waiting would never end.
+ */
+export function egressStatus(row: Pick<AgentEgress, "http_status" | "bytes_in">, ended: boolean): string {
   if (row.http_status !== null) return `HTTP ${row.http_status}`;
-  return row.bytes_in === null ? "aguardando resposta" : "sem resposta";
+  if (row.bytes_in !== null) return "sem resposta";
+  return ended ? "resposta não registrada" : "aguardando resposta";
 }
 
 export function errorText(error: unknown): string {

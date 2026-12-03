@@ -30,8 +30,9 @@ export type EgressEntry = { type: "row"; key: string; row: AgentEgress } | Egres
  * The rows in order, with the username rows of each tool call gathered into
  * one entry where the first of them was. A username row without a tool call
  * counts as a scan of its own in the budget, so it stands alone here too.
+ * `ended`: the run of the rows has ended (`egressStatus`).
  */
-export function egressEntries(rows: readonly AgentEgress[]): EgressEntry[] {
+export function egressEntries(rows: readonly AgentEgress[], ended: boolean): EgressEntry[] {
   type Slot = Extract<EgressEntry, { type: "row" }> | { type: "scan"; toolCallId: string; rows: AgentEgress[] };
   const slots: Slot[] = [];
   const scans = new Map<string, AgentEgress[]>();
@@ -48,13 +49,13 @@ export function egressEntries(rows: readonly AgentEgress[]): EgressEntry[] {
     }
     scan.push(row);
   }
-  return slots.map((s) => (s.type === "scan" ? summarize(s.toolCallId, s.rows) : s));
+  return slots.map((s) => (s.type === "scan" ? summarize(s.toolCallId, s.rows, ended) : s));
 }
 
-function summarize(toolCallId: string, rows: AgentEgress[]): EgressScan {
+function summarize(toolCallId: string, rows: AgentEgress[], ended: boolean): EgressScan {
   const statuses = new Map<string, number>();
   for (const row of rows) {
-    const label = egressStatus(row);
+    const label = egressStatus(row, ended);
     statuses.set(label, (statuses.get(label) ?? 0) + 1);
   }
   return {

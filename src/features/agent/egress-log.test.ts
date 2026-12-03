@@ -33,7 +33,7 @@ describe("egressEntries", () => {
     const a2 = ask("c1", "reddit.com", 404, 120);
     const b1 = ask("c2", "github.com", 200, 800);
     const a3 = ask("c1", "github.com", null, 0);
-    const entries = egressEntries([model, a1, search, a2, b1, a3]);
+    const entries = egressEntries([model, a1, search, a2, b1, a3], false);
     expect(entries.map((e) => (e.type === "row" ? e.row.id : e.rows.map((r) => r.id)))).toEqual([
       model.id,
       [a1.id, a2.id, a3.id],
@@ -52,7 +52,7 @@ describe("egressEntries", () => {
       ask("c1", "tiktok.com", null, null),
       { ...ask("c1", "gitlab.com", 200, 24), bytes_out: 10 },
     ];
-    const [scan] = egressEntries(rows) as EgressScan[];
+    const [scan] = egressEntries(rows, false) as EgressScan[];
     expect(scan).toMatchObject({
       type: "scan",
       toolCallId: "c1",
@@ -72,17 +72,29 @@ describe("egressEntries", () => {
     );
   });
 
+  it("says a request of a run that ended has no answer recorded, not that it waits", () => {
+    const rows = [ask("c1", "github.com", 200, 10), ask("c1", "x.com", null, null)];
+    const [waiting] = egressEntries(rows, false) as EgressScan[];
+    expect(scanSummary(waiting!)).toBe(
+      "2 pedidos · 2 sites · 1 respondeu · aguardando resposta: 1, HTTP 200: 1 · 0 B enviados · 10 B recebidos",
+    );
+    const [ended] = egressEntries(rows, true) as EgressScan[];
+    expect(scanSummary(ended!)).toBe(
+      "2 pedidos · 2 sites · 1 respondeu · HTTP 200: 1, resposta não registrada: 1 · 0 B enviados · 10 B recebidos",
+    );
+  });
+
   it("says one request in the singular", () => {
-    const [scan] = egressEntries([ask("c1", "github.com", 200, 10)]) as EgressScan[];
+    const [scan] = egressEntries([ask("c1", "github.com", 200, 10)], true) as EgressScan[];
     expect(scanSummary(scan!)).toBe("1 pedido · 1 site · 1 respondeu · HTTP 200: 1 · 0 B enviados · 10 B recebidos");
   });
 
   it("keeps a username request without a tool call on its own, as the budget counts it", () => {
     const loose = [ask(null, "github.com", 200, 10), ask(null, "reddit.com", 200, 10)];
-    expect(egressEntries(loose).map((e) => e.type)).toEqual(["row", "row"]);
+    expect(egressEntries(loose, false).map((e) => e.type)).toEqual(["row", "row"]);
   });
 
   it("gives nothing for nothing", () => {
-    expect(egressEntries([])).toEqual([]);
+    expect(egressEntries([], true)).toEqual([]);
   });
 });
