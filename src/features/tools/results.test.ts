@@ -123,6 +123,8 @@ describe("triage", () => {
       isApi: false,
       collectedAt: null,
       elapsedMs: null,
+      platformId: null,
+      idScheme: null,
     });
     expect(live).toMatchObject({ site: "Exemplo", outcome: "found", http_status: 200, triage: "new" });
     expect(needsTriage(live)).toBe(false);

@@ -25,6 +25,8 @@ const observation = (site: string, over: Partial<WmnObservation> = {}): WmnObser
   isApi: false,
   collectedAt: "2026-12-02T10:00:30.000Z",
   elapsedMs: 80,
+  platformId: null,
+  idScheme: null,
   ...over,
 });
 

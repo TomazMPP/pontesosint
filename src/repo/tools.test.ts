@@ -61,6 +61,8 @@ function seen(site: string, over: Partial<WmnObservation> = {}): WmnObservation 
     isApi: false,
     collectedAt: "2026-12-02T10:00:30.000Z",
     elapsedMs: 80,
+    platformId: null,
+    idScheme: null,
     ...over,
   };
 }
@@ -259,6 +261,94 @@ describe("recording", () => {
     const [manifest] = await db.select<{ id: string }>("SELECT id FROM evidence");
     expect(at("Reddit").evidence_id).toBe(manifest.id);
     expect(await claims(at("Reddit").entity_id)).toMatchObject([{ citations: 1 }]);
+  });
+});
+
+describe("ids", () => {
+  const idClaims = (entityId: string | null) =>
+    db.select<{ value: string; scheme: string; review_state: string; citations: number }>(
+      `SELECT a.value, json_extract(a.qualifiers, '$.scheme') AS scheme, a.review_state,
+              (SELECT count(*) FROM citation c WHERE c.target_type = 'attribute' AND c.target_id = a.id) AS citations
+       FROM attribute a WHERE a.entity_id = ? AND a.prop = 'platform_id' ORDER BY a.created_at`,
+      [entityId],
+    );
+  const github = (over: Partial<WmnObservation> = {}) =>
+    seen("GitHub (User)", { isApi: true, platformId: "583231", idScheme: "id", ...over });
+
+  it("keys a new account by the id the site gave, and claims it", async () => {
+    const { at } = await scan([github()]);
+    const id = at("GitHub (User)").entity_id as string;
+    expect(await getEntity(db, id)).toMatchObject({
+      review_state: "pending",
+      dedupe_key: "account:github#583231",
+      data: { platform: "github", handle: "ana", platform_id: "583231" },
+    });
+    expect((await getEntity(db, id))?.data).not.toHaveProperty("id_scheme");
+    expect(await idClaims(id)).toEqual([{ value: "583231", scheme: "id", review_state: "pending", citations: 1 }]);
+  });
+
+  it("keys the account by the id whichever answer came first", async () => {
+    const { at } = await scan([seen("GitHub (Gists)"), github()]);
+    const id = at("GitHub (User)").entity_id as string;
+    expect(at("GitHub (Gists)").entity_id).toBe(id);
+    expect((await getEntity(db, id))?.data.platform_id).toBe("583231");
+  });
+
+  it("finds an account renamed since by its id, without editing it", async () => {
+    const first = await scan([github()]);
+    const id = first.at("GitHub (User)").entity_id as string;
+    const again = await scan([github()], { username: "bia" });
+    expect(again.at("GitHub (User)").entity_id).toBe(id);
+    expect((await getEntity(db, id))?.data).toMatchObject({ handle: "ana", platform_id: "583231" });
+    expect(await idClaims(id)).toMatchObject([{ value: "583231", citations: 2 }]);
+  });
+
+  it("only claims the id of an account a person registered", async () => {
+    const { entity } = await createEntity(user, { type: "account", data: { platform: "github", handle: "ana" } });
+    const { at } = await scan([github()]);
+    expect(at("GitHub (User)").entity_id).toBe(entity.id);
+    const kept = await getEntity(db, entity.id);
+    expect(kept?.data).toEqual({ platform: "github", handle: "ana" });
+    expect(kept?.dedupe_key).toBe("account:github:ana");
+    expect(await idClaims(entity.id)).toMatchObject([{ value: "583231", review_state: "pending" }]);
+  });
+
+  it("scopes a Mastodon id to its server", async () => {
+    const site = "Fosstodon.org (Mastodon Instance)";
+    const o = seen(site, { url: "https://fosstodon.org/@ana", platformId: "1093", idScheme: "local@fosstodon.org" });
+    const { at } = await scan([o]);
+    const id = at(site).entity_id as string;
+    expect((await getEntity(db, id))?.data).toEqual({
+      platform: "mastodon",
+      handle: "ana@fosstodon.org",
+      url: "https://fosstodon.org/@ana",
+      platform_id: "1093",
+      id_scheme: "local@fosstodon.org",
+    });
+    expect(await idClaims(id)).toMatchObject([{ value: "1093", scheme: "local@fosstodon.org" }]);
+  });
+
+  it("drops an id it cannot compare or that a doubtful answer gave", async () => {
+    const mastodon = "Fosstodon.org (Mastodon Instance)";
+    const { at } = await scan([
+      github({ idScheme: "a/b" }),
+      seen(mastodon, { url: "https://fosstodon.org/@ana", platformId: "1093", idScheme: "local" }),
+      seen("Reddit", { outcome: "partial", platformId: "t2_abc", idScheme: "id" }),
+    ]);
+    for (const site of ["GitHub (User)", mastodon]) {
+      const id = at(site).entity_id as string;
+      expect((await getEntity(db, id))?.data).not.toHaveProperty("platform_id");
+      expect(await idClaims(id)).toEqual([]);
+    }
+    expect(at("Reddit").entity_id).toBeNull();
+  });
+
+  it("follows the triage of the result", async () => {
+    const { at } = await scan([github(), seen("Codeberg", { platformId: "7", idScheme: "id" })]);
+    await triageResults(user, [at("GitHub (User)").id], "accepted");
+    expect(await idClaims(at("GitHub (User)").entity_id)).toMatchObject([{ review_state: "accepted" }]);
+    await triageResults(user, [at("Codeberg").id], "dismissed");
+    expect(await idClaims(at("Codeberg").entity_id)).toMatchObject([{ review_state: "rejected" }]);
   });
 });
 

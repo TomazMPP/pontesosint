@@ -7,6 +7,8 @@
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import type { Outcome, WmnInfo, WmnObservation, WmnSummary } from "@/lib/ipc";
 import { nowIso } from "@/lib/utils";
+import type { AccountData } from "@/domain/model";
+import { resolvePlatformId } from "@/domain/platform-id";
 import { usernameProblem, wmnAccount } from "@/domain/wmn";
 import {
   assertHuman,
@@ -261,22 +263,37 @@ export async function failAgentOrphanRuns(ctx: Ctx): Promise<number> {
   return rows.length;
 }
 
+/** Props a run states about an account it found. */
+const CLAIMED_PROPS = ["account_status", "platform_id"] as const;
+
+interface Claim {
+  prop: (typeof CLAIMED_PROPS)[number];
+  value: string;
+  /** Scheme of an id: the same value in another scheme is another claim. */
+  scheme?: string;
+}
+
+const EXISTS: Claim = { prop: "account_status", value: "active" };
+
 /**
- * States that the account exists, citing what was collected. Finding the same
- * account again adds a citation to the claim already there.
+ * States a claim about the account, citing what was collected. Finding it
+ * again adds a citation to the claim already there.
  */
-async function claimAccount(
+async function claim(
   ctx: Ctx,
   run: ToolRun,
   result: ToolResult,
   entityId: string,
   evidenceId: string,
+  c: Claim,
 ): Promise<void> {
+  const scheme = c.scheme ?? null;
   const known = await one<{ id: string }>(
     ctx.db,
-    `SELECT id FROM attribute WHERE entity_id = ? AND prop = 'account_status' AND value = 'active'
+    `SELECT id FROM attribute WHERE entity_id = ? AND prop = ? AND value = ?
+       AND (? IS NULL OR json_extract(qualifiers, '$.scheme') = ?)
        AND retracted_at IS NULL AND review_state <> 'rejected' ORDER BY created_at LIMIT 1`,
-    [entityId],
+    [entityId, c.prop, c.value, scheme, scheme],
   );
   if (known) {
     const cited = await one(
@@ -289,18 +306,47 @@ async function claimAccount(
   }
   await addAttribute(ctx, {
     entityId,
-    prop: "account_status",
-    value: "active",
+    prop: c.prop,
+    value: c.value,
     investigationId: run.investigation_id,
-    qualifiers: { tool: run.tool, site: result.site, tool_result: result.id, dataset_sha: run.dataset_sha },
+    qualifiers: {
+      ...(c.scheme ? { scheme: c.scheme } : {}),
+      tool: run.tool,
+      site: result.site,
+      tool_result: result.id,
+      dataset_sha: run.dataset_sha,
+    },
     evidenceIds: [evidenceId],
   });
 }
 
+interface FoundId {
+  data: Pick<AccountData, "platform_id" | "id_scheme">;
+  claim: Claim;
+}
+
+/**
+ * The id a found profile's answer gave, as an account keeps it, or `null`
+ * when it cannot be compared. The data names the scheme only when the id
+ * alone would not tell it.
+ */
+function foundId(platform: string | undefined, o: WmnObservation): FoundId | null {
+  if (o.outcome !== "found" || !o.platformId) return null;
+  const ref = resolvePlatformId(platform, o.platformId, o.idScheme ?? undefined);
+  if (!ref) return null;
+  const implied = resolvePlatformId(platform, ref.id)?.scheme === ref.scheme;
+  return {
+    data: implied ? { platform_id: ref.id } : { platform_id: ref.id, id_scheme: ref.scheme },
+    claim: { prop: "platform_id", value: ref.id, scheme: ref.scheme },
+  };
+}
+
 /**
  * Writes what a scan found: the manifest and the kept bodies as evidence, one
- * result per site, and a pending account for each profile found.
- * `overridesSha` is the one `wmnInfo` gave when the run started.
+ * result per site, and a pending account for each profile found. An id the
+ * site's answer gave keys a new account and is claimed on any account, never
+ * written into one that exists. `overridesSha` is the one `wmnInfo` gave when
+ * the run started.
  */
 export async function recordWmnRun(
   db: SqlDriver,
@@ -329,7 +375,10 @@ export async function recordWmnRun(
   });
 
   const rows: ToolResult[] = [];
-  for (const o of observations) {
+  // Answers with an id first, so the account they make is keyed by it
+  // whichever answer arrived first.
+  const withIdFirst = [...observations].sort((a, b) => Number(!!b.platformId) - Number(!!a.platformId));
+  for (const o of withIdFirst) {
     const row: ToolResult = {
       id: newId(),
       run_id: run.id,
@@ -367,12 +416,14 @@ export async function recordWmnRun(
 
     const account = o.outcome === "found" ? wmnAccount(o.site, o.category, o.url, username) : null;
     if (!account) continue;
-    const { entity } = await createEntity(ctx, { type: "account", data: { ...account } });
+    const id = foundId(account.platform, o);
+    const { entity } = await createEntity(ctx, { type: "account", data: { ...account, ...id?.data } });
     row.entity_id = entity.id;
     // An account somebody deleted stays deleted until somebody accepts the result.
     if (entity.deleted_at) continue;
     await linkEvidenceEntity(ctx, evidenceId, entity.id);
-    await claimAccount(ctx, run, row, entity.id, evidenceId);
+    await claim(ctx, run, row, entity.id, evidenceId, EXISTS);
+    if (id) await claim(ctx, run, row, entity.id, evidenceId, id.claim);
   }
 
   await commit(
@@ -414,9 +465,10 @@ async function setTriage(ctx: Ctx, result: ToolResult, triage: Triage, entityId:
 /** Claims the run wrote about the account, in the given review states. */
 async function runClaims(ctx: Ctx, runId: string, entityId: string, states: ReviewState[]): Promise<string[]> {
   const rows = await ctx.db.select<{ id: string }>(
-    `SELECT id FROM attribute WHERE entity_id = ? AND prop = 'account_status' AND origin = 'tool' AND origin_ref = ?
+    `SELECT id FROM attribute WHERE entity_id = ? AND prop IN (${CLAIMED_PROPS.map(() => "?").join(", ")})
+       AND origin = 'tool' AND origin_ref = ?
        AND retracted_at IS NULL AND review_state IN (${states.map(() => "?").join(", ")})`,
-    [entityId, runId, ...states],
+    [entityId, ...CLAIMED_PROPS, runId, ...states],
   );
   return rows.map((r) => r.id);
 }
@@ -462,7 +514,7 @@ async function acceptResult(ctx: Ctx, result: ToolResult): Promise<void> {
       await reviewAttribute(ctx, id, "accepted");
     }
     await linkEvidenceEntity(ctx, evidenceId, entityId);
-    await claimAccount(ctx, run, result, entityId, evidenceId);
+    await claim(ctx, run, result, entityId, evidenceId, EXISTS);
   }
   if (run.investigation_id) await joinInvestigation(ctx, run.investigation_id, evidenceId, entityId);
   await setTriage(ctx, result, "accepted", entityId);

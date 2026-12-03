@@ -59,6 +59,8 @@ async function seedToolRun(user: Ctx, investigationId: string): Promise<void> {
     isApi: false,
     collectedAt: now,
     elapsedMs: null,
+    platformId: null,
+    idScheme: null,
   });
   const observations = [
     answer("Fotos Exemplo", "images", "found", 200),

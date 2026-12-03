@@ -126,6 +126,9 @@ export interface WmnObservation {
   isApi: boolean;
   collectedAt: string | null;
   elapsedMs: number | null;
+  /** Id the site's answer gives the profile found, and its scheme: what the site said. */
+  platformId: string | null;
+  idScheme: string | null;
 }
 
 export type WmnEvent = { type: "started"; total: number } | { type: "result"; observation: WmnObservation };
