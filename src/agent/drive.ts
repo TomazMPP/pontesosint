@@ -35,7 +35,7 @@ import { getSetting } from "@/repo/audit";
 import { newId, NotFoundError, type Ctx } from "@/repo/core";
 import { getInvestigation } from "@/repo/investigations";
 import { NOTHING_DONE, RUN_STOPPED } from "./closed-case";
-import { formatCost, formatCount, formatQuantity } from "./numbers";
+import { formatCost, formatQuantity } from "./numbers";
 import { costMicroUsd } from "./pricing";
 import { systemPrompt } from "./prompt";
 import type { ToolRegistry } from "./registry";
@@ -202,7 +202,7 @@ export class Drive {
       return reached(formatQuantity(budget.minutes, "minuto", "minutos"));
     }
     if (budget.tokens !== undefined && input_tokens + output_tokens >= budget.tokens) {
-      return reached(`${formatCount(budget.tokens)} tokens`);
+      return reached(formatQuantity(budget.tokens, "token", "tokens"));
     }
     if (budget.costMicroUsd !== undefined && (cost_micro_usd ?? 0) >= budget.costMicroUsd) {
       return reached(formatCost(budget.costMicroUsd));

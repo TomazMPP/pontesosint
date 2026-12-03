@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { SqlDriver } from "@/lib/db/driver";
 import { anyNotByPerson, anyTouchedByMachine, lastOkCall, listToolCalls, type AgentToolCall } from "@/repo/agent";
 import { agentCanvasRequest, applyAgentCanvas, readCanvasForAgent, type AgentCanvasView } from "@/repo/canvas-agent";
+import { formatQuantity } from "../numbers";
 import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
 import { sessionCanvas } from "./scope";
 
@@ -87,7 +88,7 @@ const canvasRead = agentTool({
     const view = await readCanvasForAgent(ctx.db, canvas.id);
     if (!view) throw new Error("O canvas desta sessão foi excluído.");
     return {
-      summary: `Canvas ${view.name}: ${view.nodes.length} nós, ${view.relations.length} relações`,
+      summary: `Canvas ${view.name}: ${formatQuantity(view.nodes.length, "nó", "nós")}, ${formatQuantity(view.relations.length, "relação", "relações")}`,
       forModel: forModel(view),
       untrusted: await viewUntrusted(ctx.db, view),
     };
@@ -123,9 +124,9 @@ const canvasApply = agentTool({
     const version = structural ? result.version : (base ?? result.version);
     const { nodeIds, relationIds, dropped = 0 } = result;
     const parts = [
-      nodeIds.length && `${nodeIds.length} nós`,
-      relationIds.length && `${relationIds.length} relações propostas`,
-      dropped && `${dropped} comandos de visão descartados`,
+      nodeIds.length && formatQuantity(nodeIds.length, "nó", "nós"),
+      relationIds.length && formatQuantity(relationIds.length, "relação proposta", "relações propostas"),
+      dropped && formatQuantity(dropped, "comando de visão descartado", "comandos de visão descartados"),
     ].filter(Boolean);
     return {
       summary: `Canvas: ${parts.join(", ") || "lote aplicado"}`,

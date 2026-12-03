@@ -115,6 +115,14 @@ describe("a canvas session", () => {
     expect(relation).toMatchObject({ status: "hypothesis", origin: "agent", review_state: "pending" });
   });
 
+  it("counts what it read and did in the line for people, one in the singular", async () => {
+    const runId = await organize(calls([read]), calls([apply(addNodes(ana))]), calls([read]), says("Pronto."));
+    const summaries = (await listToolCalls(h.db, runId)).map((c) => c.output?.summary ?? "");
+    expect(summaries[0]).toMatch(/: 0 nós, 0 relações$/);
+    expect(summaries[1]).toBe("Canvas: 1 nó");
+    expect(summaries[2]).toMatch(/: 1 nó, 0 relações$/);
+  });
+
   it("refuses a fact, a canvas of its own choosing and an actor", async () => {
     const runId = await organize(
       calls([apply({ op: "connect", from: "a", to: "b", type: "knows", status: "fact" })]),

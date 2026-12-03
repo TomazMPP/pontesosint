@@ -20,6 +20,7 @@ import { cite, getEvidence } from "@/repo/evidence";
 import { addToInvestigation } from "@/repo/investigations";
 import { createNote } from "@/repo/notes";
 import { addAttribute, addRelation } from "@/repo/statements";
+import { formatQuantity } from "../numbers";
 import { agentTool, PLAN_STATES, type ToolDef, type ToolOutput } from "../types";
 
 const id = z.string().min(1).max(64);
@@ -195,7 +196,7 @@ const updatePlan = agentTool({
     const { plan } = await mustGetRun(ctx.db, ctx.runId);
     if (plan?.edited) throw new Error("O usuário acabou de editar o plano. Veja o aviso e siga o dele.");
     await setPlan(ctx, ctx.runId, { steps, edited: false });
-    return { summary: `Plano com ${steps.length} passos`, forModel: "ok", untrusted: false };
+    return { summary: `Plano com ${formatQuantity(steps.length, "passo", "passos")}`, forModel: "ok", untrusted: false };
   },
 });
 

@@ -181,6 +181,7 @@ describe("limits", () => {
     ["minutes", { minutes: 0 }, "0 minutos"],
     ["steps", { steps: 1 }, "1 passo"],
     ["tokens", { tokens: 12_345 }, "12.345 tokens"],
+    ["single token", { tokens: 1 }, "1 token"],
     ["cost", { costMicroUsd: 500_000 }, "US$ 0,50"],
     ["cost below a cent", { costMicroUsd: 1_500 }, "US$ 0,0015"],
     ["cost below a hundredth of a cent", { costMicroUsd: 30 }, "US$ 0,00003"],

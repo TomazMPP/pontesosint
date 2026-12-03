@@ -8,6 +8,7 @@ import { ipc, type WmnObservation } from "@/lib/ipc";
 import { createEvidence } from "@/repo/evidence";
 import { failRun, listResults, recordWmnRun, startWmnRun } from "@/repo/tools";
 import { fetchApproval, searchApproval } from "../network-policy";
+import { formatQuantity } from "../numbers";
 import { agentTool, type ToolDef } from "../types";
 import { MAX_TEXT } from "./read";
 
@@ -26,7 +27,7 @@ const webSearch = agentTool({
     const found = await ipc.webSearch(ctx.runId, ctx.toolCallId, ctx.searchProvider, query);
     if (found.outcome !== "ok") throw new Error(`A busca não respondeu: ${found.detail ?? found.outcome}.`);
     return {
-      summary: `${found.results.length} resultados da web`,
+      summary: formatQuantity(found.results.length, "resultado da web", "resultados da web"),
       forModel: JSON.stringify(found.results),
       untrusted: found.results.length > 0,
     };
@@ -114,7 +115,7 @@ const usernameScan = agentTool({
       await recordWmnRun(ctx.db, run.id, observations, summary, info.overridesSha);
       const found = (await listResults(ctx.db, run.id)).filter((r) => r.outcome === "found");
       return {
-        summary: `${found.length} perfis encontrados para "${username}"`,
+        summary: `${formatQuantity(found.length, "perfil encontrado", "perfis encontrados")} para "${username}"`,
         forModel: JSON.stringify({
           tool_run_id: run.id,
           counts: summary.stats,

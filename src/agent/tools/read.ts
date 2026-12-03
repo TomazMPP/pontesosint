@@ -10,6 +10,7 @@ import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities"
 import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence, type CitationUse } from "@/repo/evidence";
 import { listNotes } from "@/repo/notes";
 import { pendingCounts } from "@/repo/review";
+import { formatQuantity } from "../numbers";
 import { HL_END, HL_START, search, type SearchHit } from "@/repo/search";
 import { listAttributes, listRelations, pendingReview, relationsAmong, type RelationView } from "@/repo/statements";
 import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
@@ -36,11 +37,12 @@ function json(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function list(rows: unknown[], what: string, untrusted: boolean): ToolOutput {
+/** The rows for the model, and their count for people: "1 nota", "3 notas". */
+function list(rows: unknown[], one: string, many: string, untrusted: boolean): ToolOutput {
   const cut = rows.length > MAX_ROWS;
   const body = json(rows.slice(0, MAX_ROWS));
   return {
-    summary: `${rows.length} ${what}`,
+    summary: formatQuantity(rows.length, one, many),
     forModel: cut ? `${body}\n(mostrando ${MAX_ROWS} de ${rows.length})` : body,
     untrusted,
   };
@@ -94,7 +96,7 @@ const kbSearch = agentTool({
       platform: h.platform,
       snippet: plain(h.snippet),
     }));
-    return list(rows, "resultados", await hitsUntrusted(ctx, hits));
+    return list(rows, "resultado", "resultados", await hitsUntrusted(ctx, hits));
   },
 });
 
@@ -150,7 +152,7 @@ const listAttributesTool = agentTool({
       valid_to: a.valid_to,
       retracted_at: a.retracted_at,
     }));
-    return list(view, "atributos", byMachine(rows));
+    return list(view, "atributo", "atributos", byMachine(rows));
   },
 });
 
@@ -181,7 +183,7 @@ const listRelationsTool = agentTool({
           : entityName({ type: r.other_type, label: r.other_label, data: { platform: r.other_platform } }),
       other_type: r.other_type,
     }));
-    return list(view, "relações", byMachine(rows) || (await anyNotByPerson(ctx.db, "entity", ends)));
+    return list(view, "relação", "relações", byMachine(rows) || (await anyNotByPerson(ctx.db, "entity", ends)));
   },
 });
 
@@ -248,7 +250,7 @@ const citationsForTool = agentTool({
     }));
     const evidenceIds = [...new Set(rows.map((c) => c.evidence_id))];
     const untrusted = rows.some((c) => c.quote) || (await anyNotByPerson(ctx.db, "evidence", evidenceIds));
-    return list(view, "citações", untrusted);
+    return list(view, "citação", "citações", untrusted);
   },
 });
 
@@ -275,7 +277,7 @@ const listNotesTool = agentTool({
       origin: n.origin,
       entities: n.entityIds,
     }));
-    return list(view, "notas", byMachine(rows));
+    return list(view, "nota", "notas", byMachine(rows));
   },
 });
 
@@ -293,7 +295,7 @@ const pendingReviewTool = agentTool({
     const attributes = pending.attributes.slice(0, MAX_ROWS);
     const relations = pending.relations.slice(0, MAX_ROWS);
     return {
-      summary: `${counts.total} itens pendentes`,
+      summary: formatQuantity(counts.total, "item pendente", "itens pendentes"),
       forModel: json({
         counts,
         attributes: attributes.map((a) => ({
@@ -337,7 +339,7 @@ const entityHistoryTool = agentTool({
       reason: h.reason,
     }));
     // A quote is text of the evidence, whoever cited it.
-    return list(view, "mudanças", rows.some((h) => h.actor !== "user" || auditPayload(h).after?.quote));
+    return list(view, "mudança", "mudanças", rows.some((h) => h.actor !== "user" || auditPayload(h).after?.quote));
   },
 });
 

@@ -63,6 +63,14 @@ describe("a read", () => {
     expect(out).toMatchObject([{ type: "owns_account", other: "@ana (GitHub)" }]);
   });
 
+  it("counts its rows in the line for people, one in the singular", async () => {
+    await addRelation(h.user, { sourceId: ana, targetId: github, type: "owns_account" });
+    expect((await call("list_relations", { entityIds: [ana] })).summary).toBe("1 relação");
+    await addRelation(h.user, { sourceId: ana, targetId: gitlab, type: "owns_account" });
+    expect((await call("list_relations", { entityIds: [ana] })).summary).toBe("2 relações");
+    expect((await call("list_notes", { kind: "any" })).summary).toBe("0 notas");
+  });
+
   it("of evidence names the entities it is linked to and what cites it", async () => {
     const page = (await createEvidence(h.user, { kind: "webpage", title: "Perfil", investigationId: inv })).id;
     await linkEvidenceEntity(h.user, page, github);

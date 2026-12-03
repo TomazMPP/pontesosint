@@ -26,6 +26,7 @@ import { anyNotByPerson, anyTouchedByMachine, mustGetRun } from "@/repo/agent";
 import { ConflictError } from "@/repo/core";
 import { collectRefs } from "@/repo/report-data";
 import { saveDraft, type Report } from "@/repo/reports";
+import { formatQuantity } from "../numbers";
 import { agentTool, type ToolCtx, type ToolDef, type ToolOutput } from "../types";
 import { entitiesInScope, evidenceInScope, sessionInvestigation, sessionReport, statementsInScope } from "./scope";
 
@@ -55,9 +56,9 @@ function blockText(node: BlockNode): string {
     case "entityCard":
       return `[cartão da entidade ${node.attrs.entityId}]`;
     case "timeline":
-      return `[linha do tempo com ${node.attrs.items.length} itens]`;
+      return `[linha do tempo com ${formatQuantity(node.attrs.items.length, "item", "itens")}]`;
     case "evidenceTable":
-      return `[tabela com ${node.attrs.evidenceIds.length} evidências]`;
+      return `[tabela com ${formatQuantity(node.attrs.evidenceIds.length, "evidência", "evidências")}]`;
     case "graphImage":
       return "[imagem do grafo]";
   }
