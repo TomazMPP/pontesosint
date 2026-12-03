@@ -1,6 +1,6 @@
 # Relatórios
 
-Especificação do M8. Estado em 2026-12-02: o núcleo existe (tabelas com
+Especificação do M8. Estado em 2026-12-03: o núcleo existe (tabelas com
 triggers, repositório, modelo do documento, validador, resolvedor, documento
 inicial e exportação em Markdown, HTML e PDF) e as telas `/reports` e
 `/reports/:id` também (lista, editor Tiptap, verificação, versões, finalizar e
@@ -419,7 +419,12 @@ no cofre, e o validador segue sem conferir o PNG (seção 6). Custos:
   dos relatórios não excluídos do caso e das versões deles como
   `arquivos/<sha256>.png`, e lista em `missing` de `investigacao.json` uma
   que o cofre perdeu. Relatórios de outras investigações e excluídos ficam
-  fora.
+  fora. No Windows, uma imagem recebe a marca de origem quando os mesmos bytes
+  são de uma evidência que veio de fora, como um PNG capturado e escolhido no
+  editor. Vale mesmo se essa evidência foi removida ou é de outro caso. A
+  imagem tirada do canvas não tem evidência e sai sem marca. Os relatórios
+  exportados que a pasta leva seguem a mesma regra
+  ([decisoes.md](decisoes.md), ADR-015).
 - Se a gravação falhar depois de guardar o PNG, o arquivo fica no cofre sem
   referência. O cofre não apaga arquivos soltos.
 - A imagem sai com as cores do tema da tela (`render` em
@@ -598,7 +603,10 @@ blocos, citações já numeradas, notas, apêndice e atribuições. Os comandos
 `report_save_file` (Markdown e HTML) e `report_export_pdf` abrem o diálogo
 nativo de salvar, guardam uma cópia no cofre e gravam o arquivo escolhido.
 Cancelar não grava nada. Só uma pessoa exporta, e cada exportação é registrada
-em `report_export` com o hash do arquivo.
+em `report_export` com o hash do arquivo. O arquivo é do app e não recebe marca
+de origem (`Export::new` em `src-tauri/src/save.rs`). Na pasta da exportação da
+investigação, a cópia de um relatório HTML sai como `.txt`
+(`report_extension` em `src-tauri/src/export.rs`).
 
 ### 9.1 Markdown
 
