@@ -97,8 +97,36 @@ describe("text", () => {
     ];
     expect(countStances(citations)).toEqual({ supports: 1, contradicts: 0 });
     const text = factReminder("Ocupação: Jornalista", citations);
-    expect(text).toContain("Evidências a favor: 1 (Bio)");
-    expect(text).toContain("Evidências contra: nenhuma");
+    expect(text).toBe(
+      [
+        "Um fato é verificado por você com evidência. A decisão fica no histórico.",
+        "",
+        "Afirmação: “Ocupação: Jornalista”",
+        "Evidências contra: nenhuma",
+        "Evidências a favor: 1 (“Bio”)",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps the reminder and the evidence against in sight of a long statement", () => {
+    // A statement the agent proposed, long and full of invisible characters.
+    const statement = `Ocupação: ${"​".repeat(5000)}`;
+    const long = (n: number) => ({ stance: "supports" as const, evidence_title: `${n} ${"\u{E0041}".repeat(1000)}` });
+    const citations = [
+      ...Array.from({ length: 8 }, (_, n) => long(n)),
+      { stance: "contradicts" as const, evidence_title: "Print do perfil" },
+    ];
+    const text = factReminder(statement, citations);
+    const at = (part: string) => text.indexOf(part);
+    expect(at("Um fato é verificado por você")).toBe(0);
+    expect(at("Afirmação: “Ocupação: [U+200B]")).toBeGreaterThan(0);
+    expect(at("Evidências contra: 1 (“Print do perfil”)")).toBeGreaterThan(at("Afirmação"));
+    expect(at("Evidências a favor: 8 (“0 [U+E0041]")).toBeGreaterThan(at("Evidências contra"));
+    expect(text).toContain("…”; “1 [U+E0041]");
+    expect(text.endsWith("…” e mais 3)")).toBe(true);
+    // Well under what the native dialog shows, counted as it counts.
+    expect(Array.from(text).length).toBeLessThan(2500);
+    expect(text.split("\n")).toHaveLength(5);
   });
 });
 
