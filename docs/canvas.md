@@ -516,11 +516,14 @@ montar a vista 0,7 ms, montar e comparar 1,3 ms, layout `stress` 534 ms.
 
 ## 11. Controle pelo agente
 
-Status: implementado o lado do canvas (`applyAgentCanvas` e `readCanvasForAgent` em
-`src/features/canvas/agent.ts`) e a camada de proposta (`AgentBar.tsx`); o agente que
-chama as duas funções é planejado (M7). A proposta vive na memória da tela: fechar o
-canvas a descarta, e o que foi gravado continua no histórico de undo e na Revisão.
-"Desfazer tudo" só aparece enquanto o lote é o próximo passo de undo.
+Status: implementado. O lado do canvas (`applyAgentCanvas` e `readCanvasForAgent`)
+fica em `src/repo/canvas-agent.ts`, e o barramento em `src/repo/canvas-bus.ts`, para o
+runtime do agente não importar telas; `src/features/canvas/agent.ts` e `bus.ts`
+reexportam os dois. As ferramentas `canvas_read` e `canvas_apply` estão em
+`src/agent/tools/canvas.ts`, na tarefa "Organizar canvas" ([`agente.md`](agente.md),
+seção 6). A camada de proposta é `AgentBar.tsx`. A proposta vive na memória da tela:
+fechar o canvas a descarta, e o que foi gravado continua no histórico de undo e na
+Revisão. "Desfazer tudo" só aparece enquanto o lote é o próximo passo de undo.
 
 **Decisão.** O agente controla o canvas com comandos estruturados que passam
 pelo mesmo barramento do usuário. Comandos de visão aplicam na hora, com selo

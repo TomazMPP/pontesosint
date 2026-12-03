@@ -4,10 +4,12 @@ Especificação do M7. Estado em 2026-12-02: existem a parte do Rust (proxy do
 modelo, busca web, leitura de URL, registro de saída, orçamento de rede e
 taint), o runtime em TypeScript (loop, provedores, ferramentas, política e fila
 de aprovação, em `src/agent/`) e as telas em `src/features/agent/` (painel,
-cartão de aprovação, registro e padrões em Configurações). O Rust e o runtime
-foram testados com provedor falso e servidores locais; das telas, só a lógica tem
-teste. Nenhuma chamada a um provedor real foi feita e as telas ainda não foram
-vistas no navegador nem no WebView2. A aba Aprovações da Revisão não existe.
+cartão de aprovação, registro e padrões em Configurações). O agente também
+trabalha num canvas, num rascunho de relatório e em pares de identidade (seção
+6). O Rust e o runtime foram testados com provedor falso e servidores locais; das
+telas, só a lógica tem teste. Nenhuma chamada a um provedor real foi feita e as
+telas ainda não foram vistas no navegador nem no WebView2. A aba Aprovações da
+Revisão não existe.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -71,14 +73,16 @@ Regras do spec que este documento atende:
 | Saída para a rede: run em andamento, política, orçamento, registro, cancelamento e limite por host | `src-tauri/src/egress.rs` | implementado |
 | `@anthropic-ai/sdk` 1.16.0 | `src/agent/providers/anthropic.ts`, sobre `src/agent/transport.ts` | implementado, sem chamada real |
 | Loop, controle do run e fila de aprovação | `drive.ts`, `runner.ts` e `decide.ts` em `src/agent/` | implementado |
-| Ferramentas e tarefas | `src/agent/tools/`, `registry.ts` e `tasks.ts` em `src/agent/` | implementado, menos canvas e relatório |
+| Ferramentas e tarefas | `src/agent/tools/`, `registry.ts` e `tasks.ts` em `src/agent/` | implementado |
+| Canvas e relatório da sessão | escolha em `NewSession.tsx` (`src/features/agent/target.ts`); gravados por `createSession` em `src/repo/agent.ts` | implementado |
 | Painel: sessões, conversa, plano, orçamento, registro | `AgentPanel.tsx`, `Workspace.tsx`, `NewSession.tsx`, `SessionView.tsx` e `RunLog.tsx` em `src/features/agent/` | implementado |
-| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx`, usado no painel | implementado; a aba da Revisão ainda não o usa |
+| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx` (o pedido de união usa `merge.ts`), usado no painel | implementado; a aba da Revisão ainda não o usa |
 | Padrões do agente | `src/features/agent/AgentSettings.tsx`, em Configurações | implementado |
 
 ## 2. Objetivos e limites
 
-Status: parcial. O runtime e o painel existem, menos o canvas e o relatório.
+Status: implementado. Cada item abaixo tem ferramenta e tarefa; nenhum foi usado
+com um provedor real.
 
 O agente ajuda o analista dentro de uma investigação:
 
@@ -86,7 +90,8 @@ O agente ajuda o analista dentro de uma investigação:
 - propor entidades, atributos, relações e notas, sempre citando evidência;
 - rodar consultas públicas: busca web, leitura de URL, verificação de username;
 - organizar o canvas;
-- propor trechos de relatório.
+- propor trechos de relatório;
+- propor pares de identidade e pedir a união, que a pessoa decide.
 
 Fora do MVP:
 
@@ -396,7 +401,7 @@ interface AgentTool<S extends z.ZodType> extends ToolBase<S> {
 /** W2. `request` descreve a ação; `execute` roda como quem aprovou. */
 interface RequestTool<S extends z.ZodType> extends ToolBase<S> {
   permission: "W2";
-  request(input: z.output<S>, db: SqlDriver): Promise<ApprovalSpec>;
+  request(input: z.output<S>, db: SqlDriver, scope: RequestScope): Promise<ApprovalSpec>;
   execute(input: z.output<S>, ctx: Ctx): Promise<ToolOutput>;
 }
 
@@ -415,12 +420,16 @@ interface ApprovalSpec {
   diff?: { before: unknown; after: unknown };
   egress?: { recipient: string; payload: string }; // exatamente o que sai, e para quem
   checks?: { label: string; ok: boolean }[];       // checagens da seção 8
+  merge?: MergeCard; // só em "merge": o que se une, sinais e evidências
 }
 
 type ApprovalDecision =
   | { status: "approved"; editedInput?: unknown; note?: string }
   | { status: "rejected"; note?: string };
 ```
+
+`ToolCtx.target` traz o canvas e o relatório da sessão, e `RequestScope` a
+investigação dela. Os dois são montados pelo nosso código, nunca pelo modelo.
 
 Para a tela, o ponto de entrada é `agentRunner` (`src/agent/index.ts`): `start`,
 `continueSession`, `resume`, `cancel`, `decide`, `editPlan`, `recover`,
@@ -448,7 +457,26 @@ Adaptadas de R0/R1/W1/W2/X da pesquisa.
 
 Status: implementado em `src/agent/tools/`, salvo indicação. A coluna "Base"
 aponta a função usada. Cada tarefa (`src/agent/tasks.ts`) dá ao modelo só as
-ferramentas dela: `username_search`, `summarize_evidence` e `draft_section`.
+ferramentas dela, no máximo 20 (`src/agent/registry.test.ts`).
+
+| Tarefa | Rótulo | Precisa de |
+|---|---|---|
+| `username_search` | Pesquisar username | nada |
+| `summarize_evidence` | Resumir evidências | nada |
+| `draft_section` | Rascunhar seção | nada |
+| `organize_canvas` | Organizar canvas | uma investigação e um canvas dela |
+| `suggest_report` | Sugerir no relatório | uma investigação e um rascunho de relatório dela |
+| `resolve_identities` | Resolver identidades | uma investigação |
+
+**Alvo da sessão.** O modelo nunca escolhe o canvas nem o relatório. Em Nova
+sessão, a pessoa escolhe um canvas da investigação ou um relatório dela ainda em
+rascunho; se só existe um, ele já vem escolhido, e sem escolha a sessão não
+começa. `createSession` confere que o alvo é da investigação (e que o relatório é
+rascunho) e o grava em `setting`, chave `agent.session.<id>`, até
+`agent_session` ter colunas para isso. Cada chamada lê o alvo de novo e recusa
+se ele foi excluído, não é da investigação ou, no relatório, foi finalizado. Uma
+tarefa que trabalha dentro de uma investigação não começa sem uma, nem no
+formulário nem em `runner.start`.
 
 ### Leitura local (R0)
 
@@ -538,38 +566,58 @@ recusa `fact` de máquina; `defaultReviewState()` em `src/repo/core.ts` grava
 | `add_note` | `createNote` | `pending`; inclusive `kind = 'conclusion'` |
 | `cite_evidence` | `cite` | só em linhas `pending` criadas pelo agente |
 | `add_to_investigation` | `addToInvestigation` | |
-| `propose_match` | repositório de `match_judgement` (M5) | planejado; `judgement = 'pending'`, `proposed_by = 'agent:<run>'`; a decisão é um pedido `merge` |
+| `propose_match` | `proposeMatch` em `src/repo/matches.ts` (M5) | par `pending` com `proposed_by = 'agent:<run>'` e sinais a favor e contra (até 10 de cada), médios ou fracos, cada um com evidência opcional da investigação; os sinais entram como `manual`, e nome de usuário entra sempre fraco (a descrição diz que ele não prova a mesma pessoa). Par já aberto volta como está, sem os sinais novos; par decidido por uma pessoa é recusado. A decisão é um pedido `request_merge` |
 | `update_plan` | `setPlan`, que grava `agent_run.plan` | não toca a base |
 
 ### Canvas
 
-Status: planejado (M3 para o barramento, M7 para o agente). As ferramentas entram
-em `TOOLS` (`src/agent/registry.ts`) e numa tarefa. A especificação
-é [canvas.md](canvas.md), seção 11; aqui fica só o encaixe no registro de
+Status: implementado em `src/agent/tools/canvas.ts`, sobre
+`src/repo/canvas-agent.ts`, na tarefa `organize_canvas`. A especificação é
+[canvas.md](canvas.md), seção 11; aqui fica só o encaixe no registro de
 ferramentas.
 
 | Ferramenta | Classe | Faz |
 |---|---|---|
-| `canvas_read` | R0 (`read`) | resumo mínimo: ids, tipos, rótulos, status, confiança, nós fixados; nunca conteúdo de evidência nem corpo de nota |
+| `canvas_read` | R0 (`read`) | resumo mínimo: ids, tipos, rótulos, status, confiança, nós fixados, até 300 nós e 400 relações (o resto é só contado); nunca conteúdo de evidência nem corpo de nota |
 | `canvas_apply` | W1 (`write`) | lote de comandos com `rationale`; o agente só pode pedir `add_nodes`, `connect`, `group`, `layout`, `expand`, `highlight` e `focus` (`AgentCanvasOp`) |
 
-- O `canvasId` vem da sessão e da investigação em foco, não do modelo. O
-  código lê `canvas.version` e executa o lote de forma atômica; conflito de
-  versão devolve o estado novo ao agente.
+- O `canvasId` vem da sessão, nunca do modelo: a pessoa escolhe o canvas ao
+  começar (seção 6, "Alvo da sessão"). O código manda como `baseVersion` a
+  versão que o agente viu por último, na última chamada `canvas_read` ou
+  `canvas_apply` da sessão que deu certo, e executa o lote de forma atômica;
+  conflito de versão devolve o canvas atual ao agente. `highlight` e `focus`
+  não mudam a versão vista.
 - `connect` cria relação pendente (`hypothesis`, `inference` ou `claim`),
   nunca `fact`.
 - O agente não remove nós, não esconde nem retrata relações, não move nós
   fixados e não escreve texto no canvas.
 - Cada lote se desfaz em um passo de undo e aparece com o selo "Agente".
-- Pedidos de canvas que precisem de aprovação usam `approval.kind =
-  'canvas_ops'`, como propõe canvas.md.
+- `canvas_read` contamina o run quando o canvas mostra alguma evidência, uma
+  entidade, nota ou relação que nenhuma pessoa escreveu, ou um rótulo escrito
+  por máquina.
+- Nenhum comando pede aprovação hoje. Se algum vier a pedir, usa
+  `approval.kind = 'canvas_ops'`, como propõe canvas.md.
 
 ### Relatório
 
-`report_suggest` (W1) insere uma sugestão no rascunho, nunca edita direto, e só
-cita IDs de evidência que existem. Status: planejado (M8); entra em `TOOLS`, como
-as do canvas. Detalhes em
-[relatorios.md](relatorios.md).
+Status: implementado em `src/agent/tools/report.ts`, na tarefa `suggest_report`.
+Detalhes em [relatorios.md](relatorios.md), seção 7.
+
+| Ferramenta | Classe | Faz |
+|---|---|---|
+| `report_read` | R0 (`read`) | cada seção do rascunho com o texto aceito (até 3.000 caracteres), as evidências e entidades citadas e quantas sugestões esperam; as sugestões em si não entram |
+| `report_suggest` | W1 (`write`) | acrescenta um bloco `suggestion` no fim de uma seção, com o run, a data e o taint dele; nunca edita o texto da pessoa. Blocos: parágrafo e lista com a evidência de cada frase, julgamento-chave, cartão de entidade, tabela de evidências e linha do tempo |
+
+- O relatório vem da sessão: a pessoa escolhe um rascunho da investigação.
+  Relatório finalizado, excluído ou de outra investigação é recusado a cada
+  chamada.
+- Toda evidência, entidade, atributo e relação citada precisa existir, estar
+  viva e ser da investigação; a primeira que não for faz a chamada falhar.
+- A gravação é `saveDraft` com o ator `agent:<run>`. Se a pessoa salvou no meio,
+  o código relê o rascunho uma vez e tenta de novo.
+- A capa não recebe sugestão.
+- `report_read` contamina o run quando o rascunho cita linha que nenhuma pessoa
+  escreveu, tem sugestão ou foi gravado por máquina.
 
 ### Sempre com aprovação (W2)
 
@@ -579,15 +627,27 @@ grava o `fact` é a pessoa, e `audit_log` mostra isso.
 
 As ferramentas de pedido são `request_fact`, `request_status`,
 `request_hypothesis_state`, `request_retract`, `request_delete`,
-`request_restore` e `request_unlink`. Elas guardam o estado atual no pedido; se o
-registro mudar antes da aprovação, nada é feito e o modelo recebe o erro. O pedido
-de merge é planejado (depende do M5). Retratação e exclusão são reversíveis.
+`request_restore`, `request_unlink` e `request_merge`. Elas guardam o estado atual
+no pedido; se o registro mudar antes da aprovação, nada é feito e o modelo recebe o
+erro. Retratação e exclusão são reversíveis.
+
+`request_merge` pede para unir dois registros da investigação como a mesma
+identidade, no nível `possible` ou `probable`; `verified` fica só com a pessoa. O
+pedido só é aceito se o par tem sinais que permitem o nível pela regra de
+`src/repo/matches.ts` (provável pede 0,9 ou mais, com um sinal médio ou forte a
+favor e nenhum forte contra), se ninguém decidiu que são diferentes e se a união
+não juntaria registros que uma pessoa separou. Nesse último caso o erro não nomeia
+ninguém, porque o grupo pode ter registros de outra investigação. O pedido guarda
+o que viu: rótulos, situação do par, quem mais entra no grupo, contagem de sinais
+e probabilidade; se algo disso mudar antes do "sim", nada é feito. Depois do "sim"
+no cartão e no diálogo nativo, `decideMatch` roda com `userCtx("aprovação <id>")`,
+e o motivo do julgamento cita a aprovação.
 
 | Pedido | `approval.kind` | Executa | `native_confirm` |
 |---|---|---|---|
 | Promover a `fact` | `promote_fact` | `updateAttribute`, `updateRelation` | sim |
 | Promover outro status (por exemplo `hypothesis` para `inference`) | `promote_status` | `updateAttribute`, `updateRelation`, `updateNote` | não |
-| Consolidar identidades | `merge` | repositório de merge (M5) | sim |
+| Consolidar identidades | `merge` | `decideMatch` em `src/repo/matches.ts` (M5), por `request_merge` | sim |
 | Excluir | `delete` | `delete*` | sim |
 | Retratar, restaurar, remover citação, desvincular | `retract`, `restore`, `unlink` | `retract*`, `restore*`, `uncite`, `unlink*`, `removeFromInvestigation` | não |
 | Envio externo com dados da investigação | `external_send` | ferramenta de rede | sim |
@@ -638,13 +698,21 @@ normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
 sozinho, mesmo que nessa hora já não precisasse de aprovação.
 
 Só os campos que a ferramenta declara em `editable` podem ser editados: a consulta de
-`web_search` e o motivo de `request_retract`. O endereço de `fetch_url` e o nome de
-`username_scan` não. A entrada editada passa de novo pelo zod, o diálogo
+`web_search`, o motivo de `request_retract` e o nível e o motivo de `request_merge`
+(o cartão oferece o nível pedido e os mais baixos). O endereço de `fetch_url` e o
+nome de `username_scan` não. A entrada editada passa de novo pelo zod, o diálogo
 nativo mostra o que ela envia e o modelo fica sabendo da mudança. O texto do
 diálogo é montado só com rótulos nossos, dados da base e o que sai da máquina; a
 justificativa do modelo não entra. No cartão e no diálogo, caracteres que ninguém vê
 (controles, marcas de direção, largura zero, tags) aparecem como `[U+202E]`
 (`src/agent/visible.ts`), e um valor cortado no diálogo diz que continua no painel.
+
+O pedido de união tem um cartão próprio: o que se une a quê, qual registro responde
+pelo grupo, quem mais entra, o nível e a probabilidade, os sinais a favor e contra
+com as evidências citadas, e um aviso de que unir não apaga nada e de que nome de
+usuário igual não prova que é a mesma pessoa. Quando o agente propôs o par, o
+cartão diz que o texto dos sinais é dele. O antes e depois do diálogo nativo fica
+num bloco que abre.
 
 ## 8. Defesa contra prompt injection
 
@@ -878,3 +946,7 @@ Depende de uma chamada real, que ainda não foi feita:
   `src/agent/runner.test.ts`; no Rust, por `cancelling_stops_the_stream`
   (`src-tauri/src/llm/mod.rs`).
 - Os adaptadores, contra um fluxo SSE falso: `src/agent/providers/*.test.ts`.
+- Canvas, relatório e identidade: validação, escopo da sessão, ator `agent:<run>`,
+  nada de `fact` nem de decisão de par por máquina, e o fluxo de aprovação da
+  união. Coberto por `src/agent/canvas-tools.test.ts`, `report-tools.test.ts` e
+  `identity-tools.test.ts`.
