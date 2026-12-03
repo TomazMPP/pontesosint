@@ -17,7 +17,7 @@ use tokio::sync::watch;
 
 use crate::backup::{self, Restored, Summary};
 use crate::db::{Db, ExecResult, Row, Statement};
-use crate::egress::{self, Egress, Runs, ToolCall};
+use crate::egress::{self, Egress, Kind, Runs, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::export::{self, Exported};
 use crate::llm::{self, LlmResponseMeta};
@@ -289,20 +289,36 @@ fn take_scan_slot(state: &AppState) -> AppResult<(ScanSlot<'_>, watch::Receiver<
     Ok((ScanSlot(&state.scan), stopped))
 }
 
-/// Runs the scan described by a `tool_run` row that is `running`.
+/// Runs the scan described by a `tool_run` row that is `running`. A scan an
+/// agent run opened names the tool call that asked for it; which run that is
+/// comes from the row, and each request is logged for it.
 #[tauri::command]
 pub async fn wmn_scan(
-    state: State<'_, AppState>,
+    window: WebviewWindow,
     run_id: String,
+    tool_call_id: Option<String>,
     on_event: Channel<wmn::Event>,
 ) -> AppResult<wmn::Summary> {
+    let state = window.state::<AppState>();
     let input = wmn::run_input(&state.db, &run_id)?;
+    let agent = wmn::agent_call(&state.db, &run_id, tool_call_id.as_deref())?;
+    let state = if agent.is_some() { agent_state(&window)? } else { state };
     let (_slot, stopped) = take_scan_slot(&state)?;
+    let egress = state.egress();
+    let log = match &agent {
+        Some((agent_run, call)) => {
+            let call = ToolCall { run_id: agent_run, id: call };
+            egress.check(call, Kind::Username)?;
+            let cancel = state.runs.subscribe(agent_run)?;
+            Some(wmn::AgentLog { egress: &egress, call, cancel })
+        }
+        None => None,
+    };
     // A closed window does not undo requests already made: keep recording.
     let emit = |e| {
         let _ = on_event.send(e);
     };
-    wmn::scan(&state.db, &state.vault, &run_id, &input, stopped, emit).await
+    wmn::scan(&state.db, &state.vault, &run_id, &input, stopped, log, emit).await
 }
 
 /// Asks the scan in progress to stop. Sites not yet asked are reported as skipped.

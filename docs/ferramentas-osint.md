@@ -74,7 +74,7 @@ Regras da especificação:
 - Concorrência limitada por host, timeouts e teto de corpo.
 - Proveniência de toda execução: `tool_run`, `tool_result` e evidência com hash.
 - Coleta mínima. A pergunta é "esta conta existe?", não "baixe tudo".
-- Consciência de exposição. Uma varredura completa do WMN manda cerca de 690 requisições que revelam o nome de usuário investigado a terceiros. Por isso, varredura iniciada pelo agente exige aprovação (seção 4.6). O provedor de LLM também é um terceiro: o que vai para o contexto dele é mínimo e visível.
+- Consciência de exposição. Uma varredura completa do WMN manda cerca de 690 requisições que revelam o nome de usuário investigado a terceiros. Por isso, varredura iniciada pelo agente exige aprovação (seção 4.6), e cada requisição dela fica registrada em `agent_egress` (seção 3.10). O provedor de LLM também é um terceiro: o que vai para o contexto dele é mínimo e visível.
 
 ### Flags e comportamentos proibidos por ferramenta
 
@@ -354,10 +354,12 @@ Status: planejado (M6).
 
 Status: comandos, repositório, tela e ferramenta do agente implementados. A tela ainda não foi conferida em navegador nem com uma busca real.
 
-- **Comandos Tauri** (implementados): `wmn_scan` recebe só o `run_id` e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
+- **Comandos Tauri** (implementados): `wmn_scan` recebe o `run_id` (e, numa busca do agente, o id da chamada `username_scan`) e transmite observações por `Channel`. O nome e as opções vêm de `tool_run.input`, e a linha precisa estar `running`: assim o registro e as requisições não divergem. `wmn_cancel` para a execução em andamento. `wmn_info` devolve escopo, regras e atribuição.
 - **Tela** (implementada, `src/features/tools/`): formulário em dois passos, com o alcance antes de confirmar; progresso fora da página (`scan-store.ts`); histórico; resultados filtrados por resultado, com a categoria numa coluna; triagem por linha e em lote. Detalhes em `interface.md`, seção 3.7.
 - **Prévia no navegador:** sem comandos nativos. `src/lib/ipc.ts` rejeita com "Disponível apenas no app desktop."; `wmnScan` rejeita antes de criar o `Channel`, que não existe fora do app. A varredura só existe no app desktop. A página explica e mostra o histórico; os dados fictícios trazem uma execução de exemplo (`src/lib/db/demo-seed.ts`).
 - **Agente (M7, implementado):** ferramenta `username_scan` (`src/agent/tools/network.ts`) com `agent_tool_call.permission = 'network'`. Cria uma `approval` com `kind = 'external_scan'`, marcada como crítica: aprovar pede `native_confirm`. A execução usa o ator `agent:<run>` em `initiated_by`. O agente recebe só um resumo (contagens e lista de `found` com URL), nunca corpos.
+- **Registro da busca do agente** (implementado): o `ipc.wmnScan` do agente passa o id da chamada. O Rust tira a execução do agente de `initiated_by`, gravado pelo nosso código TS e nunca pelo modelo, e confere que a chamada é a `username_scan` dessa execução. Uma busca da tela não aceita id de chamada, e a do agente não roda sem ele. Antes de começar, `egress.rs` confere que a execução e a chamada estão `running` e que o orçamento tem folga: a busca inteira conta como uma chamada de rede, por mais sites que consulte. Cada requisição, inclusive a nova tentativa que o site pede (429, ou 503 com `Retry-After`), vira uma linha `kind = 'username'` em `agent_egress` antes de sair, com método, URL e o corpo exato no cofre; depois a linha recebe o status e o tamanho da resposta. Se o registro recusar (execução cancelada ou encerrada), a requisição não sai. Se a busca parar com uma requisição no ar (cancelada ou no limite de tempo), a linha recebe o que chegou até ali; sem status, fica como pedido sem resposta. Cancelar a execução do agente para a busca. A busca aberta na tela não grava em `agent_egress`: o registro dela é o `tool_run` e o manifesto (seção 3.7).
+- **Lista de sites fixada na abertura:** vale para a tela e para o agente. O SHA-256 dos overrides entra em `tool_run.input` quando a busca é aberta, e `wmn_scan` recusa uma execução aberta com outra lista (seção 3.7, "Decisões da implementação").
 
 ### 3.11 Atribuição CC BY-SA
 

@@ -270,8 +270,10 @@ export const ipc = {
    * Runs the scan a `running` tool_run row describes, reporting each site as it
    * answers. The command can answer before its last results arrive, so this
    * waits for one result per site the summary counts, for up to 10 seconds.
+   * An agent run names the tool call that asked for the scan: Rust then logs
+   * each request for that run.
    */
-  wmnScan: async (runId: string, onEvent: (event: WmnEvent) => void) => {
+  wmnScan: async (runId: string, onEvent: (event: WmnEvent) => void, toolCallId?: string) => {
     // A Channel cannot be built outside the app: say so before making one.
     if (!isTauri()) throw new Error(DESKTOP_ONLY);
     let results = 0;
@@ -282,7 +284,7 @@ export const ipc = {
       check();
       onEvent(event);
     });
-    const summary = await invoke<WmnSummary>("wmn_scan", { runId, onEvent: channel });
+    const summary = await invoke<WmnSummary>("wmn_scan", { runId, toolCallId: toolCallId ?? null, onEvent: channel });
     const expected = Object.values(summary.stats).reduce((sum, n) => sum + (n ?? 0), 0);
     await new Promise<void>((resolve, reject) => {
       const late = setTimeout(
@@ -340,7 +342,10 @@ function watchDrops(): void {
       }
     }
   });
-  dropWatch = invoke<void>("drop_watch", { onDrop: channel }).catch(() => {
+  dropWatch = invoke<void>("drop_watch", { onDrop: channel }).catch((error: unknown) => {
+    // Without the watch no drop is ever counted, and nothing else would say
+    // so. The error of drop_watch carries no path.
+    console.warn("drop_watch was refused; dropped files are not counted until a listener asks again.", error);
     // The next listener asks again.
     dropWatch = null;
   });

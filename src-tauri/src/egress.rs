@@ -42,6 +42,9 @@ pub enum Kind {
     Llm { local: bool },
     Search,
     Fetch,
+    /// One request of a username scan. A scan is one call of the budget, however
+    /// many sites it asks.
+    Username,
 }
 
 impl Kind {
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Llm { .. } => "llm",
             Kind::Search => "search",
             Kind::Fetch => "fetch",
+            Kind::Username => "username",
         }
     }
 }
@@ -101,7 +105,12 @@ impl Egress<'_> {
     pub fn record(&self, out: &Outgoing) -> AppResult<String> {
         self.db.with_conn(|c| {
             let tx = c.transaction()?;
-            check_run(&tx, out)?;
+            check_run(&tx, out.run_id, out.tool_call_id, out.kind)?;
+            let counted = match out.kind {
+                Kind::Llm { .. } => false,
+                Kind::Search | Kind::Fetch => true,
+                Kind::Username => !scan_started(&tx, out.run_id, out.tool_call_id)?,
+            };
             let body = self.vault.put(out.body)?;
             let id = tx.query_row(
                 "INSERT INTO agent_egress(id, run_id, tool_call_id, kind, host, method, path, body_sha256, bytes_out, sent_at)
@@ -119,12 +128,18 @@ impl Egress<'_> {
                 ],
                 |r| r.get(0),
             )?;
-            if !matches!(out.kind, Kind::Llm { .. }) {
+            if counted {
                 tx.execute("UPDATE agent_run SET network_calls = network_calls + 1 WHERE id = ?1", [out.run_id])?;
             }
             tx.commit()?;
             Ok(id)
         })
+    }
+
+    /// The checks of `record`, without logging anything: to refuse a run
+    /// before work that ends in requests begins.
+    pub fn check(&self, call: ToolCall, kind: Kind) -> AppResult<()> {
+        self.db.with_conn(|c| check_run(c, call.run_id, Some(call.id), kind))
     }
 
     /// Fills in the response of a logged request. The table accepts it once.
@@ -150,12 +165,12 @@ impl Egress<'_> {
     }
 }
 
-fn check_run(c: &Connection, out: &Outgoing) -> AppResult<()> {
+fn check_run(c: &Connection, run_id: &str, tool_call_id: Option<&str>, kind: Kind) -> AppResult<()> {
     let run: Option<(String, Option<String>, Option<String>)> = c
         .query_row(
             "SELECT r.status, r.budget, s.investigation_id
              FROM agent_run r JOIN agent_session s ON s.id = r.session_id WHERE r.id = ?1",
-            [out.run_id],
+            [run_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
@@ -165,24 +180,45 @@ fn check_run(c: &Connection, out: &Outgoing) -> AppResult<()> {
     if status != "running" {
         return Err(AppError::msg("A execução do agente não está em andamento."));
     }
-    if let Some(id) = out.tool_call_id {
-        check_tool_call(c, out.run_id, id)?;
+    if let Some(id) = tool_call_id {
+        check_tool_call(c, run_id, id)?;
     }
-    if let (Kind::Llm { local: false }, Some(id)) = (out.kind, &investigation) {
+    if let (Kind::Llm { local: false }, Some(id)) = (kind, &investigation) {
         check_local_only(c, id)?;
+    }
+    // A scan that already began was counted at its first request.
+    if matches!(kind, Kind::Username) && scan_started(c, run_id, tool_call_id)? {
+        return Ok(());
     }
 
     let budget: Budget = budget.map(|b| serde_json::from_str(&b)).transpose()?.unwrap_or_default();
-    let (kinds, limit, unit) = match out.kind {
-        Kind::Llm { .. } => ("'llm'", budget.steps, "passos"),
-        Kind::Search | Kind::Fetch => ("'search','fetch'", budget.network_calls, "chamadas de rede"),
+    let (sql, limit, unit) = match kind {
+        Kind::Llm { .. } => {
+            ("SELECT count(*) FROM agent_egress WHERE run_id = ?1 AND kind = 'llm'", budget.steps, "passos")
+        }
+        Kind::Search | Kind::Fetch | Kind::Username => (NETWORK_CALLS, budget.network_calls, "chamadas de rede"),
     };
-    let sql = format!("SELECT count(*) FROM agent_egress WHERE run_id = ?1 AND kind IN ({kinds})");
-    let used: i64 = c.query_row(&sql, [out.run_id], |r| r.get(0))?;
+    let used: i64 = c.query_row(sql, [run_id], |r| r.get(0))?;
     if used >= i64::from(limit) {
         return Err(AppError::msg(format!("{LIMIT}: {limit} {unit}.")));
     }
     Ok(())
+}
+
+/// Network calls of a run: each search and each fetch, redirects included,
+/// and each username scan once.
+const NETWORK_CALLS: &str = "SELECT
+    (SELECT count(*) FROM agent_egress WHERE run_id = ?1 AND kind IN ('search', 'fetch'))
+  + (SELECT count(DISTINCT coalesce(tool_call_id, id)) FROM agent_egress WHERE run_id = ?1 AND kind = 'username')";
+
+/// Whether the scan of this call already logged a request.
+fn scan_started(c: &Connection, run_id: &str, tool_call_id: Option<&str>) -> AppResult<bool> {
+    let Some(id) = tool_call_id else { return Ok(false) };
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agent_egress WHERE run_id = ?1 AND tool_call_id = ?2 AND kind = 'username')",
+        [run_id, id],
+        |r| r.get(0),
+    )?)
 }
 
 /// A call that was denied, or still waits for a person, reaches no network.
@@ -384,6 +420,45 @@ mod tests {
         assert!(out.record(&llm("run", &u, false)).is_err());
         home.sql("UPDATE agent_run SET budget = NULL");
         out.record(&llm("run", &u, false)).unwrap();
+    }
+
+    #[test]
+    fn a_username_scan_is_one_network_call() {
+        let home = Home::new();
+        home.sql(
+            "UPDATE agent_run SET budget = '{\"networkCalls\":2}';
+             INSERT INTO agent_tool_call(id, run_id, step, tool, permission, input, status, started_at) VALUES
+               ('scan', 'run', 2, 'username_scan', 'network', '{}', 'running', '2026'),
+               ('scan2', 'run', 3, 'username_scan', 'network', '{}', 'running', '2026');",
+        );
+        let out = home.egress();
+        let site = |n: usize| url(&format!("https://site{n}.test/u/ana"));
+        let scan = |call: &'static str, u: &Url| {
+            out.record(&Outgoing { run_id: "run", tool_call_id: Some(call), kind: Kind::Username, method: "GET", url: u, body: b"" })
+        };
+
+        out.check(ToolCall { run_id: "run", id: "scan" }, Kind::Username).unwrap();
+        for n in 0..5 {
+            scan("scan", &site(n)).unwrap();
+        }
+        assert_eq!(home.count("SELECT network_calls FROM agent_run WHERE id = 'run'"), 1);
+        assert_eq!(home.count("SELECT count(*) FROM agent_egress WHERE kind = 'username'"), 5);
+
+        out.record(&fetch("call", &site(9))).unwrap();
+        let full = format!("{LIMIT}: 2 chamadas de rede.");
+        assert_eq!(error(out.record(&fetch("call", &site(9)))), full);
+        // A new scan is refused before it begins; the one that began goes on.
+        assert_eq!(out.check(ToolCall { run_id: "run", id: "scan2" }, Kind::Username).unwrap_err().to_string(), full);
+        assert_eq!(error(scan("scan2", &site(0))), full);
+        scan("scan", &site(5)).unwrap();
+        assert_eq!(home.count("SELECT network_calls FROM agent_run WHERE id = 'run'"), 2);
+
+        // It still needs a running run and call.
+        home.sql("UPDATE agent_tool_call SET status = 'ok' WHERE id = 'scan'");
+        assert!(error(scan("scan", &site(6))).contains("chamada da ferramenta"));
+        home.sql("UPDATE agent_tool_call SET status = 'running' WHERE id = 'scan'; UPDATE agent_run SET status = 'cancelled'");
+        assert!(error(scan("scan", &site(6))).contains("não está em andamento"));
+        assert_eq!(home.count("SELECT count(*) FROM agent_egress WHERE kind = 'username'"), 6);
     }
 
     #[test]

@@ -126,6 +126,11 @@ Regras da fronteira:
   `backup_create`, `backup_restore`, `investigation_export`). Os arquivos
   salvos passam todos por `save.rs`: o webview só sugere um nome e uma das
   extensões conhecidas ou, no `vault_export`, o nome com que o arquivo entrou.
+  `safe_name` tira do nome sugerido separadores de caminho, caracteres de
+  controle e reservados, e também os invisíveis: controles de direção do
+  texto (bidi), caracteres de largura zero, de preenchimento e de tag, e os
+  outros que o Unicode manda desenhar como nada. Assim `foto<RLO>gpj.exe`
+  não aparece como `fotoexe.jpg` no diálogo nem no disco.
   Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
   `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
   ele só quantos chegaram e chama `vault_import_dropped`. Status:
@@ -213,7 +218,9 @@ src-tauri/
     tools/fetch.rs         fetch_url: corpo no cofre, só texto e metadados voltam
     tools/html.rs          texto de uma página HTML, sem executar nada
     tools/search.rs        web_search: Brave, Tavily ou Exa, com a chave do usuário
-    tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre
+    tools/wmn.rs           checador de nomes de usuário: rede e corpos no cofre;
+                           a busca do agente registra cada requisição em
+                           agent_egress
     reports.rs             PDF dos relatórios (Typst) e arquivos de texto
     save.rs                diálogo de salvar comum a export_save, vault_export
                            e relatórios
@@ -319,7 +326,10 @@ modelo só age por funções de ferramenta, e essas funções montam o `Ctx` com
 Status: implementado. Tudo que um ator de máquina cria entra com
 `review_state = 'pending'`. `review()`, `reviewEntity()` e `reviewNote()`
 recusam atores de máquina ("Revisão é uma decisão humana"). `pendingReview` e
-`pendingCounts` alimentam a futura fila de revisão (M5).
+`pendingCounts` alimentam a fila de revisão (`src/features/review`), com as
+abas Pendentes, Aprovações e Duplicatas. O selo de Revisão na barra lateral
+(`reviewBadgeCount`) soma os registros pendentes e os pedidos do agente que
+esperam aprovação.
 
 ### Triggers
 
@@ -406,9 +416,11 @@ Status: implementado (`src-tauri/tauri.conf.json`,
   webview entregou a `drop_watch`; vale o último entregue. `onFilesDropped`
   em `src/lib/ipc.ts` guarda a assinatura de antes (recebe o callback e
   devolve a função de cancelar), pede um só `Channel` para todos os ouvintes
-  e, fora do Tauri, não faz nada. O teste `the_webview_gets_nothing_else`
-  (`lib.rs`) confere que, fora os comandos do app, só
-  `opener:allow-open-url` sobra.
+  e, fora do Tauri, não faz nada. Se `drop_watch` for recusado, nenhum
+  arquivo solto é contado: `watchDrops` avisa no console (o erro não traz
+  caminho) e o próximo ouvinte pede de novo. O teste
+  `the_webview_gets_nothing_else` (`lib.rs`) confere que, fora os comandos
+  do app, só `opener:allow-open-url` sobra.
 
 ### Keychain e cofre
 
@@ -434,6 +446,14 @@ Status: implementado.
   e `report_version.doc`, lidos com `json_tree`). A restauração não exige
   que o manifesto liste as imagens: um backup de antes disso não listava uma
   imagem perdida.
+- A restauração trata o backup como entrada de fora. O manifesto tem de ser
+  um arquivo comum e é lido até 64 MB; um blob que ele lista acima de
+  `MAX_BLOB_BYTES` é recusado antes de ser lido, `hash_file` só lê arquivo
+  comum e `Vault::adopt`, que lê o blob de novo para guardá-lo, só aceita
+  arquivo comum, confere o tamanho no mesmo arquivo aberto que lê e para de
+  ler passado o limite. Uma cópia do banco que falha no meio (a do backup
+  ou a `antes-da-restauracao-<data>.db`) é apagada com o `-journal`, o
+  `-wal` e o `-shm`, para não passar por uma cópia inteira.
 - A exportação de uma investigação (`export.rs`) leva as evidências dela, as
   exportações dos relatórios dela e as imagens que esses relatórios mostram,
   das versões também, e só de relatórios não apagados. Uma imagem que falta
@@ -474,6 +494,23 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
   Em memória, por execução: cancelamento (`llm_cancel` corta o que está em
   andamento e o que viria), balde de fichas por host (3 de cada vez, uma por
   segundo), `Retry-After` respeitado e host que recusou fica fechado.
+- A busca de nomes de usuário que o agente pede (`username_scan`) também
+  passa por `egress.rs`. O webview manda a `wmn_scan` só o `run_id` e o id
+  da chamada. O Rust tira a execução do agente de `tool_run.initiated_by`
+  (`agent:<run>`, gravado pelo nosso código TS, nunca pelo modelo) e confere
+  que a chamada é a `username_scan` dessa execução. Uma busca de Ferramentas
+  não aceita id de chamada, e a do agente não roda sem ele. Antes de começar,
+  `egress.rs` confere execução, chamada e orçamento; a busca inteira conta
+  como uma chamada de rede. Cada requisição, inclusive a nova tentativa que
+  o site pede (429, ou 503 com `Retry-After`), vira uma linha
+  `kind = 'username'` em `agent_egress`, com o corpo exato no cofre, antes
+  de sair. Se o registro recusar (execução cancelada ou encerrada), a
+  requisição não sai. Se a busca parar com uma requisição no ar (cancelada
+  ou no limite de tempo), a linha recebe o que chegou até ali; sem status,
+  fica como pedido sem resposta. Cancelar a execução do agente para a busca,
+  e a busca conta como envio em andamento para `backup_restore`. A busca
+  aberta em Ferramentas não grava em `agent_egress`: o registro dela é o
+  `tool_run`.
 - `backup_restore` recusa enquanto o agente trabalha: uma requisição em
   andamento ou uma execução `running` no banco. Confere antes dos diálogos e
   de novo quando o backup já foi preparado (cópia e migração do banco, arquivos
@@ -510,12 +547,15 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
 
 ### Resolução de identidade
 
-Status: parcial. O schema existe (`match_judgement` com `tier` verified,
-probable, possible e `match_signal` com `direction` for/against e peso em
+Status: implementado. O schema tem `match_judgement` (com `tier` verified,
+probable, possible) e `match_signal` (com `direction` for/against e peso em
 bits). `findDuplicateCandidates` sugere candidatos por nome ou atributo igual.
-Fila, decisão e consolidação reversível são planejado (M5). Um username igual
-nunca significa a mesma pessoa; só o usuário consolida, e a consolidação pode
-ser desfeita (`canonical_id`, ações `merge` e `unmerge` em `AuditAction`).
+A fila é a aba Duplicatas da Revisão (`src/features/review`): pares
+candidatos, pares que o agente propôs e decisões já tomadas. A decisão é
+`decideMatch` e `undoDecision` a desfaz (`src/repo/matches.ts`). Um username
+igual nunca significa a mesma pessoa; só o usuário consolida, e a
+consolidação pode ser desfeita (`canonical_id`, ações `merge` e `unmerge` em
+`AuditAction`).
 
 ### Riscos residuais
 
@@ -592,9 +632,9 @@ Rodar na raiz do projeto (os comandos Cargo dentro de `src-tauri`):
 
 | Comando | O que cobre | Resultado em 2026-12-02 |
 |---|---|---|
-| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 980 testes em 95 arquivos passaram |
-| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 918 kB |
-| `cargo test` | migrações (0009 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, relatórios, backup, comandos e capability | 112 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
+| `pnpm check` | `tsc --noEmit` + `vitest run` (repositórios, migrações, agente, canvas, relatórios, telas) | tsc limpo; 1042 testes em 106 arquivos passaram |
+| `pnpm build` | `tsc --noEmit` + `vite build` | build ok; o chunk principal tem cerca de 924 kB |
+| `cargo test` | migrações (0010 inclusa), authorizer, triggers, cofre, rede do agente com servidores locais, registro da busca do agente, relatórios, backup, comandos e capability | 123 passaram, 1 ignorado (`live_sites_answer`, usa a rede) |
 | `cargo clippy --all-targets` | lint do núcleo Rust | sem avisos |
 | `cargo build` | build script: gera as permissões dos comandos e valida a capability | ok |
 

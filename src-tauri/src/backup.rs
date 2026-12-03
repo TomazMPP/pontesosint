@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::db::{Db, MIGRATIONS};
 use crate::error::{AppError, AppResult};
-use crate::vault::Vault;
+use crate::vault::{MAX_BLOB_BYTES, Vault};
 
 const FORMAT: &str = "pontesosint-backup";
 const VERSION: u32 = 1;
@@ -111,8 +111,13 @@ fn hash_into(input: &mut fs::File, mut output: Option<&mut fs::File>) -> AppResu
     Ok(FileRef { sha256: hex::encode(hasher.finalize()), size })
 }
 
+/// Only a regular file: a link to a device or a pipe would never end.
 fn hash_file(path: &Path) -> AppResult<FileRef> {
-    hash_into(&mut fs::File::open(path)?, None)
+    let mut file = fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(AppError::msg("not a regular file"));
+    }
+    hash_into(&mut file, None)
 }
 
 /// Copies `src` to `dest` and returns the hash and size of what was written.
@@ -167,13 +172,24 @@ fn copy_database(src: &Connection, dest: &mut Connection) -> AppResult<()> {
     Ok(())
 }
 
-/// Writes a copy of the live database as one closed file, without a WAL.
+/// Writes a copy of the live database as one closed file, without a WAL. A
+/// copy cut short is removed: kept beside the others, it would pass for one.
 fn snapshot(live: &Connection, dest: &Path) -> AppResult<()> {
-    let mut copy = Connection::open(dest)?;
-    copy_database(live, &mut copy)?;
-    copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
-    copy.close().map_err(|(_, e)| e)?;
-    Ok(())
+    let copied = (|| -> AppResult<()> {
+        let mut copy = Connection::open(dest)?;
+        copy_database(live, &mut copy)?;
+        copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+        copy.close().map_err(|(_, e)| e)?;
+        Ok(())
+    })();
+    if copied.is_err() {
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let mut path = dest.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = fs::remove_file(path);
+        }
+    }
+    copied
 }
 
 fn references(conn: &Connection) -> AppResult<Vec<String>> {
@@ -319,13 +335,19 @@ pub fn verify(dir: &Path) -> AppResult<Summary> {
 }
 
 fn inspect(dir: &Path) -> AppResult<(Manifest, Summary)> {
-    let path = dir.join(MANIFEST);
-    let meta = fs::metadata(&path).map_err(|_| AppError::msg("A pasta escolhida não é um backup do Pontes OSINT."))?;
-    if meta.len() > MAX_MANIFEST_BYTES {
+    let not_ours = || AppError::msg("A pasta escolhida não é um backup do Pontes OSINT.");
+    let file = fs::File::open(dir.join(MANIFEST)).map_err(|_| not_ours())?;
+    if !file.metadata()?.is_file() {
+        return Err(not_ours());
+    }
+    // Reads one byte past the limit at most: a size read before can change.
+    let mut raw = Vec::new();
+    file.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut raw)?;
+    if raw.len() as u64 > MAX_MANIFEST_BYTES {
         return Err(AppError::msg("O manifesto do backup é grande demais."));
     }
-    let manifest: Manifest = serde_json::from_slice(&fs::read(&path)?)
-        .map_err(|_| AppError::msg("O manifesto do backup não pode ser lido."))?;
+    let manifest: Manifest =
+        serde_json::from_slice(&raw).map_err(|_| AppError::msg("O manifesto do backup não pode ser lido."))?;
     if manifest.format != FORMAT {
         return Err(AppError::msg("A pasta escolhida não é um backup do Pontes OSINT."));
     }
@@ -340,8 +362,13 @@ fn inspect(dir: &Path) -> AppResult<(Manifest, Summary)> {
         return Err(AppError::msg("O banco do backup foi alterado: o hash não confere."));
     }
     for blob in &manifest.blobs {
-        let file = hash_file(&blob_in(dir, &blob.sha256)?)
-            .map_err(|_| AppError::msg(format!("Falta no backup o arquivo {}.", short(&blob.sha256))))?;
+        let path = blob_in(dir, &blob.sha256)?;
+        // The vault never holds a file this big, and taking one in reads it whole.
+        if blob.size > MAX_BLOB_BYTES {
+            return Err(AppError::msg(format!("O arquivo {} do backup passa do limite de 200 MB.", short(&blob.sha256))));
+        }
+        let file =
+            hash_file(&path).map_err(|_| AppError::msg(format!("Falta no backup o arquivo {}.", short(&blob.sha256))))?;
         if file != *blob {
             return Err(AppError::msg(format!("O arquivo {} do backup foi alterado: o hash não confere.", short(&blob.sha256))));
         }
@@ -631,6 +658,48 @@ mod tests {
         edit_manifest(&dir, |m| m.blobs.push(FileRef { sha256: "../../../../segredo".into(), size: 1 }));
         assert!(verify(&dir).is_err());
         assert!(error(verify(out.path())).contains("não é um backup"));
+    }
+
+    #[test]
+    fn a_restore_reads_no_more_than_a_backup_can_hold() {
+        let base = Base::new();
+        base.evidence("e1", b"x");
+        let out = tempfile::tempdir().unwrap();
+        let dir = base.backup(out.path());
+        edit_manifest(&dir, |m| m.blobs[0].size = MAX_BLOB_BYTES + 1);
+        assert!(error(verify(&dir)).contains("limite de 200 MB"));
+
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join(MANIFEST)).unwrap();
+        assert!(error(verify(folder.path())).contains("não é um backup"));
+    }
+
+    #[test]
+    fn a_copy_cut_short_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("estragado.db");
+        fs::write(&broken, "isto não é um banco de dados, só texto para a cópia falhar no meio".repeat(20)).unwrap();
+        let live = Connection::open(&broken).unwrap();
+        let dest = dir.path().join("antes-da-restauracao.db");
+        assert!(snapshot(&live, &dest).is_err());
+        assert!(!dest.exists(), "a copy cut short is no copy of the base");
+    }
+
+    /// A link to a device would be read forever.
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_file_must_be_a_regular_file() {
+        let base = Base::new();
+        let sha = base.evidence("e1", b"x");
+        let out = tempfile::tempdir().unwrap();
+        let dir = base.backup(out.path());
+        let blob = blob_in(&dir, &sha).unwrap();
+        fs::remove_file(&blob).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &blob).unwrap();
+        assert!(error(verify(&dir)).contains("Falta no backup"));
+        fs::remove_file(dir.join(MANIFEST)).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", dir.join(MANIFEST)).unwrap();
+        assert!(error(verify(&dir)).contains("não é um backup"));
     }
 
     /// A report document with the canvas pictures `shas`.
