@@ -102,18 +102,19 @@ presas à investigação até serem promovidas.
 | `origin` | `entity`, `attribute`, `relation`, `evidence`, `note` | `user`, `agent`, `tool` ou `import`, derivado do ator por `originOf()` |
 | `origin_ref` | mesmas tabelas | o que vem depois de `:` no ator, por `originRef()`. Para `agent:<run>` é o id do run |
 | `updated_by` | tabelas editáveis | ator da última escrita (`user`, `agent:<run>`, `tool:<run>`, `system`) |
-| `created_by` | `citation` | ator que criou a citação |
+| `created_by` | `citation`, `canvas_annotation` | ator que criou a citação ou a ligação desenhada |
 | `collector` | `evidence` | ator que coletou |
-| `added_by` | `investigation_entity` | ator que adicionou o membro |
+| `added_by` | `investigation_entity`, `canvas_node` | ator que adicionou o membro ou o nó |
 | `audit_log.actor` | todas as escritas via repositório | histórico completo |
 
 O ator é sempre definido pelo nosso código TypeScript, nunca escolhido pelo
 modelo de linguagem (ver `Ctx` em `src/repo/core.ts`).
 
 O comentário da coluna `origin_ref` no schema diz `tool_run.id /
-agent_tool_call.id`. O código grava o id do run (`agent_run.id`), porque o ator
-planejado é `agent:<run>`. Se o M7 precisar ligar uma linha à chamada de
-ferramenta exata, o ator ou a coluna precisam mudar.
+agent_tool_call.id`. O código grava o id do run: `tool_run.id` para
+`tool:<run>` (`src/repo/tools.ts`) e `agent_run.id` para `agent:<run>` (o ator
+é montado em `src/agent/drive.ts`). Uma linha escrita pelo agente aponta para a
+execução, não para a chamada de ferramenta exata.
 
 ### Status epistêmico
 
@@ -145,9 +146,13 @@ deverá transformar automaticamente uma hipótese em fato."
 Os repositórios arredondam e limitam os valores (`clampConfidence`,
 `clampCredibility` em `src/repo/statements.ts`). A separação segue a pesquisa
 (OpenCTI põe confiabilidade no autor e confiança no objeto; o código Admiralty
-avalia cada descritor isoladamente). Status: planejado (M8): relatórios
-traduzem confiança para os termos do ICD 203 e nunca juntam confiança e
-probabilidade na mesma frase.
+avalia cada descritor isoladamente).
+
+Nos relatórios (M8), a probabilidade usa os sete termos do ICD 203
+(`LIKELIHOOD` em `src/domain/report/doc.ts`), e a confiança da análise (alta,
+moderada ou baixa) vai numa frase separada. Quem escreve escolhe os dois numa
+lista; nada é derivado da coluna `confidence`. Ver
+[relatorios.md](relatorios.md).
 
 ### review_state
 
@@ -155,9 +160,16 @@ probabilidade na mesma frase.
 `accepted`, `rejected`, padrão `accepted` no schema). O repositório grava
 `pending` quando o ator é máquina (`defaultReviewState()`), e só uma pessoa
 aceita ou rejeita (`reviewEntity`, `reviewAttribute`, `reviewRelation`,
-`reviewNote`). `pendingCounts()` em `src/repo/review.ts` alimenta o contador
-da barra lateral; `pendingReview()` em `src/repo/statements.ts` lista atributos
-e relações pendentes. A tela da fila de revisão é Status: planejado (M5).
+`reviewNote`; em lote, `reviewMany` em `src/repo/review.ts`).
+
+A tela Revisão (`src/features/review/`) tem três abas: Pendentes, Aprovações e
+Duplicatas. `listPending()` monta a fila de Pendentes. O selo da barra lateral
+soma `pendingCounts()` (entidades, atributos, relações e notas pendentes, sem
+as excluídas) e os pedidos do agente à espera (`reviewBadgeCount` em
+`src/features/review/approvals.ts`). Acima de 99 o selo mostra "99+". O leitor
+de tela ouve o nome com o número, por exemplo "Revisão, 3 pendentes" (`navName`
+em `src/app/shell/nav.ts`). `pendingReview()` em `src/repo/statements.ts` lista
+atributos e relações pendentes para a leitura do agente.
 
 `evidence` e `citation` não têm `review_state`.
 
@@ -182,24 +194,24 @@ id, o antes, o depois e o motivo, na mesma transação. Detalhes na seção 8.
 
 | Tabela | Propósito | Repositório | Status |
 |---|---|---|---|
-| `investigation` | espaço de trabalho | `src/repo/investigations.ts` | implementado (telas: M2) |
+| `investigation` | espaço de trabalho | `src/repo/investigations.ts` | implementado |
 | `investigation_entity` | membros da investigação, com papel | `investigations.ts`, `entities.ts` | implementado |
 | `investigation_evidence` | evidências da investigação | `investigations.ts`, `evidence.ts` | implementado |
-| `entity` | pessoas, contas, organizações, seletores | `src/repo/entities.ts` | implementado (telas: M1) |
+| `entity` | pessoas, contas, organizações, seletores | `src/repo/entities.ts` | implementado |
 | `attribute` | afirmação "entidade tem prop = valor" | `src/repo/statements.ts` | implementado |
 | `relation` | afirmação "A tipo B" | `src/repo/statements.ts` | implementado |
 | `source` | origem e confiabilidade | `src/repo/evidence.ts` | implementado |
-| `evidence` | metadados de cada artefato coletado | `src/repo/evidence.ts` | implementado (telas: M4) |
+| `evidence` | metadados de cada artefato coletado | `src/repo/evidence.ts` | implementado |
 | `evidence_entity` | evidência menciona entidade | `src/repo/evidence.ts` | implementado |
 | `citation` | afirmação ou nota apoiada por evidência | `evidence.ts`, `statements.ts` | implementado |
-| `note`, `note_entity` | notas, observações, hipóteses, conclusões | `src/repo/notes.ts` | implementado (telas: M4) |
-| `match_judgement`, `match_signal` | resolução de identidade | nenhum | planejado (M5), tabelas já criadas |
-| `canvas` | um ou mais canvas por investigação | só o insert em `createInvestigation` | parcial (M3) |
-| `canvas_node`, `canvas_hidden_relation`, `canvas_annotation` | nós, arestas ocultas e ligações desenhadas | nenhum | planejado (M3), tabelas já criadas |
-| `tool_run`, `tool_result` | execuções de integrações OSINT | `src/repo/tools.ts` | implementado (WhatsMyName), sem tela |
-| `agent_session`, `agent_message`, `agent_run`, `agent_step`, `agent_tool_call`, `agent_egress`, `approval` | agente, registro de saída e aprovações | nenhum | planejado (M7), tabelas já criadas |
-| `report`, `report_version`, `report_citation`, `report_export` | relatórios, versões congeladas, citações e exportações | nenhum | planejado (M8), tabelas já criadas |
-| `tag`, `tagging` | etiquetas | `src/repo/tags.ts` | implementado (repositório); a edição no perfil chega no M1 |
+| `note`, `note_entity` | notas, observações, hipóteses, conclusões | `src/repo/notes.ts` | implementado |
+| `match_judgement`, `match_signal` | resolução de identidade | `src/repo/matches.ts` | implementado (M5) |
+| `canvas` | um ou mais canvas por investigação | `src/repo/canvas.ts` | implementado (M3) |
+| `canvas_node`, `canvas_hidden_relation`, `canvas_annotation` | nós, arestas ocultas e ligações desenhadas | `canvas.ts`, `canvas-steps.ts`, `canvas-commands.ts` | implementado (M3) |
+| `tool_run`, `tool_result` | execuções de integrações OSINT | `src/repo/tools.ts` | implementado (WhatsMyName); tela em `src/features/tools/` |
+| `agent_session`, `agent_message`, `agent_run`, `agent_step`, `agent_tool_call`, `agent_egress`, `approval` | agente, registro de saída e aprovações | `src/repo/agent.ts`, `approvals.ts`; `agent_egress` só pelo Rust (`src-tauri/src/egress.rs`) | implementado (M7) |
+| `report`, `report_version`, `report_citation`, `report_export` | relatórios, versões congeladas, citações e exportações | `src/repo/reports.ts` e `report-*.ts` | implementado (M8) |
+| `tag`, `tagging` | etiquetas | `src/repo/tags.ts` | implementado; edição no perfil, no painel Detalhes, nas evidências, nas notas e na visão geral da investigação |
 | `setting` | preferências chave/valor JSON | `getSetting`, `setSetting` em `src/repo/audit.ts` | implementado |
 | `audit_log` | histórico append-only | `auditStmt` em `core.ts`, leitura em `audit.ts` | implementado |
 | `search_doc`, `search_fts`, `search_tri` | busca global | triggers + `src/repo/search.ts` | implementado |
@@ -247,7 +259,7 @@ erDiagram
 
 ### 5.1 investigation
 
-Status: implementado (repositório). Telas: planejado (M2).
+Status: implementado. Telas em `src/features/investigations/`.
 
 | Coluna | Tipo / regra | Uso |
 |---|---|---|
@@ -282,7 +294,7 @@ na mesma transação.
 
 ### 5.3 entity
 
-Status: implementado (repositório). Telas: planejado (M1).
+Status: implementado. Telas em `src/features/entities/`.
 
 | Coluna | Tipo / regra | Uso |
 |---|---|---|
@@ -293,7 +305,7 @@ Status: implementado (repositório). Telas: planejado (M1).
 | `summary` | texto | |
 | `data` | JSON válido, padrão `'{}'` | campos identificadores do tipo |
 | `origin`, `origin_ref`, `review_state`, `updated_by` | ver seção 2 | |
-| `canonical_id` | texto | cache da raiz do cluster de identidade; ainda não usado |
+| `canonical_id` | texto | raiz do grupo de identidade: o registro mais antigo do grupo; `NULL` fora de um grupo (seção 10) |
 | `created_at`, `updated_at`, `deleted_at` | ISO-8601 | exclusão lógica |
 
 Índices: `entity_type` (parcial, `WHERE deleted_at IS NULL`) e
@@ -397,7 +409,8 @@ Status: implementado.
 Funções: `addRelation`, `listRelations` (vista a partir de uma entidade, nas
 duas direções; omite relações cuja outra ponta foi excluída), `relationsAmong`
 (relações não retratadas entre um conjunto de entidades, sem filtrar
-`review_state`; base prevista das arestas do canvas),
+`review_state`; lida pelo agente; o canvas usa `linksAmong` em
+`src/repo/canvas.ts`),
 `updateRelation`, `retractRelation`, `restoreRelation`, `deleteRelation` (só
 usuário), `reviewRelation` (só usuário). Os campos `from`/`to` de
 `RELATION_TYPES` são sugestões de interface: nem o repositório nem o banco os
@@ -421,7 +434,7 @@ Status: implementado.
 
 ### 5.7 evidence
 
-Status: implementado (repositório e cofre). Telas: planejado (M4).
+Status: implementado (repositório e cofre). Telas em `src/features/evidence/`.
 
 | Coluna | Tipo / regra | Uso |
 |---|---|---|
@@ -472,7 +485,9 @@ Status: implementado.
 Triggers `attribute_cleanup_citations`, `relation_cleanup_citations` e
 `note_cleanup_citations` apagam as citações quando o alvo é apagado
 fisicamente, inclusive por cascata. Alvos `entity` e `match` não têm trigger de
-limpeza; hoje nenhum repositório apaga entidade fisicamente nem usa `match`.
+limpeza. Nenhum repositório apaga entidade fisicamente, e nada grava citação
+com alvo `match`: os sinais de identidade citam a evidência por
+`match_signal.evidence_id` (seção 10).
 
 Funções: `cite` e `uncite` (auditadas), `citationsFor` (citações de um conjunto
 de alvos, com título, tipo e data da evidência e confiabilidade da fonte),
@@ -485,7 +500,7 @@ planejado (pós-MVP, sem marco): contar corroboração por fontes independentes,
 
 ### 5.9 note e note_entity (notas e hipóteses)
 
-Status: implementado (repositório). Telas: planejado (M4).
+Status: implementado. Telas em `src/features/notes/`.
 
 | Coluna | Tipo / regra | Uso |
 |---|---|---|
@@ -511,10 +526,11 @@ afirmação isolada (atributo ou relação); `note.kind = 'hypothesis'` é uma
 hipótese de trabalho da investigação, com estado próprio. Nenhum caminho
 transforma uma nota de hipótese em fato.
 
-### 5.10 canvas, canvas_node, canvas_hidden_relation
+### 5.10 canvas, canvas_node, canvas_hidden_relation, canvas_annotation
 
-Status: parcial (M3). O schema existe; o único uso atual é o insert do "Canvas
-principal" em `createInvestigation()`. Não há `src/repo/canvas.ts`.
+Status: implementado (M3). Repositório em `src/repo/canvas.ts`, com os passos
+em `canvas-steps.ts`, os comandos em `canvas-commands.ts` e o caminho do
+agente em `canvas-agent.ts`. Tela e regras em [canvas.md](canvas.md).
 
 | Tabela | Colunas principais | Regras |
 |---|---|---|
@@ -523,40 +539,53 @@ principal" em `createInvestigation()`. Não há `src/repo/canvas.ts`.
 | `canvas_hidden_relation` | `canvas_id`, `relation_id` (FK, cascata) | PK composta |
 | `canvas_annotation` | `canvas_id`, `from_node`, `to_node`, `label`, `style`, `created_by` | ligação desenhada, sem valor de afirmação; as pontas são diferentes |
 
-Decisões já tomadas no schema: arestas não são linhas soltas, são vistas sobre
+Decisões do schema: arestas não são linhas soltas, são vistas sobre
 `relation`; uma aresta aparece sempre que as duas pontas estão no canvas.
 Esconder é por canvas (`canvas_hidden_relation`); retratar a relação é ação da
 base. Rótulos de entidade vêm da base, não de `canvas_node.label` (que é só
 para `group` e `text`). `ref_id` não tem FK, porque aponta para três tabelas.
 
-O que o M3 vai acrescentar (Status: planejado (M3)):
+Como o M3 usa as tabelas:
 
-- repositório do canvas com escrita ao soltar o arraste, ao redimensionar e ao
-  mover a vista (com atraso), checando `version`;
-- desenhar uma aresta abre "nova relação" e cria uma `relation` com status
-  `hypothesis` e evidências opcionais (proposta da pesquisa de canvas);
-- "mostrar N relações ocultas" quando as duas pontas estão presentes;
-- comandos do agente sobre o canvas validados antes de aplicar.
+- Mudanças de estrutura (pôr e tirar nós, desenhar ligações, agrupar, esconder
+  e mostrar arestas, ligar evidência a entidade) passam por um lote de
+  comandos (`runBatch`). O lote confere `version`, grava tudo numa transação,
+  audita cada passo e avança `version` em um.
+- Posição, tamanho, estilo, fixar e recolher nós, a vista e os filtros são
+  salvos sem auditoria e sem versão (`saveNodes`, `saveViewport`,
+  `saveFilters`). Vale a última escrita.
+- Desenhar uma aresta (`connect`) cria uma `relation`. O status padrão é
+  hipótese, e só hipótese, inferência ou alegação são aceitas
+  (`DRAFT_STATUSES` em `src/domain/canvas.ts`). Fato nunca nasce no canvas.
+- Arestas escondidas aparecem como "N relações escondidas", com "Mostrar
+  todas".
+- O agente usa os mesmos comandos, com menos operações e limites (`AGENT_OPS`
+  e `AGENT_LIMITS`). O que ele afirma fica pendente. O canvas e o ator vêm da
+  sessão, não do modelo.
+- Criar, renomear, duplicar, excluir e restaurar um canvas, e desfazer ou
+  refazer, são ações de uma pessoa.
+- Não há estilo por aresta: a forma da aresta segue o status da relação
+  ([canvas.md](canvas.md), seção 4).
 
-A decidir no M3: estilo por aresta, e se mudanças de layout entram no
-`audit_log`. Detalhes em [pesquisa/graph-canvas.md](pesquisa/graph-canvas.md).
+Pesquisa de base: [pesquisa/graph-canvas.md](pesquisa/graph-canvas.md).
 
-### 5.11 Tabelas reservadas para marcos futuros
+### 5.11 Ferramentas, agente, relatórios e etiquetas
 
-Já estão nas migrações, sem repositório. Descritas aqui só para não serem
-redesenhadas sem motivo.
+Status: implementado. Os fluxos estão em
+[ferramentas-osint.md](ferramentas-osint.md), [agente.md](agente.md) e
+[relatorios.md](relatorios.md). Aqui ficam os pontos do schema.
 
 | Tabela | Marco | Pontos do schema |
 |---|---|---|
-| `tool_run` | M6 | `tool`, `tool_version`, `dataset_sha` (versão do conjunto de dados, como o do WhatsMyName), `input` JSON, `status` (`queued`, `running`, `completed`, `failed`, `cancelled`), `initiated_by`, `stats` JSON |
+| `tool_run` | M6 | `tool`, `tool_version`, `dataset_sha` (versão do conjunto de dados, como o do WhatsMyName), `input` JSON, `status` (`queued`, `running`, `completed`, `failed`, `cancelled`), `initiated_by`, `stats` JSON. No WhatsMyName, `input.overridesSha` guarda o SHA-256 do `wmn-overrides.json` que `wmn_info` deu quando a busca abriu; `wmn_scan` recusa a busca se a lista do app mudou desde então (`src-tauri/src/tools/wmn.rs`). Uma busca que abriu sem o hash pode recebê-lo ao fechar (`src/repo/tools.ts`); sem ele, o Rust não confere a lista |
 | `tool_result` | M6 | `site`, `category`, `url`, `outcome` (`found`, `not_found`, `conflicting`, `partial`, `blocked`, `rate_limited`, `error`, `skipped`), `http_status`, `body_sha256`, `evidence_id`, `triage` (`new`, `accepted`, `dismissed`), `entity_id` |
-| `agent_session` | M7 | `investigation_id`, `provider`, `model`, `canvas_id` e `report_id` (o alvo que a pessoa escolheu; FK sem ação no `DELETE`, gravados só com a sessão; migração `0010`) |
+| `agent_session` | M7 | `investigation_id`, `provider`, `model`, `canvas_id` e `report_id` (o alvo que a pessoa escolheu; FK sem ação no `DELETE`, gravados só com a sessão; migração `0010`, que trouxe para cá o alvo que ficava em `setting`, seção 11) |
 | `agent_message` | M7 | `seq` único por sessão, `role` (`user`, `assistant`, `tool`), `content` JSON em blocos neutros de provedor |
 | `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`; no máximo uma execução aberta por sessão, índice `agent_run_one_open`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto; herdado da sessão e permanente), `task`, `plan`, `budget`, `network_calls`, `cost_micro_usd` |
 | `agent_step` | M7 | um pedido ao provedor por linha: `stop_reason`, tokens, custo, `egress_id` |
-| `agent_egress` | M7 | tudo o que sai da máquina, com o SHA-256 do corpo; só o Rust escreve |
+| `agent_egress` | M7 | tudo o que sai da máquina: `kind` (`llm`, `search`, `fetch`, `username`), host, método, caminho e o SHA-256 do corpo, que fica no cofre. Só o Rust escreve, antes de enviar (`src-tauri/src/egress.rs`) |
 | `agent_tool_call` | M7 | `permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `status` (inclui `denied`, `awaiting_approval`), `tainted`, `approval_id` |
-| `approval` | M7 | `kind` livre (`promote_fact`, `merge`, `delete`, `external_scan`...), `payload` JSON, `status` (`pending`, `approved`, `rejected`, `expired`), `decided_by`, `decision_note`, `edited_payload` |
+| `approval` | M7 | `kind` livre (`promote_fact`, `merge`, `delete`, `external_scan`...; a lista usada está em `src/agent/types.ts`), `payload` JSON, `status` (`pending`, `approved`, `rejected`, `expired`), `decided_by`, `decision_note`, `edited_payload` |
 | `report` | M8 | `status` (`draft`, `final`), `doc` JSON |
 | `report_version` | M8 | `version` único por relatório, `doc` congelado, `sha256` |
 | `report_citation`, `report_export` | M8 | evidências citadas por versão (0 = rascunho) e arquivos exportados |
@@ -576,15 +605,19 @@ Regras do spec que este modelo atende:
 > Pesquisas externas não devem enviar automaticamente o conteúdo integral de
 > uma investigação a terceiros.
 
-O provedor de LLM também é terceiro: o contexto enviado a ele deve ser mínimo,
-montado sob demanda e visível ao usuário (Status: planejado (M7)). Nenhuma
-tabela atual registra o que saiu; `agent_message` e `agent_tool_call` são o
-lugar previsto.
+O provedor de LLM também é terceiro. O contexto enviado a ele é montado sob
+demanda, e o que sai fica visível. Antes de começar, a sessão mostra o que vai
+para o provedor e para quem (`EgressPreview.tsx`). Cada pedido que sai da
+máquina vira uma linha de `agent_egress`, gravada pelo Rust antes do envio
+(`src-tauri/src/egress.rs`), e o registro da execução lista essas linhas
+(`RunLog.tsx`; os dois em `src/features/agent/`).
 
-São três barreiras. A primeira será o conjunto de ferramentas do agente
-(Status: planejado (M7)): o modelo só age por funções que montam `Ctx` com ator
-`agent:<run>`. A segunda são os repositórios. A terceira é o banco, que cobre
-só o essencial (fato e hash).
+São três barreiras. A primeira é o conjunto de ferramentas do agente
+(`src/agent/tools/`): o modelo só age por funções que montam `Ctx` com ator
+`agent:<run>`, e cada ferramenta tem uma classe (`src/agent/types.ts`). R0 lê
+a base local, R1 lê a rede, W1 grava linhas pendentes e W2 só pede: uma pessoa
+decide, e a ação roda como `user`. A segunda são os repositórios. A terceira é
+o banco, que cobre o essencial (seção 7).
 
 "Máquina" é `agent:*` ou `tool:*` (`isMachine()` em `src/repo/core.ts`). O ator
 `system` não é máquina: grava com origem `import`, revisão `accepted` e passa
@@ -606,6 +639,17 @@ nas mesmas checagens que `user`.
 | Vincular | `addToInvestigation`, `addEvidenceToInvestigation`, `linkEvidenceEntity` | sim | sim |
 | Desvincular, mudar papel | `removeFromInvestigation`, `removeEvidenceFromInvestigation`, `unlinkEvidenceEntity`, `setMemberRole` | sim | não |
 | Confiabilidade da fonte, configurações | `setSourceReliability`, `setSetting` | sim | não |
+| Etiquetar, remover etiqueta | `addTag`, `removeTag` | sim | não |
+| Propor par de identidade, registrar sinal | `proposeMatch`, `addSignal` | sim | sim, `pending`; sinal no máximo médio, e só na própria proposta ainda aberta |
+| Decidir ou desfazer identidade | `decideMatch`, `undoDecision` | sim | não |
+| Criar, renomear, duplicar, excluir e restaurar canvas; desfazer e refazer | `createCanvas`, `renameCanvas`, `duplicateCanvas`, `deleteCanvas`, `restoreCanvas`, `runSteps` | sim | não |
+| Mudar o canvas por comandos | `runBatch`, `applyAgentCanvas` | sim | sim, com menos operações e limites (seção 5.10) |
+| Posição, vista e filtros do canvas | `saveNodes`, `saveViewport`, `saveFilters` | sim | não; só por comandos |
+| Criar, finalizar, reabrir, excluir, restaurar e exportar relatório | `createReport`, `finalizeReport`, `reopenReport`, `deleteReport`, `restoreReport`, `recordExport` | sim | não |
+| Editar rascunho de relatório | `saveDraft` | sim | só acrescentar sugestões do próprio run, sem imagem do grafo |
+| Decidir pedido do agente | `decideApproval` | sim | não |
+| Começar, continuar e cancelar execução do agente | `createSession`, `createRun`, `reopenRun`, `cancelRun`, `closeOpenCalls` | sim | não |
+| Triagem de resultados de ferramenta | `triageResults` | sim | não |
 
 `evidence` não tem `review_state`; uma máquina edita a evidência que a própria
 execução criou.
@@ -685,15 +729,20 @@ Ações (`AuditAction` em `src/repo/core.ts`) e onde aparecem hoje:
 
 | Ação | Gravada por |
 |---|---|
-| `create` | entidade, atributo, relação, evidência, fonte, citação, nota, investigação, canvas, configuração |
-| `update` | entidade, atributo, relação, evidência, nota, investigação, papel do membro, confiabilidade da fonte, configuração |
+| `create` | entidade, atributo, relação, evidência, fonte, citação, nota, investigação, canvas, nó e ligação desenhada do canvas, etiqueta, julgamento de identidade (com os sinais), sessão e execução do agente, pedido do agente, relatório, exportação de relatório, execução de ferramenta, configuração |
+| `update` | entidade (inclusive `canonical_id`), atributo, relação, evidência, nota, investigação, papel do membro, confiabilidade da fonte, canvas, julgamento de identidade (sinal novo), execução do agente, pedido do agente que expirou, relatório, execução de ferramenta, configuração; e a sessão do agente cujo alvo a `0010` moveu |
 | `promote` | atributo e relação passando a `fact` |
-| `retract` | atributo, relação |
-| `restore` | entidade, atributo, relação, evidência, nota, investigação |
-| `delete` | entidade, evidência, nota, investigação (lógico); atributo, relação, citação (físico, com a linha inteira em `before`) |
-| `review` | entidade, atributo, relação, nota |
-| `link`, `unlink` | membros e evidências da investigação, entidades da evidência e da nota; só quando algo muda |
-| `merge`, `unmerge` | declaradas, ainda sem uso (Status: planejado (M5)) |
+| `retract` | atributo, relação (também pelo canvas) |
+| `restore` | entidade, atributo, relação, evidência, nota, investigação, canvas, relatório; e a base inteira (`tbl = 'database'`), gravada pelo Rust ao restaurar um backup (`src-tauri/src/backup.rs`) |
+| `delete` | entidade, evidência, nota, investigação, canvas, relatório, julgamento de identidade desfeito (lógico); atributo, relação, citação, nó e ligação desenhada do canvas (físico, com a linha inteira em `before`); e as linhas `agent.session.*` de `setting` que a `0010` apagou |
+| `review` | entidade, atributo, relação, nota, pedido do agente, triagem de resultado de ferramenta, julgamento de identidade decidido sem união ou de volta a `pending` |
+| `link`, `unlink` | membros e evidências da investigação, entidades da evidência e da nota, etiquetas, arestas escondidas e grupos do canvas; só quando algo muda |
+| `merge`, `unmerge` | julgamento de identidade: unir e desfazer uma união (seção 10) |
+| `export` | investigação exportada numa pasta, gravada pelo Rust (`src-tauri/src/export.rs`) |
+
+As tabelas de registro do agente (`agent_message`, `agent_step`,
+`agent_tool_call`, `agent_egress`) e as linhas de `tool_result` não têm linha
+própria em `audit_log`.
 
 Formato do conteúdo: em `create`, `after` é a linha inteira (para evidência,
 sem `content_text`). Em `update` e `promote`, `changed()` grava só as colunas
@@ -714,7 +763,8 @@ o ator e o motivo. O custo é que escrita fora dos repositórios não é auditad
 
 ## 9. Busca
 
-Status: implementado (busca FTS e paleta). Página de busca: planejado (M5).
+Status: implementado: busca FTS, paleta e página de busca
+(`src/features/search/`, [interface.md](interface.md), seção 3.6).
 
 Um documento pesquisável por item em `search_doc`, mantido por triggers em cada
 tabela. `search_doc.rowid` é `INTEGER PRIMARY KEY`, portanto estável mesmo
@@ -775,7 +825,7 @@ em partes simples e realçadas para renderizar sem HTML.
 
 ### O que existe hoje
 
-Status: parcial.
+Status: implementado (M5; o pedido do agente, M7).
 
 - Seletores deduplicam por `dedupe_key` (seção 5.3). Pessoas nunca.
 - `findDuplicateCandidates()` em `src/repo/search.ts` sugere grupos para revisão
@@ -789,10 +839,13 @@ Status: parcial.
     `avatar_hash`, `website`, `display_name`), ignorando retratados.
 - O comentário da função é a regra: são sugestões; nome ou username igual
   nunca prova que dois registros são a mesma pessoa.
-- `match_judgement`, `match_signal` e `entity.canonical_id` existem no schema,
-  sem repositório. Os candidatos ainda não consultam julgamentos negativos.
+- `listCandidatePairs()` em `src/repo/matches.ts` junta esses grupos e as
+  propostas abertas em pares, que a aba Duplicatas da Revisão mostra. Saem os
+  pares decididos como diferentes e os registros que já estão no mesmo grupo.
+  Dos grupos, saem também pares de tipos diferentes e contas de plataformas
+  diferentes.
 
-### Tabelas já criadas
+### Tabelas
 
 | Tabela | Colunas principais | Regras |
 |---|---|---|
@@ -802,37 +855,62 @@ Status: parcial.
 Comentário do schema: "Merges are judgements (reversible), never row
 rewrites."
 
-### Plano
+Quem registrou cada sinal não é coluna: sai do histórico (`create` e `update`
+de `match_judgement` em `audit_log`). A tela mostra o sinal de uma máquina como
+relatado, sem verificação, por exemplo "Relatado pelo agente" (`signalName` em
+`src/features/review/identity.ts`). Teste: "names who wrote each signal down,
+from the audit" em `src/repo/matches.test.ts`.
 
-Status: planejado (M5 para a fila de duplicatas e o merge manual reversível;
-pesos e score automáticos entram na correlação avançada, pós-MVP). Decisão
-registrada no ADR-012 de [decisoes.md](decisoes.md).
+### Como funciona
 
-- **Merge só pelo usuário.** O agente ou um motor pode propor
-  (`proposed_by = 'agent:<run>'` ou `engine`); `positive` e `negative` sempre
-  têm `decided_by = 'user'` (trigger da `0003`). Proposta do agente
-  passa por `approval` com `kind = 'merge'`.
-- **Reversível.** Um merge é uma linha `positive` em `match_judgement`. O
-  cluster é calculado por union-find sobre os julgamentos positivos vivos, com
-  os negativos como veto, e o resultado só atualiza o cache
-  `entity.canonical_id`. Nenhum atributo, relação ou citação é reescrito; cada
-  um mantém seu `entity_id` e sua proveniência. Desfazer é preencher
-  `deleted_at` e recalcular. A pesquisa sugere rodar o union-find no Rust;
-  como os repositórios são TypeScript, onde ele roda fica para a
-  implementação. Auditoria com as ações `merge` e `unmerge`.
-- **Negativos persistem** e impedem que o par seja sugerido de novo.
-- **Cadeias.** Antes de aplicar um merge transitivo, checar a coerência do
-  cluster, para que A=B e B=C não juntem A e C sem ninguém ver.
-- **Evidência a favor e contra.** Cada sinal é uma linha de `match_signal` com
-  direção, peso em bits e evidência; a interface mostra todos. Pela fórmula de
-  Fellegi-Sunter, o peso total é o log-odds a priori mais a soma dos pesos, e a
-  probabilidade é 2^M / (1 + 2^M), gravada em `score`.
-- **Níveis.** `verified`: ao menos um sinal forte verificado e confirmação do
-  usuário. `probable`: probabilidade de 0,9 ou mais, sem evidência forte
-  contra. `possible`: entre 0,5 e 0,9, ou só sinais fracos. Rejeitado é um
-  julgamento `negative`. No M5 o usuário escolhe o nível; o cálculo vem depois.
+Decisão registrada no ADR-012 de [decisoes.md](decisoes.md). Tela em
+[interface.md](interface.md), seção 3.5.
 
-Sinais (síntese da pesquisa, [pesquisa/data-model.md](pesquisa/data-model.md)):
+- **Só uma pessoa decide.** `decideMatch` e `undoDecision` recusam máquina, e
+  o banco exige `decided_by = 'user'` em `positive` e `negative` (trigger da
+  `0003`). Uma máquina só propõe (`proposeMatch`, que deixa o par `pending`)
+  e acrescenta sinais à própria proposta aberta (`addSignal`). O agente propõe
+  com `propose_match` e pede uma união com `request_merge`
+  (`src/agent/tools/identity.ts`), só nos níveis `possible` ou `probable`. O
+  pedido vira um `approval` com `kind = 'merge'`; aprovado, a decisão roda
+  como `user`. Se o registro mudou depois do pedido, nada é feito.
+- **Reversível.** Uma união é uma linha `positive` em `match_judgement`. O
+  grupo é o conjunto ligado por julgamentos positivos vivos (`connected`
+  percorre essas ligações; não há union-find). A raiz é o registro mais antigo do grupo, gravada em
+  `entity.canonical_id`; fora de um grupo, `NULL`. Cada mudança de
+  `canonical_id` fica no histórico como `update` da entidade. Nenhum
+  atributo, relação ou citação é reescrito; cada um mantém seu `entity_id` e
+  sua proveniência.
+- **Desfazer** pede um motivo na tela. Desfazer uma união grava `unmerge`. Um
+  par que uma máquina propôs e alguém decidiu volta a `pending`, com a
+  justificativa de quem propôs; os outros são excluídos logicamente
+  (`deleted_at`). Os grupos e
+  `canonical_id` voltam ao que eram.
+- **Coerência.** Uma união que juntaria registros já decididos como
+  diferentes é recusada, e a mensagem nomeia o par. Separar dois registros
+  que outra decisão mantém no mesmo grupo também é recusado.
+- **Negativos persistem** e tiram o par da lista de candidatos.
+- **Evidência a favor e contra.** Cada sinal é uma linha de `match_signal`
+  com direção, peso em bits, descrição obrigatória e evidência opcional; a
+  tela mostra todos. O peso tem teto pela força: forte 8 bits, médio 4,
+  fraco 1, e username é sempre fraco. Uma máquina nunca registra sinal forte.
+  Numa forma simples de Fellegi-Sunter, a soma dos pesos (M) parte de 0
+  (chances iguais) e a probabilidade é 2^M / (1 + 2^M). Ela vai para `score` na decisão, e os
+  sinais calculados ficam congelados ali.
+- **Níveis** (`assess`). `verified`: ao menos um sinal forte a favor e a
+  confirmação da pessoa. `probable`: probabilidade de 0,9 ou mais, algum
+  sinal médio ou forte a favor e nenhum sinal forte contra. `possible`:
+  sempre aberto. A pessoa escolhe entre os níveis permitidos e escreve a
+  justificativa; a tela sugere um. Rejeitar o par é um julgamento `negative`.
+
+Testes em `src/repo/matches.test.ts`, entre eles "machines never decide,
+undo, or record a strong signal", "makes the oldest record the root and
+rewrites no statement", "undoing puts what a machine proposed back up for
+decision" e "holds the written rule of the tiers".
+
+Sinais (síntese da pesquisa, [pesquisa/data-model.md](pesquisa/data-model.md)).
+Os que a comparação calcula sozinha estão em `compareProfiles`
+(`src/repo/matches.ts`):
 
 | Força | Sinal | Armadilha |
 |---|---|---|
@@ -882,19 +960,28 @@ Política:
    As listas fixas (`ENTITY_TYPES`, `STATUSES`, `EVIDENCE_KINDS`,
    `NOTE_KINDS`) estão duplicadas entre o schema e `model.ts` e precisam mudar
    juntas.
-4. **Criptografia (SQLCipher)** é Status: planejado (M9). Hoje o `rusqlite`
-   usa a feature `bundled`, sem cifra, e o banco fica em texto puro no disco.
-   O relatório `pesquisa/desktop-stack.md` recomendava ligar a criptografia
-   desde o primeiro dia, porque migrar depois é trabalhoso. A decisão foi
-   adiar para o M9 (ADR-006 em [decisoes.md](decisoes.md)). Muda o arquivo,
-   não o schema. O plano é converter um banco existente em texto puro para um
-   arquivo novo cifrado com `sqlcipher_export`, uma vez por instalação, no
-   Rust e fora do bridge (que nega `ATTACH`); esse caminho ainda não foi
-   testado. Custo de build citado na pesquisa: no Windows, o OpenSSL embutido
+4. **Criptografia (SQLCipher)** ainda não existe: é o que falta ao M9 (ver
+   [roadmap.md](roadmap.md)). O `rusqlite` usa a feature `bundled`, sem
+   cifra, e o banco fica em texto puro no disco. Até lá, a proteção é a
+   criptografia do disco (BitLocker, FileVault ou LUKS). O relatório
+   `pesquisa/desktop-stack.md` recomendava ligar a criptografia desde o
+   primeiro dia, porque migrar depois é trabalhoso. A decisão foi adiar
+   (ADR-006 em [decisoes.md](decisoes.md)). Muda o arquivo, não o schema. O
+   plano é converter um banco existente em texto puro para um arquivo novo
+   cifrado com `sqlcipher_export`, uma vez por instalação, no Rust e fora do
+   bridge (que nega `ATTACH`); esse caminho ainda não foi testado. Custo de build citado na pesquisa: no Windows, o OpenSSL embutido
    (`bundled-sqlcipher-vendored-openssl`) exige Perl (Strawberry Perl) e o
    `nmake` do MSVC; NASM é opcional. O cofre (`vault/`) continua em texto
    claro mesmo com SQLCipher, e os drivers de teste e de preview seguem sem
    cifra.
+5. **Dado movido por migração fica no histórico.** A `0010` levou o alvo das
+   sessões do agente da chave `agent.session.<id>` de `setting` para
+   `agent_session.canvas_id` e `report_id`. Só passou o id de um canvas ou
+   relatório que existe e é da investigação da sessão; o resto saiu com a
+   linha. Cada sessão movida e cada linha apagada ganhou uma linha em
+   `audit_log`, com ator `system` e o motivo "Migração 0010: o alvo da sessão
+   passou para a própria sessão". Testes em
+   `src/repo/migration-0010.test.ts`.
 
 ## 12. Onde o schema difere da pesquisa
 
@@ -913,14 +1000,14 @@ append-only. A estrutura geral foi seguida. As diferenças:
 | Auditoria | triggers genéricos com snapshot | repositório grava na mesma transação | Só o repositório sabe ator e motivo. Custo: escrita fora dele não é auditada |
 | Busca | `statement_fts` e `handle_fts` | `search_doc` para todos os tipos, com `search_fts` e `search_tri` | Um índice para tudo, com `rowid` inteiro estável e a coluna `keys` |
 | Resolver | `judgement` com `no_judgement`; `citation_id` no sinal | `pending` no lugar de `no_judgement`; `rationale`, `proposed_by`, `decided_by`; `evidence_id` no sinal | Registra quem propôs e quem decidiu, o que a regra de aprovação exige |
-| `canonical_id` | `NOT NULL` | anulável, ainda não usado | Só passa a importar com o merge (M5) |
-| Cache de propriedades | `props_cache` e `caption` em `entity` | `label`, `summary`, `data` | Se o canvas (M3) ficar lento montando nós a partir de atributos, um cache entra por migração |
+| `canonical_id` | `NOT NULL` | anulável: raiz do grupo de identidade, `NULL` fora de um grupo | Um registro sem união não precisa apontar para si mesmo; a coluna só muda quando um grupo muda (seção 10) |
+| Cache de propriedades | `props_cache` e `caption` em `entity` | `label`, `summary`, `data` | O canvas (M3) foi feito sem cache. Se ficar lento montando nós a partir de atributos, um cache entra por migração |
 | Campos de afirmação | `original_value`, `lang`, `first_seen`, `last_seen` | ausentes; há `valid_from` e `valid_to` | Entram por migração se a correlação avançada precisar |
 | Hipóteses (ACH) | tabelas `hypothesis` e `hypothesis_statement(stance)` | `note.kind = 'hypothesis'` com `hypothesis_state` e citações com `stance` | Cobre hipóteses com evidência a favor e contra. Ligar hipótese a afirmações específicas pede tabela nova no futuro |
 | Escopo | fatos globais; hipóteses e inferências presas à investigação até a promoção | `investigation_id` livre, sem regra | A regra pode entrar no repositório sem mudar o schema |
-| Canvas | `canvas_edge`, `canvas_annotation`, coluna `z` | `canvas_hidden_relation`, nó `text`, sem `z` | Guardar só as arestas ocultas basta, porque a aresta é derivada da relação. O resto fica para o M3 decidir |
+| Canvas | `canvas_edge`, `canvas_annotation`, coluna `z` | `canvas_hidden_relation` e nó `text`; a `0004` acrescentou `z` e `canvas_annotation`; sem `canvas_edge` | Guardar só as arestas ocultas basta, porque a aresta é derivada da relação |
 
 Duas decisões deste modelo contrariam `pesquisa/desktop-stack.md`: o bridge de
-SQL vigiado no lugar de comandos tipados (seção 1) e o SQLCipher adiado para o
-M9 (seção 11). As decisões gerais do projeto, inclusive onde contrariam outros
+SQL vigiado no lugar de comandos tipados (seção 1) e o SQLCipher adiado
+(seção 11). As decisões gerais do projeto, inclusive onde contrariam outros
 relatórios, estão em [decisoes.md](decisoes.md).
