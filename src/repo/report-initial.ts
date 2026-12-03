@@ -345,7 +345,7 @@ function scopeSection(base: Base): BlockNode[] {
   const collected = total === 1 ? "coletada" : "coletadas";
   const period = !from || !to ? "" : from === to ? `, ${collected} em ${from}` : `, coletadas de ${from} a ${to}`;
   const runs = base.runs.map((r) => {
-    const tool = r.tool === "wmn" ? "verificador de nomes de usuário (WhatsMyName)" : r.tool;
+    const tool = r.tool === "wmn" ? "busca de nome de usuário" : r.tool;
     return `${tool}, ${r.total} ${r.total === 1 ? "execução" : "execuções"}`;
   });
   return [
@@ -524,7 +524,7 @@ function wmnItems(base: Base): InlineNode[][] {
     const links = base.links.filter((l) => l.stance === "supports" && (statements.includes(l.target_id) || l.target_id === id));
     const unique = [...new Map(links.map((l) => [l.evidence_id, l])).values()];
     return [
-      text(`Conta ${entityName(account)}: a única base é o WhatsMyName. É uma pista a verificar, não um fato.`),
+      text(`Conta ${entityName(account)}: a única base é a busca de nome de usuário. É uma pista a verificar, não um fato.`),
       ...spaced(unique.map((l) => citation(l))),
     ];
   });
@@ -551,7 +551,7 @@ function unconfirmedSection(base: Base): BlockNode[] {
       "Itens ainda não revisados",
       pending.map((s) => sentence(base, s)),
     ),
-    ...group("Contas achadas só pelo WhatsMyName", wmnItems(base)),
+    ...group("Contas achadas só pela busca de nome de usuário", wmnItems(base)),
   ];
 }
 

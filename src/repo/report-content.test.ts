@@ -201,7 +201,7 @@ describe("validator: what it warns about", () => {
       identities: [para(words("Conta"), cites(capture.id, { table: "relation", id: owns.id }))],
     };
     expect((await issues(sections)).map((i) => i.message)).toEqual([
-      'A conta "ana@exemplo (GitHub)" só tem o WhatsMyName como base; deixe em "Pontos não confirmados"',
+      'A conta "ana@exemplo (GitHub)" só tem a busca de nome de usuário como base; deixe em "Pontos não confirmados"',
     ]);
   });
 });
@@ -400,7 +400,7 @@ describe("first document", () => {
     const scope = textOf(doc, "scope");
     expect(scope).toContain("Finalidade: Checar um perfil");
     expect(scope).toContain("1 evidência na investigação, coletada em 30/11/2026 10:00 UTC.");
-    expect(scope).toContain("WhatsMyName), 1 execução");
+    expect(scope).toContain("busca de nome de usuário, 1 execução");
     expect(textOf(doc, "summary")).toContain("sobre Ana");
     expect(doc.content.content.find((s) => s.attrs.key === "profile")!.content).toEqual([
       { type: "entityCard", attrs: { entityId: f.ana.id, fields: ["location"] } },
@@ -485,14 +485,14 @@ describe("first document", () => {
     await wmnAccount();
     const doc = await build();
     expect(textOf(doc, "identities")).toBe("Nada a relatar.");
-    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo: a única base é o WhatsMyName.");
+    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo: a única base é a busca de nome de usuário.");
     expect((await resolve(doc)).attributions).toEqual([WMN_ATTRIBUTION]);
   });
 
   it("names a WhatsMyName-only account with its platform in the first draft", async () => {
     await wmnAccount("github");
     const doc = await build();
-    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo (GitHub): a única base é o WhatsMyName.");
+    expect(textOf(doc, "unconfirmed")).toContain("Conta ana@exemplo (GitHub): a única base é a busca de nome de usuário.");
   });
 
   it("shows identity comparisons with the signals for and against", async () => {

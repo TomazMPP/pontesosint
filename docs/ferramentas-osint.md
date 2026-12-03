@@ -363,9 +363,9 @@ Status: comandos, repositório, tela e ferramenta do agente implementados. A tel
 
 ### 3.11 Atribuição CC BY-SA
 
-Status: implementado no app ("Sobre" e página Ferramentas) e nos relatórios (`src/domain/report/attribution.ts`). A montagem do relatório (`src/repo/report-resolve.ts`) junta as execuções WMN que ele alcança: a que coletou uma evidência citada ou uma evidência de que ela deriva, a que tem um resultado apontando para ela (as duas em `wmnEvidenceRuns`), e a que escreveu uma linha que o relatório mostra. Lê o `overridesSha` delas (`wmnOverrides`) e monta a linha com `wmnAttribution`. Os valores ficam em `src/domain/wmn-dataset.ts` e, para os overrides, em `WMN_OVERRIDES`; testes os comparam com os arquivos fixados.
+Status: implementado no app ("Sobre") e nos relatórios (`src/domain/report/attribution.ts`). A montagem do relatório (`src/repo/report-resolve.ts`) junta as execuções WMN que ele alcança: a que coletou uma evidência citada ou uma evidência de que ela deriva, a que tem um resultado apontando para ela (as duas em `wmnEvidenceRuns`), e a que escreveu uma linha que o relatório mostra. Lê o `overridesSha` delas (`wmnOverrides`) e monta a linha com `wmnAttribution`. Os valores ficam em `src/domain/wmn-dataset.ts` e, para os overrides, em `WMN_OVERRIDES`; testes os comparam com os arquivos fixados.
 
-**Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) na página Ferramentas, junto dos resultados e antes de confirmar uma busca.
+**Onde aparece:** (1) na seção "Sobre" das Configurações; (2) em todo relatório (M8) que usar resultados do WMN; (3) no `README.md` que acompanha os arquivos em `src-tauri/resources/wmn/`. A licença pede a atribuição num lugar razoável para o meio (Seção 3(a)(2)), não ao lado de cada resultado. Por isso a página Ferramentas, a confirmação da busca e os títulos em Revisão dizem só "busca de nome de usuário".
 
 **O que a licença exige.** CC BY-SA 4.0, Seção 3(a)(1), ao compartilhar o material (inclusive modificado):
 
@@ -387,25 +387,27 @@ Creative Commons, PO Box 1866, Mountain View, CA 94042, USA.
 
 O dataset não traz aviso de isenção de garantias. Incluímos um mesmo assim, por precaução.
 
-Conteúdo de "Sobre" (implementado; a ordem na tela é outra, e os endereços são texto para selecionar, não links):
+Conteúdo de "Sobre" (implementado em `WmnAttribution`; os endereços são texto para selecionar, não links). À vista fica uma frase; o resto abre em "Fonte, autores e licença":
 
 ```text
-WhatsMyName: dados usados pelo verificador de nomes de usuário.
+Créditos
+A busca de nome de usuário parte da lista de sites do WhatsMyName
+(Copyright (C) 2015-2026 Micah Hoffman), usada sob CC BY-SA 4.0, sem
+alterações no arquivo e sem garantias.
+
 Fonte: https://github.com/WebBreacher/WhatsMyName
-Versão: dataset final, commit abcb19d (projeto arquivado em 2026-11-09).
-SHA-256: a8b8385bee4b4c79f1fcdd458749ec89ba9d8dab94230353d09020b90b436324
+Versão: dataset final, commit abcb19d, SHA-256 a8b8385bee4b4c79f1fcdd458749ec89ba9d8dab94230353d09020b90b436324
+Autores: [array "authors" do dataset, sem alteração]
+Modificações: nenhuma no arquivo original. wmn-overrides.json, também sob
+CC BY-SA 4.0, lista os 34 sites que este app não consulta e por quê.
+Licença: CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/.
+Dados fornecidos sem garantias (Seção 5 da licença).
 
 Copyright (C) 2015-2026 Micah Hoffman
 This work is licensed under the Creative Commons Attribution-ShareAlike
 4.0 International License. To view a copy of this license, visit
 http://creativecommons.org/licenses/by-sa/4.0/ or send a letter to
 Creative Commons, PO Box 1866, Mountain View, CA 94042, USA.
-
-Autores: [array "authors" do dataset, sem alteração]
-Modificações: nenhuma no arquivo original. wmn-overrides.json, também sob
-CC BY-SA 4.0, lista os 34 sites que este app não consulta e por quê.
-Dados fornecidos sem garantias (Seção 5 da licença). Segundo o próprio
-projeto, os dados "will get less accurate over time".
 ```
 
 Texto dos relatórios (implementado em `wmnAttribution`; as linhas de `license` vêm do dataset, sem alteração):

@@ -92,7 +92,7 @@ const usernameScan = agentTool({
       title: "Busca de nome de usuário em centenas de sites",
       why: "class",
       critical: true,
-      egress: { recipient: "Sites da lista do WhatsMyName", payload: username },
+      egress: { recipient: "Sites consultados pela busca de nome de usuário", payload: username },
     };
   },
   async run({ username }, ctx) {

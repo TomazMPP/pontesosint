@@ -179,7 +179,7 @@ async function checkIdentities(db: SqlDriver, scope: Scope, doc: ReportDoc) {
   for (const id of await wmnOnlyAccounts(db, ids)) {
     const account = scope.data.entity.get(id);
     const label = account ? entityName(account) : id;
-    const message = `A conta "${label}" só tem o WhatsMyName como base; deixe em "${SECTION_LABEL.unconfirmed}"`;
+    const message = `A conta "${label}" só tem a busca de nome de usuário como base; deixe em "${SECTION_LABEL.unconfirmed}"`;
     add(scope, "warning", "wmn_only_account", message);
   }
 }

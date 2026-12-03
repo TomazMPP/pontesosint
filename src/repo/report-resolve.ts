@@ -477,7 +477,7 @@ function source(scope: Scope, evidenceId: string, n: number, wmn: ReadonlySet<st
   add("Integridade", ev.sha256 ? `SHA-256 ${ev.sha256} (cópia no cofre)` : "sem hash");
   const cited = citedStatements(scope, evidenceId);
   if (cited.length > 0) fields.push({ label: "Afirmações", value: cited });
-  if (wmn.has(evidenceId)) add("Dataset", "WhatsMyName (ver Atribuições): pista a verificar, não fato");
+  if (wmn.has(evidenceId)) add("Dataset", "lista de sites da busca de nome de usuário (ver Atribuições): pista a verificar, não fato");
   return {
     n,
     evidenceId,

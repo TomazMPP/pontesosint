@@ -6,7 +6,6 @@ import type { WmnInfo } from "@/lib/ipc";
 import type { Investigation } from "@/domain/model";
 import { quantity } from "./results";
 import { categoriesText, leftOutText, sitesInScope, toRun, type SearchDraft } from "./scope";
-import { WmnCredit } from "./WmnAttribution";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -60,7 +59,6 @@ export function SearchScope({
             por site e não contorna bloqueios. Dura até 15 minutos e pode ser cancelada.
           </Row>
         </dl>
-        <WmnCredit className="mt-3" />
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" onClick={onBack} disabled={pending}>

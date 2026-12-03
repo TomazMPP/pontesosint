@@ -533,7 +533,7 @@ export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
 };
 
 /** Who wrote a row, for people to read. */
-const TOOL_LABEL: Record<string, string> = { wmn: "WhatsMyName" };
+const TOOL_LABEL: Record<string, string> = { wmn: "Busca de nome de usuário" };
 
 export const toolLabel = (tool: string) => TOOL_LABEL[tool] ?? tool;
 

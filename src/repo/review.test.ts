@@ -52,7 +52,7 @@ describe("listPending", () => {
     await person(tool, "Ana");
     expect(await listPending(db)).toMatchObject([{ title: "username", date: now }]);
     await db.execute("UPDATE tool_run SET tool = 'wmn', input = ?", [JSON.stringify({ username: "anadev" })]);
-    expect(await listPending(db)).toMatchObject([{ title: "WhatsMyName: anadev" }]);
+    expect(await listPending(db)).toMatchObject([{ title: "Busca de nome de usuário: anadev" }]);
   });
 
   it("describes each kind of item, its reasoning and its citations", async () => {

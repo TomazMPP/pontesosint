@@ -756,7 +756,9 @@ Regras de conteúdo:
 - Cada "found" é uma alegação (`claim`) sobre uma conta, nunca uma
   identidade.
 - Conta cuja única base é o WhatsMyName fica em "Pontos não confirmados". Se
-  aparecer em "Identidades", o validador avisa.
+  aparecer em "Identidades", o validador avisa. O texto do relatório e o aviso
+  dizem "busca de nome de usuário"; o nome do dataset fica só em
+  "Atribuições".
 - Se código que só lê o arquivo conta como "adaptação" na licença é
   interpretação não verificada. Atribuímos assim mesmo, porque relatórios
   podem sair da máquina.

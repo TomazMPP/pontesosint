@@ -19,7 +19,6 @@ import { ResultsTable } from "./ResultsTable";
 import { useScan } from "./scan";
 import { ScanStrip } from "./ScanStrip";
 import { categoriesText } from "./scope";
-import { WmnCredit } from "./WmnAttribution";
 
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -149,7 +148,6 @@ export function RunView({ id }: { id: string }) {
           </p>
         )}
         <RunResults run={run} />
-        <WmnCredit className="px-6 py-4" />
       </PageBody>
     </Page>
   );

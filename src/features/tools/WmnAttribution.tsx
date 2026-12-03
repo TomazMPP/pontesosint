@@ -1,7 +1,11 @@
-/** Attribution of the WhatsMyName dataset. Addresses are text to select, not links. */
+/**
+ * Attribution of the WhatsMyName dataset, once, in "Sobre". CC BY-SA 4.0 asks
+ * for it in a reasonable place, not beside every result. Addresses are text to
+ * select, not links.
+ */
 import type { ReactNode } from "react";
 import { WMN_DATASET as D } from "@/domain/wmn-dataset";
-import { cn } from "@/lib/utils";
+import { Disclosure } from "@/features/agent/bits";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -16,52 +20,39 @@ function Address({ children }: { children: string }) {
   return <span className="font-mono text-xs break-all">{children}</span>;
 }
 
-/** Full notice, for "Sobre". */
 export function WmnAttribution() {
   return (
     <div className="selectable mt-5 text-sm">
-      <h4 className="font-medium">WhatsMyName</h4>
+      <h4 className="font-medium">Créditos</h4>
       <p className="mt-0.5 text-muted-foreground">
-        Dados usados na busca por nome de usuário. Dataset final, commit {D.commit.slice(0, 7)}; o projeto foi arquivado em{" "}
-        {D.archivedOn}.
+        A busca de nome de usuário parte da lista de sites do WhatsMyName ({D.license[0]}), usada sob {D.licenseName}, sem
+        alterações no arquivo e sem garantias.
       </p>
-      <dl className="mt-2 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 sm:grid-cols-[140px_minmax(0,1fr)]">
-        <Row label="Fonte">
-          <Address>{D.url}</Address>
-        </Row>
-        <Row label="SHA-256">
-          <Address>{D.sha256}</Address>
-        </Row>
-        <Row label="Licença">
-          {D.licenseName}: <Address>{D.licenseUrl}</Address>
-        </Row>
-        <Row label="Autores">{D.authors.join(", ")}</Row>
-        <Row label="Modificações">
-          Nenhuma no arquivo original. <span className="font-mono text-xs">wmn-overrides.json</span>, também sob{" "}
-          {D.licenseName}, lista os {D.overriddenSites} sites que este app não consulta e por quê.
-        </Row>
-        <Row label="Garantias">
-          Dados fornecidos sem garantias (Seção 5 da licença). Segundo o próprio projeto, os dados{" "}
-          <q lang="en">will get less accurate over time</q>.
-        </Row>
-      </dl>
-      <p lang="en" className="mt-3 text-xs text-muted-foreground">
-        {D.license.map((line) => (
-          <span key={line} className="block">
-            {line}
-          </span>
-        ))}
-      </p>
+      <Disclosure summary="Fonte, autores e licença" className="mt-1">
+        <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[120px_minmax(0,1fr)]">
+          <Row label="Fonte">
+            <Address>{D.url}</Address>
+          </Row>
+          <Row label="Versão">
+            Dataset final, commit <Address>{D.commit.slice(0, 7)}</Address>, SHA-256 <Address>{D.sha256}</Address>
+          </Row>
+          <Row label="Autores">{D.authors.join(", ")}</Row>
+          <Row label="Modificações">
+            Nenhuma no arquivo original. <span className="font-mono text-xs">wmn-overrides.json</span>, também sob{" "}
+            {D.licenseName}, lista os {D.overriddenSites} sites que este app não consulta e por quê.
+          </Row>
+          <Row label="Licença">
+            {D.licenseName}: <Address>{D.licenseUrl}</Address>. Dados fornecidos sem garantias (Seção 5 da licença).
+          </Row>
+        </dl>
+        <p lang="en" className="text-xs text-muted-foreground">
+          {D.license.map((line) => (
+            <span key={line} className="block">
+              {line}
+            </span>
+          ))}
+        </p>
+      </Disclosure>
     </div>
-  );
-}
-
-/** One line to keep beside the results. */
-export function WmnCredit({ className }: { className?: string }) {
-  return (
-    <p className={cn("selectable text-xs break-words text-faint-foreground", className)}>
-      Dados: WhatsMyName ({D.url}), dataset final de {D.archivedOn}. {D.license[0]}, {D.licenseName} ({D.licenseUrl}), sem
-      alterações no arquivo. Ele está arquivado e perde precisão com o tempo.
-    </p>
   );
 }

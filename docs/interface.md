@@ -939,8 +939,8 @@ conferido em navegador nem com uma busca real. Os detalhes do checador estão em
    decide se inclui sites adultos (fora por padrão) e, se há investigação
    ativa, se guarda a busca nela.
 2. "Continuar" mostra o alcance antes de qualquer pedido: até quantos sites
-   recebem o nome, o que fica fora e por quê, o user-agent, a data do dataset
-   e a atribuição. Só "Buscar em até N sites" começa. O foco cai no resumo, não
+   recebem o nome, o que fica fora e por quê e o user-agent. A atribuição do
+   dataset fica em Configurações, Sobre. Só "Buscar em até N sites" começa. O foco cai no resumo, não
    no botão, para um Enter ainda pressionado não confirmar.
 3. O checador roda em Rust com user-agent fixo e honesto, limites por host e
    sem contornar bloqueio. Regra do escopo:
@@ -982,10 +982,10 @@ As contas que uma busca propõe também aparecem em Revisão, Pendentes (seção
 
 Pelo agente (M7): `username_scan` sempre espera aprovação (`external_scan`,
 crítica, com o diálogo nativo), porque cada pedido revela o nome a um
-terceiro. O cartão diz que o nome vai aos sites da lista do WhatsMyName.
-Aprovada, a busca abre a execução como a tela, com o mesmo registro, e
-devolve ao modelo as contagens e os perfis encontrados, marcados como
-conteúdo de fora. Parar a sessão cancela a busca. Cada pedido a um site
+terceiro. O cartão diz que o nome vai aos "Sites consultados pela busca de
+nome de usuário". Aprovada, a busca abre a execução como a tela, com o mesmo
+registro, e devolve ao modelo as contagens e os perfis encontrados, marcados
+como conteúdo de fora. Parar a sessão cancela a busca. Cada pedido a um site
 grava uma linha `username` em `agent_egress` antes de sair; se o registro
 recusa, o pedido não sai. A resposta (status e bytes) entra na mesma linha
 depois, uma vez só. A busca inteira conta como uma chamada de rede da sessão,

@@ -333,7 +333,7 @@ export async function seedDemo(db: SqlDriver): Promise<void> {
   const scan = await createEvidence(user, {
     kind: "tool_output",
     title: "Busca de nome de usuário (exemplo)",
-    tool: "whatsmyname",
+    tool: "busca de nome de usuário",
     contentText: scanText,
     sha256: await sha256(scanText),
     entityIds: [gh.id, masto.id],
