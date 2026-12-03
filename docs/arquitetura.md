@@ -503,9 +503,12 @@ Status: implementado. Toda rede sai do Rust; o webview manda só o pedido.
   o site pede (429, ou 503 com `Retry-After`), vira uma linha
   `kind = 'username'` em `agent_egress`, com o corpo exato no cofre, antes
   de sair. Se o registro recusar (execução cancelada ou encerrada), a
-  requisição não sai. Cancelar a execução do agente para a busca, e a busca
-  conta como envio em andamento para `backup_restore`. A busca aberta em
-  Ferramentas não grava em `agent_egress`: o registro dela é o `tool_run`.
+  requisição não sai. Se a busca parar com uma requisição no ar (cancelada
+  ou no limite de tempo), a linha recebe o que chegou até ali; sem status,
+  fica como pedido sem resposta. Cancelar a execução do agente para a busca,
+  e a busca conta como envio em andamento para `backup_restore`. A busca
+  aberta em Ferramentas não grava em `agent_egress`: o registro dela é o
+  `tool_run`.
 - `backup_restore` recusa enquanto o agente trabalha: uma requisição em
   andamento ou uma execução `running` no banco. Confere antes dos diálogos e
   de novo quando o backup já foi preparado (cópia e migração do banco, arquivos

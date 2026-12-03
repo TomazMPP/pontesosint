@@ -509,16 +509,34 @@ struct Logged<'a> {
     call: ToolCall<'a>,
 }
 
-impl Logged<'_> {
-    fn record(self, p: &Planned) -> AppResult<String> {
-        self.egress.record(&Outgoing {
+impl<'a> Logged<'a> {
+    fn record(self, p: &Planned) -> AppResult<Sent<'a>> {
+        let egress_id = self.egress.record(&Outgoing {
             run_id: self.call.run_id,
             tool_call_id: Some(self.call.id),
             kind: Kind::Username,
             method: p.method(),
             url: &p.url,
             body: p.body.as_deref().unwrap_or_default().as_bytes(),
-        })
+        })?;
+        Ok(Sent { log: self, egress_id, got: Received::default() })
+    }
+}
+
+/// A logged request. Its answer is written however the request ends: a request
+/// the scan drops when it stops says it got no answer, instead of waiting for
+/// one forever.
+struct Sent<'a> {
+    log: Logged<'a>,
+    egress_id: String,
+    got: Received,
+}
+
+impl Drop for Sent<'_> {
+    fn drop(&mut self) {
+        // The row already says the request left. Failing to add the answer
+        // loses only its status and size: the observation keeps both.
+        let _ = self.log.egress.answered(&self.egress_id, &self.got);
     }
 }
 
@@ -567,17 +585,13 @@ async fn ask(client: &reqwest::Client, p: &Planned, got: &mut Received) -> Answe
 async fn fetch(client: &reqwest::Client, p: &Planned, log: Option<Logged<'_>>) -> Result<Fetched, &'static str> {
     let mut waited = false;
     loop {
-        let logged = match log {
-            Some(l) => Some((l, l.record(p).map_err(|_| "cancelled")?)),
+        let mut sent = match log {
+            Some(l) => Some(l.record(p).map_err(|_| "cancelled")?),
             None => None,
         };
-        let mut got = Received::default();
-        let answer = ask(client, p, &mut got).await;
-        if let Some((l, egress_id)) = &logged {
-            // The row already says the request left. Failing to add the answer
-            // loses only its status and size: the observation keeps both.
-            let _ = l.egress.answered(egress_id, &got);
-        }
+        let mut unlogged = Received::default();
+        let answer = ask(client, p, sent.as_mut().map_or(&mut unlogged, |s| &mut s.got)).await;
+        drop(sent);
         match answer {
             Answer::Done(f) => return Ok(f),
             Answer::Busy { wait: Some(w), .. } if !waited && w <= MAX_RETRY_WAIT => {
@@ -1201,6 +1215,30 @@ mod tests {
         let connected = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
         assert!(connected.is_err(), "nothing reached the site");
         assert_eq!(home.count("SELECT count(*) FROM agent_egress"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_request_the_scan_drops_is_logged_as_unanswered() {
+        let home = agent_home();
+        let egress = home.egress();
+        let log = Logged { egress: &egress, call: ToolCall { run_id: "run", id: "scan" } };
+        // The site takes the request and never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/u/ana", listener.local_addr().unwrap())).unwrap();
+        let site_side = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            sleep(Duration::from_secs(5)).await;
+            drop(socket);
+        });
+        let p = planned(url, site(serde_json::json!({})));
+        // A scan that stops drops the requests still in flight, like this.
+        let dropped = tokio::time::timeout(Duration::from_millis(300), fetch(&client().unwrap(), &p, Some(log))).await;
+        assert!(dropped.is_err(), "the site never answered");
+        site_side.abort();
+
+        let rows = home.egress_rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].status, rows[0].bytes_in), (None, Some(0)), "the row says no answer came");
     }
 
     #[tokio::test]
