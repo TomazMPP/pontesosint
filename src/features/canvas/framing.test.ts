@@ -82,6 +82,15 @@ describe("placed", () => {
     expect(placed(placesOf(data, ["c"]), after)).toBe(true);
   });
 
+  it("does not wait for a hidden node, which is never measured and never framed", () => {
+    // In a collapsed group, or out by the filters.
+    const lookup = new Map([
+      ["a", stored(10, 20)],
+      ["b", stored(0, 0, { measured: {}, hidden: true })],
+    ]);
+    expect(placed(places, lookup)).toBe(true);
+  });
+
   it("does not hold for nothing", () => {
     expect(placed([], new Map())).toBe(false);
   });

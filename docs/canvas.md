@@ -543,7 +543,8 @@ em `src/features/canvas/`. O `focus` do agente usa o enquadramento de "Arrumar"
 novo, enquadra quando cada nó está no store do React Flow, no lugar do canvas que a
 base dá e já medido (`placed` em `src/features/canvas/framing.ts`, com teste). O
 lugar soma o do grupo: o layout move o grupo, e o que está dentro vai junto sem
-mudar a posição própria. Passados 2 s,
+mudar a posição própria. Um nó escondido (num grupo recolhido ou pelos filtros)
+nunca é medido nem enquadrado, e a espera não conta com ele. Passados 2 s,
 enquadra o que houver. Esse enquadramento não foi visto no navegador nem no
 WebView. As ferramentas `canvas_read` e `canvas_apply` estão em
 `src/agent/tools/canvas.ts`, na tarefa "Organizar canvas" ([`agente.md`](agente.md),

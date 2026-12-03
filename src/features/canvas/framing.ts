@@ -11,6 +11,7 @@ export interface Place {
 
 /** A node as React Flow's store holds it, as far as framing cares. */
 export interface Placed {
+  hidden?: boolean;
   measured?: { width?: number; height?: number };
   internals: { positionAbsolute: XYPosition };
 }
@@ -39,7 +40,8 @@ export function placesOf(nodes: readonly Spot[], ids: readonly string[]): Place[
 /**
  * Whether React Flow shows every node where the data puts it, measured.
  * fitView leaves out a node it has not measured, and frames a moved one at
- * its old place until the new data reaches the store.
+ * its old place until the new data reaches the store. A hidden node is
+ * never measured and fitView leaves it out, so nothing waits for it.
  */
 export function placed(places: readonly Place[], lookup: ReadonlyMap<string, Placed>): boolean {
   return (
@@ -47,6 +49,7 @@ export function placed(places: readonly Place[], lookup: ReadonlyMap<string, Pla
     places.every((p) => {
       const node = lookup.get(p.id);
       if (!node) return false;
+      if (node.hidden) return true;
       const at = node.internals.positionAbsolute;
       return (
         Math.abs(at.x - p.x) <= TOLERANCE &&
