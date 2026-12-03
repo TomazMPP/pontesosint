@@ -550,9 +550,9 @@ redesenhadas sem motivo.
 |---|---|---|
 | `tool_run` | M6 | `tool`, `tool_version`, `dataset_sha` (versão do conjunto de dados, como o do WhatsMyName), `input` JSON, `status` (`queued`, `running`, `completed`, `failed`, `cancelled`), `initiated_by`, `stats` JSON |
 | `tool_result` | M6 | `site`, `category`, `url`, `outcome` (`found`, `not_found`, `conflicting`, `partial`, `blocked`, `rate_limited`, `error`, `skipped`), `http_status`, `body_sha256`, `evidence_id`, `triage` (`new`, `accepted`, `dismissed`), `entity_id` |
-| `agent_session` | M7 | `investigation_id`, `provider`, `model` |
+| `agent_session` | M7 | `investigation_id`, `provider`, `model`, `canvas_id` e `report_id` (o alvo que a pessoa escolheu; FK sem ação no `DELETE`, gravados só com a sessão; migração `0010`) |
 | `agent_message` | M7 | `seq` único por sessão, `role` (`user`, `assistant`, `tool`), `content` JSON em blocos neutros de provedor |
-| `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto), `task`, `plan`, `budget`, `network_calls`, `cost_micro_usd` |
+| `agent_run` | M7 | `status` (inclui `waiting_approval` e `limit_reached`; no máximo uma execução aberta por sessão, índice `agent_run_one_open`), `steps`, `input_tokens`, `output_tokens`, `tainted` (conteúdo não confiável entrou no contexto; herdado da sessão e permanente), `task`, `plan`, `budget`, `network_calls`, `cost_micro_usd` |
 | `agent_step` | M7 | um pedido ao provedor por linha: `stop_reason`, tokens, custo, `egress_id` |
 | `agent_egress` | M7 | tudo o que sai da máquina, com o SHA-256 do corpo; só o Rust escreve |
 | `agent_tool_call` | M7 | `permission` (`read`, `write`, `destructive`, `network`, `sensitive`), `status` (inclui `denied`, `awaiting_approval`), `tainted`, `approval_id` |
@@ -627,6 +627,10 @@ Status: implementado. A `0002` trocou os triggers `*_agent_no_fact_*` da
 | `canvas_version_guard` | `canvas` | `version` que não seja a anterior mais um |
 | `report_version_immutable`, `report_final_frozen`, `report_machine_no_status_ins`, `_upd` | `report_version`, `report` | mudar versão salva ou conteúdo final; máquina finalizar ou reabrir |
 | `agent_egress_append_only` | `agent_egress` | mudar o que foi enviado; preencher a resposta mais de uma vez |
+| `agent_run_one_open` (índice único parcial, `0009`) | `agent_run` | uma segunda execução `running` ou `waiting_approval` na mesma sessão |
+| `agent_run_taint_stays` (`0009`) | `agent_run` | mudar `tainted`, exceto de 0 para 1 |
+| `agent_run_taint_inherited` (`0010`) | `agent_run` | `INSERT` com `tainted` diferente de 1 quando a sessão já tem uma execução marcada |
+| `agent_session_target_immutable` (`0010`) | `agent_session` | mudar `canvas_id` ou `report_id` depois do `INSERT` |
 
 Cobertura de testes:
 
@@ -641,7 +645,10 @@ Cobertura de testes:
   time immutable" em `guards.test.ts` (o primeiro também no teste do Rust);
 - decisões de identidade, aprovações, versão do canvas, relatórios, registro de
   saída e `tool_result`: `src/repo/schema-guards.test.ts`; a recusa do bridge em
-  `agent_egress` está em `src-tauri/src/db.rs`.
+  `agent_egress` está em `src-tauri/src/db.rs`;
+- regras do agente: `src/repo/migration-0009.test.ts`,
+  `src/repo/migration-0010.test.ts` e `src/repo/agent.test.ts` (as duas da
+  `0009` também em `src-tauri/src/db.rs`).
 
 O que fica fora do banco (verificado):
 
@@ -849,7 +856,8 @@ PETS 2011).
 Status: implementado.
 
 - `MIGRATIONS` em `src-tauri/src/db.rs` é a lista ordenada de pares (nome,
-  SQL), com o SQL embutido no binário por `include_str!`. Hoje `0001_init` e `0002_machine_no_fact`.
+  SQL), com o SQL embutido no binário por `include_str!`. Hoje vai de
+  `0001_init` a `0010_agent_session_rules`.
 - `Db::migrate()` cria `_migrations` (`name` PK, `applied_at`) e aplica cada
   migração pendente em uma transação própria, gravando o nome. Roda na
   inicialização (`src-tauri/src/lib.rs`). O teste `migrations_apply_once`

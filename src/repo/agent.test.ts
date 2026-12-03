@@ -4,13 +4,14 @@ import { MemoryDriver } from "@/lib/db/testing";
 import {
   appendMessage,
   cancelRun,
+  closedCaseOfRun,
   closeRun,
   createRun,
   createSession,
   DEFAULT_BUDGET,
   failInterruptedRuns,
   finishToolCall,
-  getSessionTarget,
+  getSession,
   getToolCall,
   listEgress,
   listMessages,
@@ -21,11 +22,22 @@ import {
   setPlan,
   startToolCall,
   taintRun,
+  targetOfSession,
   type AgentSession,
 } from "./agent";
 import { createCanvas } from "./canvas";
-import { commit, ConflictError, insertStmt, newId, PermissionError, type Ctx } from "./core";
-import { createInvestigation } from "./investigations";
+import {
+  commit,
+  ConflictError,
+  humanizeDbError,
+  insertStmt,
+  newId,
+  NotFoundError,
+  PermissionError,
+  updateStmt,
+  type Ctx,
+} from "./core";
+import { createInvestigation, deleteInvestigation, updateInvestigation } from "./investigations";
 import { createReport, deleteReport } from "./reports";
 
 let db: MemoryDriver;
@@ -78,8 +90,22 @@ describe("sessions", () => {
     const base = { investigationId: inv.id, title: "Organizar", provider: "anthropic" as const, model: "m" };
 
     const picked = await createSession(user, { ...base, target: { canvasId: canvas.id, reportId: report.id } });
-    expect(await getSessionTarget(db, picked.id)).toEqual({ canvasId: canvas.id, reportId: report.id });
-    expect(await getSessionTarget(db, session.id)).toEqual({});
+    expect(picked).toMatchObject({ canvas_id: canvas.id, report_id: report.id });
+    expect(targetOfSession(picked)).toEqual({ canvasId: canvas.id, reportId: report.id });
+    expect(await getSession(db, picked.id)).toEqual(picked);
+    expect(targetOfSession(session)).toEqual({});
+    expect(session).toMatchObject({ canvas_id: null, report_id: null });
+    expect(await db.select("SELECT key FROM setting", [])).toEqual([]);
+
+    // Fixed once the session starts, whoever writes.
+    const second = await createCanvas(user, inv.id, "Outro");
+    const move = commit(user, [updateStmt("agent_session", { id: picked.id }, { canvas_id: second.id })], ["agent_session"]);
+    await expect(move).rejects.toThrow("O canvas e o relatório de uma sessão não mudam depois que ela começa.");
+    const drop = commit(user, [updateStmt("agent_session", { id: picked.id }, { report_id: null })], ["agent_session"]);
+    await expect(drop).rejects.toBeInstanceOf(PermissionError);
+    const later = commit(user, [updateStmt("agent_session", { id: session.id }, { canvas_id: second.id })], ["agent_session"]);
+    await expect(later).rejects.toBeInstanceOf(PermissionError);
+    await commit(user, [updateStmt("agent_session", { id: picked.id }, { title: "Outro nome" })], ["agent_session"]);
 
     await expect(createSession(user, { ...base, target: { canvasId: foreign.id } })).rejects.toThrow(
       "não é desta investigação",
@@ -154,7 +180,70 @@ describe("runs", () => {
     expect(run.tainted).toBe(false);
     await taintRun(machine(), run.id);
     await closeRun(machine(), run.id, "completed");
-    expect((await newRun()).tainted).toBe(true);
+    const next = await newRun();
+    expect(next.tainted).toBe(true);
+    await closeRun(machine(), next.id, "completed");
+
+    // A writer that skips createRun meets the schema.
+    const row = { session_id: session.id, status: "completed", started_at: "2026" };
+    for (const tainted of [0, null, 2]) {
+      const insert = commit(user, [insertStmt("agent_run", { ...row, id: newId(), tainted })], ["agent_run"]);
+      await expect(insert, String(tainted)).rejects.toThrow(
+        "Esta sessão já leu conteúdo de fora; uma execução nova nela começa marcada.",
+      );
+    }
+    await commit(user, [insertStmt("agent_run", { ...row, id: newId(), tainted: 1 })], ["agent_run"]);
+    const fresh = await createSession(user, { investigationId: null, title: "Nova", provider: "anthropic", model: "m" });
+    await commit(user, [insertStmt("agent_run", { ...row, session_id: fresh.id, id: newId(), tainted: 0 })], ["agent_run"]);
+  });
+
+  it("are refused by the schema in words a person reads", async () => {
+    const first = await newRun();
+    await taintRun(machine(), first.id);
+    const clear = commit(user, [updateStmt("agent_run", { id: first.id }, { tainted: 0 })], ["agent_run"]);
+    await expect(clear).rejects.toBeInstanceOf(PermissionError);
+    await expect(clear).rejects.toThrow("Uma execução que leu conteúdo de fora continua marcada.");
+
+    await closeRun(machine(), first.id, "completed");
+    await newRun();
+    // A write that skips the check of createRun and reopenRun meets the index.
+    const second = commit(user, [updateStmt("agent_run", { id: first.id }, { status: "running" })], ["agent_run"]);
+    await expect(second).rejects.toBeInstanceOf(ConflictError);
+    await expect(second).rejects.toThrow("Já existe uma execução em andamento nesta sessão.");
+
+    // As the Rust bridge and the preview's WASM build word them.
+    const rust = humanizeDbError("database: UNIQUE constraint failed: agent_run.session_id");
+    expect(rust).toEqual(new ConflictError("Já existe uma execução em andamento nesta sessão."));
+    expect(rust).toBeInstanceOf(ConflictError);
+    const wasm = humanizeDbError(new Error("SQLITE_CONSTRAINT_TRIGGER: sqlite3 result code 1811: run taint is permanent"));
+    expect(wasm).toBeInstanceOf(PermissionError);
+    expect(humanizeDbError("database: canvas version conflict")).toBeInstanceOf(ConflictError);
+  });
+
+  it("say why the case of their session is not open", async () => {
+    const global = await newRun();
+    expect(await closedCaseOfRun(db, global.id)).toBeNull();
+    const caseId = (await createInvestigation(user, { title: "Caso" })).id;
+    const inCase = await createSession(user, { investigationId: caseId, title: "S", provider: "anthropic", model: "m" });
+    const run = await createRun(user, { sessionId: inCase.id, task: "username_search", budget: DEFAULT_BUDGET });
+    const states: [string, () => Promise<void>][] = [
+      ["active", async () => {}],
+      ["paused", () => updateInvestigation(user, caseId, { status: "paused" })],
+      ["closed", () => updateInvestigation(user, caseId, { status: "closed" })],
+      ["archived", () => updateInvestigation(user, caseId, { status: "archived" })],
+      ["deleted", () => deleteInvestigation(user, caseId)],
+    ];
+    const seen: (string | null)[] = [];
+    for (const [, change] of states) {
+      await change();
+      seen.push(await closedCaseOfRun(db, run.id));
+    }
+    expect(seen).toEqual([null, null, "closed", "archived", "deleted"]);
+    // Only with the foreign keys off can a session outlive its case.
+    db.raw.pragma("foreign_keys = OFF");
+    db.raw.prepare("DELETE FROM investigation WHERE id = ?").run(caseId);
+    expect(await closedCaseOfRun(db, run.id)).toBe("missing");
+    await expect(closedCaseOfRun(db, "nada")).rejects.toThrow(NotFoundError);
   });
 
   it("left running by a closed app become interrupted, with their open calls", async () => {

@@ -4,6 +4,7 @@
  */
 import {
   cancelRun,
+  closedCaseOfRun,
   closeOpenCalls,
   closeRun,
   createRun,
@@ -59,6 +60,8 @@ export class AgentRunner {
   private readonly listeners = new Set<Listener>();
   /** Runs being cancelled: nothing starts them again meanwhile. */
   private readonly cancelling = new Set<string>();
+  /** Decisions being made, by approval, so a double click or an Enter asks and decides once. */
+  private readonly deciding = new Map<string, { decision: string; done: Promise<boolean> }>();
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
@@ -135,8 +138,24 @@ export class AgentRunner {
     }
   }
 
-  /** False means the person gave up in the native dialog. */
-  async decide(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
+  /**
+   * False means the person gave up in the native dialog. The same decision
+   * asked again while it is being made joins it; another one is refused.
+   */
+  decide(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
+    const key = JSON.stringify(decision);
+    const current = this.deciding.get(approvalId);
+    if (current) {
+      if (current.decision === key) return current.done;
+      return Promise.reject(new ConflictError("Este pedido já está sendo decidido."));
+    }
+    // Taken before anything is awaited, so a second call always sees it.
+    const done = this.decideOnce(approvalId, decision).finally(() => this.deciding.delete(approvalId));
+    this.deciding.set(approvalId, { decision: key, done });
+    return done;
+  }
+
+  private async decideOnce(approvalId: string, decision: ApprovalDecision): Promise<boolean> {
     const approval = await getApproval(this.deps.db, approvalId);
     if (!approval) throw new NotFoundError("approval", approvalId);
     if (!(await decideRequest(this.deps, approval, decision))) return false;
@@ -187,18 +206,23 @@ export class AgentRunner {
     for (const listener of this.listeners) listener(runId, event);
   }
 
-  /** A stopped run goes on when a request of its was decided. */
+  /**
+   * A stopped run goes on when a request of its was decided. In a case that is
+   * not open it waits: a "no" there sends nothing to the model until the case
+   * is reopened and the person resumes the run.
+   */
   private async resumeIfDecided(runId: string): Promise<void> {
     const { db } = this.deps;
-    const [run, calls, approvals] = await Promise.all([
+    const [run, calls, approvals, closed] = await Promise.all([
       mustGetRun(db, runId),
       listToolCalls(db, runId),
       listRunApprovals(db, runId),
+      closedCaseOfRun(db, runId),
     ]);
     const open = new Set(approvals.filter((a) => a.status === "pending").map((a) => a.id));
     const decided = calls.some((c) => c.status === "awaiting_approval" && c.approval_id && !open.has(c.approval_id));
     const free = !this.drives.has(runId) && !this.cancelling.has(runId);
-    if (decided && run.status !== "running" && free) await this.resume(runId);
+    if (decided && run.status !== "running" && free && !closed) await this.resume(runId);
   }
 }
 

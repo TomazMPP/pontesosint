@@ -148,11 +148,14 @@ export type ApprovalDecision =
   | { status: "approved"; editedInput?: unknown; note?: string }
   | { status: "rejected"; note?: string };
 
+/** What a person reads when a request is no longer open. */
+export const ALREADY_DECIDED = "Este pedido já foi decidido ou expirou";
+
 /** Records the decision. Running what was approved is the job of the agent loop. */
 export async function decideApproval(ctx: Ctx, id: string, decision: ApprovalDecision): Promise<void> {
   assertHuman(ctx, "Só uma pessoa decide um pedido do agente");
   const before = await mustGet<ApprovalRow>(ctx.db, "approval", id);
-  if (before.status !== "pending") throw new ConflictError("Este pedido já foi decidido ou expirou");
+  if (before.status !== "pending") throw new ConflictError(ALREADY_DECIDED);
   const edited = decision.status === "approved" ? decision.editedInput : undefined;
   const patch = {
     status: decision.status,

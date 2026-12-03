@@ -142,8 +142,13 @@ export function auditIfStmt(
   };
 }
 
-/** Schema guards speak English; people read these instead. */
-const GUARD_MESSAGES: [string, string][] = [
+/**
+ * Schema guards speak English; people read these instead. The raw text is
+ * found inside the driver's message, which each driver words differently
+ * around it. A third item "conflict" makes it a ConflictError: somebody else
+ * got there first, and trying again may work.
+ */
+const GUARD_MESSAGES: [string, string, "conflict"?][] = [
   ["machine cannot assert facts", "Só uma pessoa pode registrar um fato"],
   ["machine cannot promote to fact", "Só uma pessoa pode promover algo a fato"],
   ["evidence hash is immutable", "O hash de uma evidência não pode ser alterado"],
@@ -154,11 +159,16 @@ const GUARD_MESSAGES: [string, string][] = [
   ["only a person decides an approval", "Só uma pessoa decide um pedido de aprovação"],
   ["an approval request is immutable", "Um pedido de aprovação não pode ser alterado"],
   ["an approval is decided once", "Este pedido já foi decidido"],
-  ["canvas version conflict", "O canvas mudou em outro lugar; recarregue e tente de novo"],
+  ["canvas version conflict", "O canvas mudou em outro lugar; recarregue e tente de novo", "conflict"],
   ["report versions are immutable", "Uma versão salva do relatório não pode ser alterada"],
   ["final report is frozen", "Este relatório é final; reabra como rascunho para editar"],
   ["only a person can finalize or reopen a report", "Só uma pessoa pode finalizar ou reabrir um relatório"],
   ["egress log is append-only", "O registro de saída não pode ser editado"],
+  ["run taint is permanent", "Uma execução que leu conteúdo de fora continua marcada."],
+  ["run taint is inherited", "Esta sessão já leu conteúdo de fora; uma execução nova nela começa marcada."],
+  ["a session target is immutable", "O canvas e o relatório de uma sessão não mudam depois que ela começa."],
+  // The index agent_run_one_open: one open run per session.
+  ["UNIQUE constraint failed: agent_run.session_id", "Já existe uma execução em andamento nesta sessão.", "conflict"],
 ];
 
 /** Replaces a trigger's message with one the person can act on. */
@@ -166,7 +176,7 @@ export function humanizeDbError(e: unknown): unknown {
   const text = e instanceof Error ? e.message : String(e);
   const hit = GUARD_MESSAGES.find(([raw]) => text.includes(raw));
   if (!hit) return e;
-  return hit[0].endsWith("conflict") ? new ConflictError(hit[1]) : new PermissionError(hit[1]);
+  return hit[2] === "conflict" ? new ConflictError(hit[1]) : new PermissionError(hit[1]);
 }
 
 /** Runs statements atomically and notifies listeners of the touched tables. */

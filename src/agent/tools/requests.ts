@@ -1,7 +1,8 @@
 /**
  * W2: the agent asks, a person decides, and the action runs as that person.
  * `before` is compared again when the action runs: what changed meanwhile is
- * not what was approved.
+ * not what was approved. Every row named must be in the session's scope
+ * (`requestInScope`), checked on asking and again before running.
  */
 import { z } from "zod";
 import {
@@ -37,7 +38,8 @@ import {
   updateAttribute,
   updateRelation,
 } from "@/repo/statements";
-import { requestTool, type ToolDef, type ToolOutput } from "../types";
+import { requestTool, type RequestScope, type ToolDef, type ToolOutput } from "../types";
+import { requestInScope, sessionInvestigation } from "./scope";
 
 const id = z.string().min(1).max(64);
 const reason = z.string().trim().min(1).max(1000).describe("por quê, para o usuário decidir");
@@ -106,7 +108,8 @@ const requestFact = requestTool({
   permission: "W2",
   dbPermission: "sensitive",
   input: z.object({ targetType: statement, id, reason }),
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, input.targetType, input.id);
     const { row, card } = await statementCard(db, input.targetType, input.id);
     if (row.retracted_at) throw new Error("Esta afirmação foi retratada.");
     if (row.status === "fact") throw new Error("Esta afirmação já é fato.");
@@ -132,7 +135,8 @@ const requestStatus = requestTool({
   permission: "W2",
   dbPermission: "sensitive",
   input: z.object({ targetType: statement, id, status: z.enum(["claim", "inference", "hypothesis"]), reason }),
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, input.targetType, input.id);
     const { row, card } = await statementCard(db, input.targetType, input.id);
     if (row.retracted_at) throw new Error("Esta afirmação foi retratada.");
     if (row.status === input.status) throw new Error("Esta afirmação já tem esse status.");
@@ -159,7 +163,8 @@ const requestHypothesisState = requestTool({
   permission: "W2",
   dbPermission: "sensitive",
   input: z.object({ noteId: id, state: z.enum(HYPOTHESIS_STATES), reason }),
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, "note", input.noteId);
     const note = await mustGet<Note>(db, "note", input.noteId);
     if (note.kind !== "hypothesis" || note.deleted_at) throw new Error("Esta nota não é uma hipótese.");
     const state = note.hypothesis_state ?? "open";
@@ -188,7 +193,8 @@ const requestRetract = requestTool({
   dbPermission: "destructive",
   input: z.object({ targetType: statement, id, reason }),
   editable: ["reason"],
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, input.targetType, input.id);
     const { row, card } = await statementCard(db, input.targetType, input.id);
     if (row.retracted_at) throw new Error("Esta afirmação já foi retratada.");
     const before = { ...card, ...statusOf(row) };
@@ -214,7 +220,8 @@ const requestDelete = requestTool({
   permission: "W2",
   dbPermission: "destructive",
   input: z.object({ targetType: z.enum(["entity", "evidence", "note"]), id, reason }),
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, input.targetType, input.id);
     const { deleted, card } = await removable(db, input.targetType, input.id);
     if (deleted) throw new Error("Isto já foi excluído.");
     return {
@@ -239,7 +246,8 @@ const requestRestore = requestTool({
   permission: "W2",
   dbPermission: "sensitive",
   input: z.object({ targetType: z.enum(["attribute", "relation", "entity", "evidence", "note"]), id, reason }),
-  async request(input, db) {
+  async request(input, db, scope) {
+    await requestInScope(db, scope, input.targetType, input.id);
     const card = await restorableCard(db, input.targetType, input.id);
     return {
       kind: "restore",
@@ -291,8 +299,8 @@ const requestUnlink = requestTool({
     entityId: id.optional(),
     reason,
   }),
-  async request(input, db) {
-    const before = await linkCard(db, input);
+  async request(input, db, scope) {
+    const before = await linkCard(db, input, scope);
     return {
       kind: "unlink",
       title: input.link === "citation" ? "Remover uma citação" : "Desfazer um vínculo",
@@ -312,15 +320,23 @@ const requestUnlink = requestTool({
 async function linkCard(
   db: SqlDriver,
   input: { link: "citation" | "evidence" | "investigation"; id: string; entityId?: string },
+  scope: RequestScope,
 ): Promise<Card> {
   if (input.link === "citation") {
     const citation = await mustGet<Citation>(db, "citation", input.id);
+    await requestInScope(db, scope, "evidence", citation.evidence_id);
+    await requestInScope(db, scope, citation.target_type, citation.target_id);
     const evidence = await getEvidence(db, citation.evidence_id);
     return { Evidência: evidence?.title ?? citation.evidence_id, Citada: citation.quote ?? "sem trecho" };
   }
   if (!input.entityId) throw new Error("Informe entityId.");
+  if (input.link === "investigation" && input.id !== sessionInvestigation(scope)) {
+    throw new Error(`A investigação ${input.id} não é a desta sessão.`);
+  }
+  await requestInScope(db, scope, "entity", input.entityId);
   const entity = await mustGetEntity(db, input.entityId);
   if (input.link === "evidence") {
+    await requestInScope(db, scope, "evidence", input.id);
     const linked = (await evidenceEntities(db, input.id)).some((e) => e.id === input.entityId);
     if (!linked) throw new Error("Esta entidade não está ligada a essa evidência.");
     const evidence = await getEvidence(db, input.id);

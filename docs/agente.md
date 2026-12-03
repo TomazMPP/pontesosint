@@ -472,8 +472,9 @@ ferramentas dela, no máximo 20 (`src/agent/registry.test.ts`).
 sessão, a pessoa escolhe um canvas da investigação ou um relatório dela ainda em
 rascunho; se só existe um, ele já vem escolhido, e sem escolha a sessão não
 começa. `createSession` confere que o alvo é da investigação (e que o relatório é
-rascunho) e o grava em `setting`, chave `agent.session.<id>`, até
-`agent_session` ter colunas para isso. Cada chamada lê o alvo de novo e recusa
+rascunho) e o grava em `agent_session.canvas_id` e `report_id`. As colunas só
+são escritas junto com a sessão: o trigger `agent_session_target_immutable`
+recusa qualquer mudança depois. Cada chamada lê o alvo de novo e recusa
 se ele foi excluído, não é da investigação ou, no relatório, foi finalizado. Uma
 tarefa que trabalha dentro de uma investigação não começa sem uma, nem no
 formulário nem em `runner.start`.
@@ -633,6 +634,24 @@ As ferramentas de pedido são `request_fact`, `request_status`,
 no pedido; se o registro mudar antes da aprovação, nada é feito e o modelo recebe o
 erro. Retratação e exclusão são reversíveis.
 
+Cada linha que um pedido nomeia precisa estar no escopo da sessão
+(`requestInScope` em `src/agent/tools/scope.ts`), na hora do pedido e de novo
+antes de executar:
+
+- Sessão com investigação: entidades e evidências dela; atributos, relações e
+  decisões de identidade globais ou dela, só entre entidades dela; notas dela, ou
+  notas globais ligadas a pelo menos uma entidade e só a entidades dela.
+- Sessão sem investigação: nada que pertença a uma investigação. Entidade e
+  evidência não pertencem a nenhuma, então valem.
+- `request_unlink` confere a citação pelos dois lados (a evidência e o que ela
+  cita), a evidência e a entidade de um vínculo, e só tira uma entidade da
+  investigação da própria sessão.
+- Conta só o pertencimento, não se a linha está viva: dá para pedir a restauração
+  do que foi excluído ou retratado.
+
+Se a linha saiu do escopo entre o pedido e o "sim", nada é feito e o modelo
+recebe o erro.
+
 `request_merge` pede para unir dois registros da investigação como a mesma
 identidade, no nível `possible` ou `probable`; `verified` fica só com a pessoa. O
 pedido só é aceito se o par tem sinais que permitem o nível pela regra de
@@ -669,8 +688,8 @@ MCP com aprovação por padrão; fica para depois do MVP.
 ## 7. Fila de aprovação
 
 Status: implementado em `src/repo/approvals.ts`, `src/agent/decide.ts`, no loop e no
-cartão do painel (`src/features/agent/ApprovalCard.tsx`). A aba Aprovações da
-Revisão ainda não existe; o cartão está pronto para ela.
+cartão (`src/features/agent/ApprovalCard.tsx`), usado no painel e na aba Aprovações
+da Revisão (`src/features/review/ApprovalsTab.tsx`).
 
 1. A ferramenta pede aprovação: grava `approval` (`pending`), põe
    `agent_tool_call.status = 'awaiting_approval'` com `approval_id` e
@@ -694,6 +713,29 @@ Revisão ainda não existe; o cartão está pronto para ela.
    fechar, a aprovação fica `pending` e o run segue quando ela for decidida.
 6. Run cancelado: aprovações pendentes viram `expired`. A que for decidida no mesmo
    instante continua decidida, mas nada dela é executado.
+7. Investigação que não está aberta: nada que pede aprovação é aprovado nem
+   executado nela. Aberta é ativa ou pausada e não excluída, como na barra lateral
+   (`closedCaseOfRun` em `src/repo/agent.ts`).
+   - Aprovar um pedido de investigação encerrada, arquivada ou excluída é recusado
+     antes do diálogo nativo, e o pedido continua pendente. A mensagem diz o que
+     fazer: reabrir (ou restaurar) a investigação para aprovar, ou rejeitar.
+   - Rejeitar sempre vale. O "não" fica registrado, mas o run não segue e o modelo
+     não recebe nada até a investigação voltar a ser ativa ou pausada e a pessoa
+     retomar o run no painel.
+   - Se a investigação fechar depois do "sim" e antes da execução, a ação não roda
+     e o modelo recebe "A investigação desta sessão não está aberta. Nada foi
+     feito."
+   - A regra vale só para o que pede aprovação. Um run que já está rodando quando a
+     investigação fecha não é interrompido: as leituras (R0 e R1) e as escritas W1,
+     que entram sempre pendentes, seguem até o run terminar ou ser cancelado.
+     `AgentRunner.resume` também não olha a investigação; só o painel o oferece, e o
+     painel não lista sessões de investigação fechada.
+
+Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
+aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
+mesma decisão espera por ela, sem abrir outro diálogo nativo, e uma decisão
+diferente é recusada ("Este pedido já está sendo decidido."). Um pedido que já não
+está pendente é recusado antes do diálogo.
 
 Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
 normalizada, sem o motivo: o mesmo pedido com outra justificativa é recusado
@@ -827,7 +869,8 @@ Ferramentas, e a tela diz isso. Uma recusa do modelo fica como run `failed` com 
 
 Já existe:
 
-- `agent_session`: investigação, provedor, modelo;
+- `agent_session`: investigação, provedor, modelo, alvo (`canvas_id`,
+  `report_id`, da migração `0010`);
 - `agent_message`: `seq` único por sessão, `role` (`user`, `assistant`,
   `tool`), `content` JSON;
 - `agent_run`: `status`, `steps`, `input_tokens`, `output_tokens`, `tainted`,
@@ -849,6 +892,23 @@ Da migração `0007_agent_log.sql`:
   `network_calls`, `cost_micro_usd`;
 - `agent_tool_call.result_sha256`.
 
+Da migração `0009_agent_run_guards.sql`:
+
+- o índice único parcial `agent_run_one_open`: uma execução aberta
+  (`running` ou `waiting_approval`) por sessão;
+- o trigger `agent_run_taint_stays`: o taint de uma execução só muda de 0 para 1.
+
+Da migração `0010_agent_session_rules.sql`:
+
+- `agent_session.canvas_id` e `report_id`, com FK para `canvas` e `report` e
+  sem ação no `DELETE` (os dois são excluídos de forma lógica). Os valores que
+  estavam em `setting`, chave `agent.session.<id>`, passaram para as colunas
+  quando o canvas ou o relatório existe e é da investigação da sessão; as linhas
+  `agent.session.*` foram apagadas, com registro no `audit_log` (ator `system`).
+  O trigger `agent_session_target_immutable` recusa mudar o alvo depois;
+- o trigger `agent_run_taint_inherited`: uma execução nova de uma sessão que já
+  tem uma execução marcada nasce com `tainted = 1`, ou a gravação é recusada.
+
 Da migração `0003_human_decisions.sql`:
 
 - `approval`: `decided_by`, `decision_note`, `edited_payload`. Triggers: todo
@@ -856,7 +916,8 @@ Da migração `0003_human_decisions.sql`:
   não muda e a decisão é única;
 - `match_judgement`: `positive` e `negative` só com `decided_by = 'user'`.
 
-Testes em `src/repo/schema-guards.test.ts` e `src-tauri/src/db.rs`.
+Testes em `src/repo/schema-guards.test.ts`, `src/repo/migration-0009.test.ts`,
+`src/repo/migration-0010.test.ts` e `src-tauri/src/db.rs`.
 
 Regras:
 
@@ -876,15 +937,26 @@ Aceite (roadmap): o log mostra exatamente o que foi enviado ao provedor.
 ## 12. Controle do run
 
 Status: implementado em `src/agent/runner.ts` e no painel (parar, retomar, estender,
-editar o plano). `recover()` roda quando o painel ou um cartão de aprovação carrega o
-runtime, não na abertura do app. Não há exclusão de sessão.
+editar o plano). `recover()` roda uma vez, quando o runtime carrega. Na abertura do
+app, `src/app/shell/use-agent-recovery.ts` pergunta à base se ficou um run `running`
+ou uma varredura do agente aberta (`agentLeftOpen` em `src/app/agent-recovery.ts`);
+só então, depois da primeira pintura, carrega o runtime e fecha as varreduras
+órfãs. Se o painel ou um cartão de aprovação carregar o runtime antes, a
+recuperação roda ali. Não há exclusão de sessão.
 
 - **Cancelar.** `cancel` dispara o `AbortController`, que aborta o
   stream, chama `llm_cancel(run_id)` no Rust e sinaliza as ferramentas em
   curso. O run fica `cancelled` e as aprovações pendentes, `expired`. Enquanto isso
   nada o retoma, e uma ação já aprovada que não começou não começa.
 - **Uma execução aberta por sessão.** `createRun` e `reopenRun` conferem isso na
-  própria gravação, e `createRun` lê o taint da sessão no mesmo comando.
+  própria gravação, e o índice `agent_run_one_open` segura qualquer outra. Quem
+  chega a ele recebe "Já existe uma execução em andamento nesta sessão.", como
+  conflito.
+- **Taint herdado.** `createRun` lê o taint da sessão no mesmo comando: se uma
+  execução anterior da sessão leu conteúdo de fora, a nova já nasce marcada. O
+  trigger `agent_run_taint_inherited` recusa uma execução sem marca numa sessão
+  marcada, e `agent_run_taint_stays` recusa tirar a marca ("Uma execução que leu
+  conteúdo de fora continua marcada.").
 - **Histórico.** Sessões por investigação (`agent_session.investigation_id`).
   Cada run lista passos, chamadas, aprovações, o que saiu e o custo.
 - **Plano visível e editável.** O agente escreve o plano com `update_plan` no
@@ -942,6 +1014,11 @@ Depende de uma chamada real, que ainda não foi feita:
   `src/agent/network-policy.test.ts`.
 - Aprovação rejeitada não executa nada e o modelo recebe o erro. Coberto por
   `src/agent/approval.test.ts` e `src/repo/approvals.test.ts`.
+- Clique duplo num pedido crítico abre um diálogo nativo e grava uma decisão.
+  Coberto por `src/agent/approval.test.ts`.
+- Pedido de investigação encerrada, arquivada ou excluída não é aprovado nem
+  executado, e o run não segue enquanto ela não reabre. Coberto por
+  `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
   `src/agent/runner.test.ts`. No Rust, o pedido é recusado
   (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).
@@ -953,3 +1030,5 @@ Depende de uma chamada real, que ainda não foi feita:
   nada de `fact` nem de decisão de par por máquina, e o fluxo de aprovação da
   união. Coberto por `src/agent/canvas-tools.test.ts`, `report-tools.test.ts` e
   `identity-tools.test.ts`.
+- Os pedidos W2 só nomeiam linhas do escopo da sessão, também na hora de
+  executar. Coberto por `src/agent/request-tools.test.ts`.
