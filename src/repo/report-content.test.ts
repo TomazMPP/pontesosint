@@ -489,12 +489,17 @@ describe("first document", () => {
       });
     await f.db.batch([
       insertStmt("match_judgement", match),
-      signal("s1", "for", "username_exact"),
-      signal("s2", "against", "other_city"),
+      signal("s1", "for", "same_username"),
+      signal("s2", "against", "location_conflict"),
+      signal("s3", "against", "different_platform_id"),
+      signal("s4", "against", "other_city"),
     ]);
     const doc = await build();
-    expect(textOf(doc, "identities")).toMatch(/Comparações de identidade\n.*\nA favor, username exact\. \nContra, other city\. /);
-    expect(textOf(doc, "inconsistencies")).toContain("Sinal contra");
+    // As the review names them, lower-case mid-sentence; a kind without words keeps its own.
+    expect(textOf(doc, "identities")).toMatch(
+      /Comparações de identidade\n.*\nA favor, mesmo nome de usuário\. \nContra, localizações diferentes\. \nContra, IDs de plataforma diferentes\. \nContra, other city\. /,
+    );
+    expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, localizações diferentes\. /);
   });
 
   it("says which signals a machine reported, as the review does", async () => {
@@ -514,14 +519,16 @@ describe("first document", () => {
     expect(textOf(doc, "inconsistencies")).toMatch(/Sinal contra Ana(?: B)? e Ana(?: B)?, other city, relatado pelo agente/);
   });
 
-  it("keeps naming a person's own signal by its kind", async () => {
+  it("names a person's own signal as the review does", async () => {
     const { entity: other } = await createEntity(f.user, {
       type: "person",
       label: "Ana B",
       investigationId: f.investigation.id,
     });
     await addSignal(f.user, { aId: f.ana.id, bId: other.id }, { direction: "for", strength: "strong", detail: "Ela confirmou" });
-    expect(textOf(await build(), "identities")).toContain("A favor, manual: Ela confirmou.");
+    const identities = textOf(await build(), "identities");
+    expect(identities).toContain("A favor, registrado à mão: Ela confirmou.");
+    expect(identities).not.toContain("manual");
   });
 
   it("names each account with its platform, in the draft and the report", async () => {

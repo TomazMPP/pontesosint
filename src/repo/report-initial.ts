@@ -34,9 +34,10 @@ import {
   type TimelineItem,
 } from "@/domain/report/doc";
 import { formatMoment } from "@/domain/report/ir";
-import { mustGet, originOf, parseJson, type Actor, type Origin } from "./core";
+import { signalName } from "@/domain/signals";
+import { mustGet, type Actor } from "./core";
 import { parseEntity } from "./entities";
-import { MANUAL_SIGNAL } from "./matches";
+import { signalReporters } from "./matches";
 import { listNotes } from "./notes";
 import { marks } from "./report-data";
 import { attributeValue } from "./report-resolve";
@@ -153,26 +154,6 @@ async function readMatches(db: SqlDriver, ids: string[]): Promise<{ matches: Mat
       return by ? { ...s, reported_by: by } : s;
     }),
   };
-}
-
-/**
- * Who wrote down each signal of these judgements, read as `signalReporters`
- * in matches.ts reads it: a proposal audits its signals and an added signal
- * audits itself, under the actor our code set. Not a column.
- */
-async function signalReporters(db: SqlDriver, judgementIds: string[]): Promise<Map<string, Actor>> {
-  const entries = await db.select<{ actor: Actor; after: string | null }>(
-    `SELECT actor, after FROM audit_log
-      WHERE tbl = 'match_judgement' AND row_id IN (${marks(judgementIds)}) AND action IN ('create', 'update')
-      ORDER BY id`,
-    judgementIds,
-  );
-  const out = new Map<string, Actor>();
-  for (const { actor, after } of entries) {
-    const written = parseJson<{ signals?: { id?: string }[]; signal?: { id?: string } }>(after, {});
-    for (const s of [...(written.signals ?? []), written.signal]) if (s?.id) out.set(s.id, actor);
-  }
-  return out;
 }
 
 async function readBase(db: SqlDriver, investigationId: string): Promise<Base> {
@@ -360,21 +341,15 @@ function profileSection(base: Base): BlockNode[] {
   });
 }
 
-const REPORTED_BY: Partial<Record<Origin, string>> = {
-  agent: "pelo agente",
-  tool: "por uma ferramenta",
-};
-
 /**
- * The name of a signal in the text. What a machine reported nobody checked,
- * and the name says so, as `signalName` does on the review screens: a signal
- * of the agent is "relatado pelo agente", not the "manual" it is stored as.
+ * The name of a signal mid-sentence, as the review names it (`signalName`):
+ * "mesmo avatar", and what a machine reported nobody checked, so the name says
+ * so ("relatado pelo agente", not the "manual" it is stored as).
  */
 function signalText(s: Signal): string {
-  const kind = s.signal.replaceAll("_", " ");
-  const by = s.reported_by && REPORTED_BY[originOf(s.reported_by)];
-  if (!by) return kind;
-  return s.signal === MANUAL_SIGNAL ? `relatado ${by}` : `${kind}, relatado ${by}`;
+  const name = signalName(s);
+  // An acronym ("IDs de plataforma diferentes") keeps its case.
+  return /^\p{Lu}{2}/u.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1);
 }
 
 function signalItem(title: string, s: Signal): InlineNode[] {
