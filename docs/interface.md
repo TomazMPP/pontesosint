@@ -655,9 +655,11 @@ Base:
    ferramenta (`tool:<run>`) vira uma tabela com origem, título da sessão ou da
    busca, data e quantidade. A execução mais recente vem primeiro.
 3. Cada linha mostra a proposta em linguagem natural ("Ana possui a conta
-   @anadev no Mastodon"), status, confiança, `OriginBadge`, as citações, a
+   @anadev (Mastodon)"), status, confiança, `OriginBadge`, as citações, a
    justificativa do agente como texto simples e um aviso quando um registro
-   ligado a ela também aguarda revisão ou foi rejeitado.
+   ligado a ela também aguarda revisão ou foi rejeitado. Uma conta sai com a
+   plataforma (`entityName`), na frase e no aviso, porque o mesmo handle em
+   duas redes são dois registros.
 4. Ações por linha: Aceitar (`A`), Rejeitar com motivo opcional (`R`) e Editar e
    aceitar (`Enter`; numa entidade, Editar abre o perfil). Aceitar e Rejeitar
    também em lote, na seleção (ver seção 4).
@@ -687,9 +689,12 @@ similares ([agente.md](agente.md), seção 7).
    investigação), e a dica diz isso. Só uma investigação aberta pode ser a
    ativa: para uma sessão de investigação encerrada, arquivada ou excluída, o
    bloco diz isso no lugar do botão, e o pedido só pode ser rejeitado ali. O
-   cartão mostra a mesma nota ao lado de um Aprovar desligado (o leitor de
-   tela a lê como descrição do botão) e esconde Editar: a nota diz reabrir a
-   investigação (ou restaurá-la, se foi excluída) para aprovar. O app recusa
+   cartão mostra a mesma nota ao lado de um Aprovar desligado e esconde
+   Editar: a nota diz reabrir a investigação (ou restaurá-la, se foi
+   excluída) para aprovar. Desligado, o Aprovar continua na ordem de
+   tabulação (`aria-disabled`, não `disabled`; `focusableWhenDisabled` do
+   `Button`) e não faz nada ao clique nem ao teclado; o leitor de tela chega
+   a ele e lê a nota como descrição do botão (`aria-describedby`). O app recusa
    aprovar nesses casos (`closedCaseOfRun`), então a nota aparece exatamente
    onde aprovar falharia. Se a investigação nem existe mais, a nota só diz
    para rejeitar.
@@ -747,8 +752,16 @@ A aba:
 1. Duas vistas: "A decidir" e "Decididos". Cada par a decidir traz o motivo
    ("Mesmo nome: …", "Mesmo valor em nome de usuário: …", "Proposto por:
    …"). Um par já separado, ou já unido por outro caminho, não volta à lista.
+   Cada lado do par é nomeado como nas outras telas (`endLabel`, que usa
+   `entityName`): uma conta diz a plataforma, "@ana (GitHub)" e "@ana
+   (GitLab)", porque contas de mesmo handle são o caso comum de duplicata;
+   um registro excluído leva "(excluído)" depois.
 2. A comparação abre ao lado: atributos, contas, relações e evidências de cada
-   registro, com os valores iguais na mesma linha (`align.ts`).
+   registro, com os valores iguais na mesma linha (`align.ts`). O cabeçalho
+   de cada coluna e as contas e relações em comum nomeiam a conta do outro
+   lado com a plataforma. A linha "Nome do registro" compara os rótulos como
+   estão gravados. O diálogo de decisão nomeia do mesmo jeito os dois
+   registros e os que entram junto no grupo ao unir.
 3. Sinais, cada um com direção (a favor ou contra), peso e evidência citada.
    "Acrescentar sinal" registra um sinal manual com direção, força, descrição
    e evidência opcional.
