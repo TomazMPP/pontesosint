@@ -178,7 +178,15 @@ describe("request_merge", () => {
           root,
           alsoJoins: [],
           tier: "probable",
-          for: [{ signal: "manual", strength: "medium", detail: "Mesma foto de perfil", evidenceId: page }],
+          for: [
+            {
+              signal: "manual",
+              strength: "medium",
+              detail: "Mesma foto de perfil",
+              evidenceId: page,
+              reported_by: `agent:${runId}`,
+            },
+          ],
           against: [],
           evidence: [{ id: page, title: "Perfil" }],
           proposedBy: `agent:${runId}`,

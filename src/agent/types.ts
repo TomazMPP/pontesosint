@@ -6,7 +6,7 @@ import type { z } from "zod";
 import type { SqlDriver } from "@/lib/db/driver";
 import type { LlmProvider, SearchProvider } from "@/lib/ipc";
 import type { SessionTarget } from "@/repo/agent";
-import type { Ctx } from "@/repo/core";
+import type { Actor, Ctx } from "@/repo/core";
 
 export type ProviderId = LlmProvider;
 
@@ -150,6 +150,8 @@ export interface MergeSignal {
   strength: "strong" | "medium" | "weak";
   detail: string | null;
   evidenceId: string | null;
+  /** Who wrote it down, from the audit; absent on computed signals and on cards made before it was kept. */
+  reported_by?: Actor;
 }
 
 /**

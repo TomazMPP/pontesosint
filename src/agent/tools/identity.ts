@@ -116,11 +116,13 @@ const mergeInput = z.object({
 });
 type MergeInput = z.infer<typeof mergeInput>;
 
+/** The card names who reported each signal, so a machine's report is never read as checked. */
 const mergeSignal = (s: Signal): MergeSignal => ({
   signal: s.signal,
   strength: signalStrength(s),
   detail: s.detail,
   evidenceId: s.evidence_id,
+  ...(s.reported_by && { reported_by: s.reported_by }),
 });
 
 /** The pair as the card shows it. What is here is compared again when the person approves. */
