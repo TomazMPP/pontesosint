@@ -1,6 +1,7 @@
 /** A note while it is being written, apart from the stored row until it is saved. */
 import type { PickedEntity } from "@/components/domain/entity-picker";
-import type { EntityType, HypothesisState, NoteKind } from "@/domain/model";
+import { platformLabel, type EntityType, type HypothesisState, type NoteKind } from "@/domain/model";
+import type { NameData } from "@/repo/core";
 import type { NoteWithEntities } from "@/repo/notes";
 
 export interface NoteDraft {
@@ -13,12 +14,16 @@ export interface NoteDraft {
   confidence: string;
 }
 
-export type EntityLabels = Map<string, { label: string; type: EntityType }>;
+/** `data` is what the on-screen name needs (entityName): the platform of an account. */
+export type EntityLabels = Map<string, { label: string; type: EntityType; data?: NameData }>;
 
+/** Linked entities as picker chips; an account keeps its platform, as when it was picked. */
 export function pickedEntities(ids: string[], labels: EntityLabels): PickedEntity[] {
   return ids.flatMap((id) => {
     const found = labels.get(id);
-    return found ? [{ id, ...found }] : [];
+    if (!found) return [];
+    const data = found.data ?? {};
+    return [{ id, ...found, data, hint: data.platform ? platformLabel(data.platform) : undefined }];
   });
 }
 

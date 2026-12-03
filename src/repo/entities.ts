@@ -16,13 +16,16 @@ import {
   defaultReviewState,
   insertStmt,
   mustGet,
+  nameData,
   newId,
   one,
   originOf,
   originRef,
   parseJson,
+  platformSql,
   updateStmt,
   type Ctx,
+  type NameData,
   type ReviewState,
 } from "./core";
 import { ftsQuery } from "./search";
@@ -330,12 +333,14 @@ export async function entityInvestigations(db: SqlDriver, entityId: string) {
 }
 
 /** Labels for a set of ids, used to render references compactly. */
+/** `data` is what the on-screen name needs (entityName): the platform of an account. */
 export async function entityLabels(db: SqlDriver, ids: string[]) {
-  if (ids.length === 0) return new Map<string, { label: string; type: EntityType }>();
+  if (ids.length === 0) return new Map<string, { label: string; type: EntityType; data: NameData }>();
   const unique = [...new Set(ids)];
-  const rows = await db.select<{ id: string; label: string; type: EntityType }>(
-    `SELECT id, label, type FROM entity WHERE id IN (${unique.map(() => "?").join(", ")})`,
+  const rows = await db.select<{ id: string; label: string; type: EntityType; platform: unknown }>(
+    `SELECT id, label, type, ${platformSql("entity")} AS platform
+     FROM entity WHERE id IN (${unique.map(() => "?").join(", ")})`,
     unique,
   );
-  return new Map(rows.map((r) => [r.id, { label: r.label, type: r.type }]));
+  return new Map(rows.map((r) => [r.id, { label: r.label, type: r.type, data: nameData(r.platform) }]));
 }

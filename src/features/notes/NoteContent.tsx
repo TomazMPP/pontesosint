@@ -1,6 +1,6 @@
 /** What a note says: the hypothesis state, the text and the entities it is about. */
 import { useAction } from "@/app/query";
-import type { HypothesisState } from "@/domain/model";
+import { entityName, type HypothesisState } from "@/domain/model";
 import { updateNote, type NoteWithEntities } from "@/repo/notes";
 import { userCtx } from "@/lib/db";
 import { EntityChip } from "@/components/domain/entity-chip";
@@ -58,7 +58,7 @@ export function NoteContent({
         <ul className="-ml-1 flex flex-wrap gap-1" aria-label="Entidades ligadas">
           {entities.map((e) => (
             <li key={e.id} className="flex max-w-full min-w-0">
-              <EntityChip id={e.id} type={e.type} label={e.label} />
+              <EntityChip id={e.id} type={e.type} label={entityName(e)} />
             </li>
           ))}
         </ul>
