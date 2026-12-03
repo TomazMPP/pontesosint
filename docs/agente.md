@@ -698,13 +698,19 @@ excluída depois do pedido, Aprovar não abre o diálogo: a pessoa recebe "Esta
 afirmação não existe mais. O pedido só pode ser rejeitado.", e o pedido
 continua pendente até ser rejeitado.
 
-Dois limites de `request_fact`. O antes e depois é o que o pedido guardou: se
-o valor mudou depois do pedido, a linha da afirmação mostra o de agora e o
+Como na tela, uma proposta vira fato em duas decisões: aceitá-la, depois
+promovê-la. O modelo só pede fato de uma afirmação aceita. Numa ainda
+pendente, `request_fact` recusa com "Esta afirmação ainda espera revisão: o
+usuário precisa aceitá-la antes de promovê-la a fato."; numa rejeitada, com
+"Esta afirmação foi rejeitada na revisão.". Se a afirmação foi rejeitada ou
+retratada depois do pedido, Aprovar não abre o diálogo e diz o que fazer
+("Aceite-a de novo para aprová-lo, ou rejeite o pedido."; "Restaure-a para
+aprová-lo, ou rejeite o pedido."). O pedido continua pendente.
+
+Um limite de `request_fact`: o antes e depois é o que o pedido guardou. Se o
+valor mudou depois do pedido, a linha da afirmação mostra o de agora e o
 cartão o de antes, e a execução recusa com "O registro mudou depois do
-pedido. Nada foi feito.". E o pedido não confere a revisão: numa afirmação
-ainda pendente ou rejeitada, o diálogo abre e, depois do "sim", o modelo
-recebe "Aceite a proposta antes de registrá-la como fato". Nos dois casos nada
-é gravado.
+pedido. Nada foi feito.". Nada é gravado.
 
 Uma nota sem título aparece no cartão de `request_delete`, `request_restore` e
 `request_hypothesis_state` pelos 200 primeiros caracteres do texto, contados
@@ -974,8 +980,12 @@ atingido: 12.345 tokens.". Tokens e custo saem como no painel: `formatCount` e
 `formatCost` ficam em `src/agent/numbers.ts`, e `src/features/agent/format.ts`
 os reexporta. Tokens levam ponto de milhar ("12.345 tokens"); o custo leva
 vírgula, de duas a quatro casas, e um espaço comum depois de "US$" ("US$ 0,50",
-"US$ 0,0015"), não o espaço que não quebra do estilo de moeda do `Intl`. Passos
-e minutos saem crus, sem plural nem ponto de milhar ("25 passos", "1 minutos").
+"US$ 0,0015"), não o espaço que não quebra do estilo de moeda do `Intl`. Abaixo
+de um centésimo de centavo, leva até seis casas ("US$ 0,00003"): um custo que
+não é zero nunca sai "US$ 0,00". Passos e chamadas de rede no painel, e passos
+e minutos na mensagem, levam ponto de milhar e ficam no singular só quando são
+um ("1 passo", "1.000 passos", "1 minuto"), com `formatQuantity`. O painel
+abrevia minutos ("90 min").
 O usuário pode estender e continuar (`resume` com outro orçamento). O Rust só
 recusa o pedido, com um erro que `isRunLimit` (em `src/lib/ipc.ts`) reconhece;
 quem muda o status do run é o loop.
@@ -1185,13 +1195,15 @@ Depende de uma chamada real, que ainda não foi feita:
   `read-tools.test.ts`.
 - Orçamento estourado termina em `limit_reached`. Coberto por
   `src/agent/runner.test.ts`, que confere também os números da mensagem
-  ("12.345 tokens", "US$ 0,50", "US$ 0,0015"). No Rust, o pedido é recusado
+  ("12.345 tokens", "US$ 0,50", "US$ 0,0015", "US$ 0,00003", "1 passo"). No
+  Rust, o pedido é recusado
   (`budgets_stop_the_run` em `src-tauri/src/egress.rs`).
 - O diálogo nativo de um pedido: cortes que não partem marcador nem
   caractere, o texto do pedido de fato (lembrete, evidências lidas na hora da
   decisão, as duas pontas de uma relação, valores longos), a afirmação
-  excluída que deixa o pedido pendente e o nome cortado de uma nota sem
-  título. Coberto por `src/agent/decide.test.ts`; `clip()` por
+  excluída, rejeitada ou retratada que deixa o pedido pendente e o nome
+  cortado de uma nota sem título. O pedido de fato de uma proposta pendente
+  ou rejeitada é recusado (`src/agent/request-tools.test.ts`). Coberto por `src/agent/decide.test.ts`; `clip()` por
   `src/lib/confirm.test.ts`.
 - Cancelar aborta o stream e expira as aprovações pendentes. Coberto por
   `src/agent/runner.test.ts`; no Rust, por `cancelling_stops_the_stream`

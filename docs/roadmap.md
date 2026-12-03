@@ -342,22 +342,14 @@ evidências com os mesmos hashes. Teste
   extensão. Sem a marca, o Modo de Exibição Protegido do Office não entra.
 - **Relatório HTML com dois nomes.** Na pasta da investigação, um relatório
   HTML sai como `.txt`; salvo pelo próprio relatório, sai como `.html`.
-- **Pedido de fato recusado só depois do "sim".** `request_fact` não confere
-  a revisão. Numa afirmação ainda pendente ou rejeitada, o diálogo "Promover
-  a fato" abre e, depois do "sim", o modelo recebe "Aceite a proposta antes
-  de registrá-la como fato". Se o valor mudou depois do pedido, o diálogo
-  mostra a afirmação de agora ao lado do antes e depois guardado no pedido, e
-  a execução recusa com "O registro mudou depois do pedido. Nada foi feito."
-  Nos dois casos nada é gravado ([`agente.md`](agente.md), seção 6).
+- **Pedido de fato com o antes e depois do pedido.** Se o valor mudou depois
+  do pedido, o diálogo "Promover a fato" mostra a afirmação de agora ao lado
+  do antes e depois guardado no pedido, e a execução recusa com "O registro
+  mudou depois do pedido. Nada foi feito." Nada é gravado
+  ([`agente.md`](agente.md), seção 6).
 - **Pedido de rede de um run retomado.** Uma linha de `agent_egress` que uma
   queda deixou sem resposta volta a dizer "aguardando resposta" quando o run
   é retomado ([`agente.md`](agente.md), seção 11).
-- **Passos e minutos sem plural.** A mensagem de limite atingido
-  (`src/agent/drive.ts`) escreve passos e minutos crus, como "1 passos" e
-  "1 minutos", e passos sem separador de milhar. O painel também escreve
-  "1 passos" (`budgetLimits` e `budgetParts` em
-  `src/features/agent/format.ts`). Um teto de custo abaixo de US$ 0,00005
-  aparece como "US$ 0,00".
 - **Aviso de segurança numa dependência.** O `pnpm audit --prod` aponta
   GHSA-x3ff-w252-2g7j (moderado, sem versão corrigida) em
   `@stablelib/ed25519`, que chega pelo `@anthropic-ai/sdk` (via

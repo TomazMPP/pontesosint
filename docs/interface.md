@@ -603,7 +603,8 @@ Afirmações (`StatementSection.tsx`, `StatementMenu.tsx`):
   não tira do diálogo as evidências contra. Só o usuário promove; o audit
   grava `promote`. O pedido `request_fact` do agente abre o diálogo nativo
   com o mesmo texto, lido na hora da decisão, e depois o antes e depois;
-  numa relação, a afirmação nomeia as duas pontas ([agente.md](agente.md),
+  numa relação, a afirmação nomeia as duas pontas. O agente só pede isso de
+  uma afirmação aceita ([agente.md](agente.md),
   seção 6).
 - Retratar exige motivo: "Informe o motivo. Ele fica no histórico."
 - Nos formulários, Ctrl/⌘+Enter salva (`FormBody.tsx`).

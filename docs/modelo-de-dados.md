@@ -944,9 +944,10 @@ uma ferramenta"), mas nenhuma máquina relata um hoje: o agente só manda
 `same_username` ou um sinal sem tipo. Testes: "names who wrote each signal
 down, from the audit" em `src/repo/matches.test.ts` e
 `src/domain/signals.test.ts`. O bloco "signal kinds", no mesmo
-`matches.test.ts`, relata cada tipo calculado (as chaves de `SIGNAL_LABEL`
-menos `manual`) pelo agente, por uma ferramenta e por uma pessoa, e confere
-que todos ficam `manual`. Também confere que um tipo calculado só fica
+`matches.test.ts`, confere que as chaves de `SIGNAL_LABEL` menos `manual` são
+exatamente os tipos calculados (`COMPUTED_SIGNALS`, exportado só para
+leitura), relata cada um pelo agente, por uma ferramenta e por uma pessoa, e
+confere que todos ficam `manual`. Também confere que um tipo calculado só fica
 gravado quando sai da comparação guardada pela decisão de uma pessoa.
 
 ### Como funciona
