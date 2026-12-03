@@ -5,8 +5,9 @@ o que ficou de fora e o que isso custa. A visão de conjunto está em
 [arquitetura.md](arquitetura.md); as notas de pesquisa citadas estão em
 [pesquisa/](pesquisa/README.md).
 
-Todas foram registradas em 2026-12-02. "Implementação" diz se a decisão já
-está no código: implementado, parcial ou planejado (Mx).
+As ADRs 001 a 014 foram registradas em 2026-12-02, e a 015 em 2026-12-03.
+"Implementação" diz se a decisão já está no código: implementado, parcial ou
+planejado (Mx).
 
 Índice:
 
@@ -26,6 +27,7 @@ está no código: implementado, parcial ou planejado (Mx).
 | 012 | Resolução de identidade só por decisão humana e reversível | parcial |
 | 013 | Chaves no keychain do SO, só escrita a partir do webview | implementado |
 | 014 | Rede só pelo núcleo Rust | implementado |
+| 015 | Arquivos de fora exportados como texto e com marca de origem | implementado |
 
 ---
 
@@ -630,3 +632,110 @@ e tiraria do Rust o controle de orçamento e de destino.
   página pública. O controle está nas checagens do TS
   (`src/agent/network-policy.ts`), na aprovação de uma pessoa quando elas
   falham, no orçamento, no ritmo por host e no registro.
+
+---
+
+## ADR-015. Arquivos de fora exportados como texto e com marca de origem
+
+**Contexto.** O cofre guarda o que veio de fora: páginas capturadas, corpos
+que o agente baixou, o que as ferramentas gravaram. Uma página HTML, um SVG, um
+XML, uma página salva (MHTML) ou um e-mail (EML) podem rodar scripts ou
+carregar coisas da rede quando abertos no navegador, no Windows ou num
+programa de e-mail. Abrir a cópia exportada pode avisar quem fez a página de
+que alguém a abriu. Havia duas regras de extensão:
+
+- `vault_export` (botão Exportar da evidência) somava a extensão do tipo ao
+  nome que não cabia: uma página com o título `fatura.hta` saía como
+  `fatura.hta.html`, e uma página ou um SVG saíam com a própria extensão;
+- a exportação da investigação (`export.rs`) olhava primeiro o nome do
+  arquivo, com uma lista curta de extensões; XHTML, RSS, MHTML e EML sem
+  nome conhecido saíam como `.bin`.
+
+E nenhum arquivo exportado dizia que veio da internet. Um navegador marca o
+que baixa; uma cópia tirada do cofre saía sem marca, e o Windows a abria como
+um arquivo feito no próprio computador.
+
+**Decisão.**
+
+- **Conteúdo ativo sai como texto.** `save::active` reconhece páginas
+  (`text/html`), XML (`application/xml`, `text/xml` e todo tipo terminado em
+  `+xml`, o que inclui XHTML, SVG e RSS), páginas salvas
+  (`multipart/related`) e e-mails (`message/rfc822`). Compara o tipo sem
+  parâmetros e em minúsculas. `save::export_extension` dá `txt` a esses
+  tipos e, aos outros, a extensão de `vault::extension_for`.
+  `save::fitting_extension` usa a primeira extensão diferente de `bin` entre
+  as linhas de evidência do arquivo, ou `bin`.
+- **Uma regra só para as duas exportações.** `vault_export` passa por
+  `save::Export::file`: o nome pedido fica quando a extensão cabe no tipo e
+  não é das que o Windows executa; senão ganha a extensão que cabe. Uma
+  página com o título `fatura.hta` sai como `fatura.hta.txt`, e uma com o
+  título `perfil.html` como `perfil.html.txt`. Bytes sem tipo conhecido só
+  cabem em `.bin`: `acesso.rdp` vira `acesso.rdp.bin`. A exportação da
+  investigação nomeia cada evidência como `arquivos/<sha256>.<ext>`, com
+  `fitting_extension` sobre o tipo de todas as linhas, sem olhar o nome.
+- **O arquivo da própria pessoa fica com o nome dela.** No `vault_export`,
+  uma linha com `origin = 'user'`, o mesmo nome de arquivo e um tipo que não
+  diz outra coisa mantém o nome, mesmo `pagina.html` ou `logo.svg`. A pessoa
+  trouxe esse arquivo, e ele já tinha esse nome antes do app. Na pasta da
+  investigação o nome não conta: a mesma página sai como `<sha256>.txt`.
+- **Marca de origem no Windows.** `save::from_outside` diz que os bytes
+  vieram de fora quando alguma linha com o mesmo hash não é da pessoa
+  (`origin` `agent`, `tool` ou `import`) ou quando nenhuma linha fala dele.
+  Linhas excluídas e de outras investigações contam, porque os bytes são os
+  mesmos. `zone::mark` grava no arquivo o fluxo alternativo
+  `Zone.Identifier` com exatamente `[ZoneTransfer]`, `ZoneId=3` (zona
+  internet), como um navegador marca um download. Não grava `ReferrerUrl`
+  nem `HostUrl`: de onde veio a captura fica na investigação. A marca vai no
+  caminho real do disco (`canonicalize`), então `fatura.` marca `fatura`, e
+  um arquivo que não existe não é criado.
+- **Onde vale.** No `vault_export`, depois de gravar o arquivo. Na pasta da
+  investigação, nas cópias das evidências, depois de conferido o hash. Um
+  relatório exportado ou uma imagem de relatório na pasta só é marcado
+  quando uma linha de evidência com o mesmo hash veio de fora: um relatório
+  pode mostrar um PNG capturado, e não só uma imagem do canvas.
+- **O que nunca é marcado.** O que o app faz e salva pelo diálogo
+  (`Export::new`: `export_save`, `report_save_file`, `report_export_pdf`);
+  a imagem do canvas, que não tem linha de evidência; o arquivo da própria
+  pessoa sem linha de fora; `investigacao.json` e `SHA256SUMS`.
+- **Falha não derruba a exportação.** Um disco sem fluxos alternativos (FAT,
+  exFAT, alguns compartilhamentos de rede) não guarda a marca. O erro vai
+  para o log (`eprintln!`), e o arquivo exportado continua valendo. Fora do
+  Windows, `zone::mark` não faz nada.
+- **O webview segue a mesma regra.** `isActive`, `exportExtension` e
+  `exportName` em `src/features/evidence/view.ts` espelham o Rust: um
+  arquivo sem nome é oferecido como `<título>.<exportExtension>`. A tabela
+  de tipos e extensões está fixada nos testes dos dois lados
+  (`src-tauri/src/save.rs` e `src/features/evidence/view.test.ts`).
+
+**Alternativas consideradas.**
+
+- Manter `.html` e `.svg` para a página abrir bonita: abriria scripts e
+  recursos remotos com um clique.
+- Limpar o conteúdo (tirar scripts, reescrever links): mudaria os bytes e o
+  hash, e a cópia deixaria de ser a evidência.
+- Marcar tudo o que sai do app: o relatório e a pasta da investigação também
+  seriam tratados como download, e a marca perderia o sentido.
+- Uma coluna de proveniência em `evidence`: pediria migração, e `origin` já
+  diz quem gravou a linha.
+- O atributo de quarentena do macOS: o app só é testado no Windows (ver
+  Consequências).
+
+**Consequências.**
+
+- Só o nome muda. Os bytes e o hash ficam iguais, e `SHA256SUMS` confere.
+- `application/msword` agora sai como `.doc` na pasta da investigação (antes,
+  `.bin`). Documentos do Office e PDFs mantêm a extensão e contam com a
+  marca: o Office abre um arquivo marcado no Modo de Exibição Protegido.
+- Um arquivo que a pessoa baixou no navegador e depois importou perde a
+  marca do navegador: a linha é `user`, e a cópia exportada sai sem marca.
+- Uma marca antiga pode ficar quando um arquivo marcado é sobrescrito por um
+  que não seria marcado. O erro é marcar demais, não de menos.
+- Num disco sem fluxos a marca falha calada: só o log registra, e a pessoa
+  não é avisada.
+- macOS e Linux não ganham marca nem atributo de quarentena. O caminho fora
+  do Windows não foi verificado.
+- Um relatório HTML vai para a pasta da investigação como `.txt`, mas sai
+  como `.html` quando salvo pelo menu do relatório. Já era assim antes desta
+  decisão.
+- O manifesto JSON que o checador WMN guarda como evidência sai marcado. Não
+  faz mal: um JSON não roda nada.
