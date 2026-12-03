@@ -376,7 +376,11 @@ pub async fn backup_restore(app: AppHandle) -> AppResult<Option<Restored>> {
             found.entities,
             found.evidence,
             found.blobs,
-            if found.missing > 0 { format!(" ({} já faltavam)", found.missing) } else { String::new() },
+            match found.missing {
+                0 => String::new(),
+                1 => " (1 já faltava)".to_string(),
+                n => format!(" ({n} já faltavam)"),
+            },
         );
         let confirmed = app
             .dialog()
