@@ -295,9 +295,14 @@ export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Pr
   if (!label) throw new Error("O rótulo é obrigatório");
   const keys = dedupeKeys(parsed.type, label, data);
   const owners = await keyOwners(ctx.db, keys);
+  const free = keys.filter((k) => (owners.get(k) ?? id) === id);
   // The main key is the record's own; another key another record holds stays with it.
   const holder = keys[0] === undefined ? undefined : owners.get(keys[0]);
-  if (holder !== undefined && holder !== id) {
+  const taken = holder !== undefined && holder !== id;
+  // Only an edit that moves the main key is refused. A record keyed by older
+  // rules can find its main key taken already, and it still has to be saved:
+  // it keeps the keys nobody else holds.
+  if (taken && keys[0] !== dedupeKeys(parsed.type, parsed.label, parsed.data)[0]) {
     const clash = await getEntity(ctx.db, holder);
     throw new Error(`Já existe uma entidade com esse identificador: ${clash?.label ?? keys[0]}`);
   }
@@ -305,7 +310,7 @@ export async function updateEntity(ctx: Ctx, id: string, patch: EntityPatch): Pr
     label,
     summary: patch.summary !== undefined ? patch.summary?.trim() || null : undefined,
     data: patch.data,
-    dedupe_key: keys[0] ?? null,
+    dedupe_key: (taken ? free[0] : keys[0]) ?? null,
   };
   const diff = changed(current as unknown as Record<string, unknown>, next);
   // Keys are rewritten also when nothing else changed: saving a record mends them.

@@ -415,7 +415,12 @@ continuam dois registros até alguém ligar os dois (nada consolida sozinho);
 o handle antigo deixa de achar o registro depois de uma troca de handle;
 chaves gravadas antes da `0011` com um id em grafia não canônica (Steam ID3,
 Telegram `-100…`) só mudam quando o registro é salvo; telefones com e sem
-código do país não coincidem.
+código do país não coincidem. Um registro gravado antes da `0011` pode achar
+a sua chave principal já tomada por outro (o mesmo id, gravado depois em
+grafia canônica). Ele continua editável: salvar só é recusado quando a
+edição muda a chave principal para uma que outro registro tem. Nesse caso o
+registro fica com as chaves que ninguém tem (a primeira vira o
+`dedupe_key`, ou nenhum, se todas estão tomadas) até alguém ligar os dois.
 
 ### 5.4 attribute
 

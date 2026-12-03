@@ -212,6 +212,37 @@ describe("keys of a record", () => {
     expect(await keysOf(bia.id)).toEqual(["account:x:bia"]);
   });
 
+  it("still saves a record keyed by older rules whose main key another holds", async () => {
+    const owner = (await account({ platform_id: "12" })).entity;
+    const old = (await account({ handle: "ana" })).entity;
+    // Keyed by its handle when its id came in, before ids led the keys.
+    db.raw.exec(
+      `UPDATE entity SET data = '{"platform":"x","handle":"ana","platform_id":"12"}' WHERE id = '${old.id}'`,
+    );
+
+    await updateEntity(user, old.id, { label: "Ana" });
+    expect(await getEntity(db, old.id)).toMatchObject({ label: "Ana", dedupe_key: "account:x:ana" });
+    expect(await keysOf(old.id)).toEqual(["account:x:ana"]);
+    expect(await keysOf(owner.id)).toEqual(["account:x#12"]);
+
+    // Moving to a free id takes it; moving back to the taken one is refused.
+    await updateEntity(user, old.id, { data: { platform: "x", handle: "ana", platform_id: "13" } });
+    expect((await getEntity(db, old.id))?.dedupe_key).toBe("account:x#13");
+    await expect(
+      updateEntity(user, old.id, { data: { platform: "x", handle: "ana", platform_id: "12" } }),
+    ).rejects.toThrow("Já existe uma entidade com esse identificador");
+  });
+
+  it("leaves a record keyed by older rules without a key when all are taken", async () => {
+    const owner = (await account({ platform_id: "12" })).entity;
+    const old = (await account({ handle: "ana" })).entity;
+    db.raw.exec(`UPDATE entity SET data = '{"platform":"x","platform_id":"12"}' WHERE id = '${old.id}'`);
+    await updateEntity(user, old.id, { label: "Ana" });
+    expect((await getEntity(db, old.id))?.dedupe_key).toBeNull();
+    expect(await keysOf(old.id)).toEqual([]);
+    expect(await keysOf(owner.id)).toEqual(["account:x#12"]);
+  });
+
   it("mends missing keys when a record is saved unchanged", async () => {
     const { entity } = await account({ handle: "ana", platform_id: "12" });
     db.raw.exec("DELETE FROM entity_key");
