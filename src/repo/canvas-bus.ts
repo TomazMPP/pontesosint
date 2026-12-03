@@ -53,6 +53,11 @@ export class CanvasBus {
     return this.state;
   }
 
+  /** Somebody has the canvas open: view commands have where to go. */
+  get watched(): boolean {
+    return this.listeners.size > 0;
+  }
+
   subscribe(listener: (e: CanvasEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

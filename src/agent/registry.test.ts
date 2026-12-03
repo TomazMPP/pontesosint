@@ -22,10 +22,11 @@ function schemaFacts(schema: unknown): { fields: string[]; enums: string[]; clos
       enum?: string[];
       type?: unknown;
       anyOf?: unknown;
+      oneOf?: unknown;
       additionalProperties?: unknown;
     };
     facts.enums.push(...values);
-    if (rest.anyOf || Array.isArray(rest.type)) facts.unions += 1;
+    if (rest.anyOf || rest.oneOf || Array.isArray(rest.type)) facts.unions += 1;
     if (properties) {
       const names = Object.keys(properties);
       facts.fields.push(...names);

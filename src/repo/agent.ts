@@ -500,6 +500,19 @@ export async function listToolCalls(db: SqlDriver, runId: string): Promise<Agent
   return rows.map(parseCall);
 }
 
+/** The latest call of these tools that ended well, in any run of the session. */
+export async function lastOkCall(db: SqlDriver, sessionId: string, tools: string[]): Promise<AgentToolCall | null> {
+  if (tools.length === 0) return null;
+  const row = await one<ToolCallRow>(
+    db,
+    `SELECT c.* FROM agent_tool_call c JOIN agent_run r ON r.id = c.run_id
+     WHERE r.session_id = ? AND c.status = 'ok' AND c.tool IN (${tools.map(() => "?").join(", ")})
+     ORDER BY c.finished_at DESC, c.id DESC LIMIT 1`,
+    [sessionId, ...tools],
+  );
+  return row && parseCall(row);
+}
+
 function closedOutput(text: string): ToolCallOutput {
   return { summary: text, text };
 }
@@ -623,6 +636,21 @@ export async function anyNotByPerson(db: SqlDriver, table: ProvenanceTable, ids:
     db,
     `SELECT id FROM ${table} WHERE id IN (${marks}) AND origin <> 'user' LIMIT 1`,
     ids,
+  );
+  return row !== null;
+}
+
+/**
+ * Whether a machine ever wrote one of these rows, by the audit log. For tables
+ * without `origin`, such as the labels of groups and texts on a canvas.
+ */
+export async function anyTouchedByMachine(db: SqlDriver, table: "canvas_node", ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
+  const marks = ids.map(() => "?").join(", ");
+  const row = await one<{ id: number }>(
+    db,
+    `SELECT id FROM audit_log WHERE tbl = ? AND row_id IN (${marks}) AND actor <> 'user' LIMIT 1`,
+    [table, ...ids],
   );
   return row !== null;
 }

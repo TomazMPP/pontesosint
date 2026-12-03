@@ -2,7 +2,7 @@
  * The person picks a task and the session gets only its tools. The list is
  * fixed for the session: it is part of the cached prefix of every request.
  */
-export type TaskId = "username_search" | "summarize_evidence" | "draft_section";
+export type TaskId = "username_search" | "summarize_evidence" | "draft_section" | "organize_canvas";
 
 export interface AgentTask {
   id: TaskId;
@@ -71,6 +71,13 @@ export const TASKS: AgentTask[] = [
     label: "Rascunhar seção",
     goal: "Escreva o rascunho de uma seção como nota, só com o que está na base. Cite as evidências de cada afirmação e diga o que ainda é hipótese.",
     tools: [...READ, "entity_history", "add_note", "cite_evidence", "update_plan"],
+  },
+  {
+    id: "organize_canvas",
+    label: "Organizar canvas",
+    target: "canvas",
+    goal: "Organize o canvas escolhido: leia como ele está, traga entidades, evidências e notas da investigação, agrupe, arrume o layout e proponha relações com as evidências que as sustentam. Cada lote aparece para a pessoa manter ou desfazer, e toda relação entra como pendente. Se o canvas mudar enquanto você trabalha, leia de novo antes de seguir.",
+    tools: [...READ, "entity_history", "canvas_read", "canvas_apply", "add_note", "update_plan"],
   },
 ];
 

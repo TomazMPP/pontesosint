@@ -140,19 +140,31 @@ export interface AgentCanvasTarget {
   baseVersion?: number;
 }
 
-/** On a conflict it carries the canvas as it is now, so the agent can retry. */
-export type AgentCanvasResult = CommandResult & { canvas?: AgentCanvasView | null };
+/**
+ * On a conflict it carries the canvas as it is now, so the agent can retry.
+ * `dropped` counts the view commands nobody was there to see.
+ */
+export type AgentCanvasResult = CommandResult & { canvas?: AgentCanvasView | null; dropped?: number };
 
 export async function applyAgentCanvas(ctx: Ctx, target: AgentCanvasTarget, input: unknown): Promise<AgentCanvasResult> {
   if (!ctx.actor.startsWith("agent:")) throw new PermissionError("Só um run do agente usa este caminho");
   const request = agentCanvasRequest.safeParse(input);
   if (!request.success) return refusal(request.error);
 
-  const { rationale, commands } = request.data;
+  const { rationale } = request.data;
   const { canvasId } = target;
+  const bus = canvasBus(ctx.db, canvasId);
+  // Highlight and focus live only on an open screen; with none they go nowhere.
+  const commands = bus.watched ? request.data.commands : request.data.commands.filter((c) => !isEphemeral(c));
+  const dropped = request.data.commands.length - commands.length;
+  if (commands.length === 0) {
+    const canvas = await getCanvas(ctx.db, canvasId);
+    if (!canvas || canvas.deleted_at) return { ok: false, error: "not_found", message: "O canvas não existe mais" };
+    return { ok: true, version: canvas.version, nodeIds: [], relationIds: [], dropped };
+  }
   const baseVersion = target.baseVersion ?? (await getCanvas(ctx.db, canvasId))?.version ?? 0;
   const label = `Agente: ${rationale.length > 60 ? `${rationale.slice(0, 59).trimEnd()}…` : rationale}`;
-  const result = await canvasBus(ctx.db, canvasId).apply({
+  const result = await bus.apply({
     canvasId,
     baseVersion,
     actor: ctx.actor,
@@ -160,9 +172,12 @@ export async function applyAgentCanvas(ctx: Ctx, target: AgentCanvasTarget, inpu
     rationale,
     commands,
   });
-  if (result.ok || result.error !== "version_conflict") return result;
+  if (result.ok) return dropped ? { ...result, dropped } : result;
+  if (result.error !== "version_conflict") return result;
   return { ...result, canvas: await readCanvasForAgent(ctx.db, canvasId) };
 }
+
+const isEphemeral = (c: { op: string }) => c.op === "highlight" || c.op === "focus";
 
 function refusal(error: z.ZodError): AgentCanvasResult {
   const [issue] = error.issues;
