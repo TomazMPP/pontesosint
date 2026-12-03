@@ -62,4 +62,21 @@ describe("the approval card", () => {
     expect(button(html, "Editar")).toBeNull();
     expect(html).not.toContain("Aprovar abre também a confirmação do sistema.");
   });
+
+  it("is the named element that takes the focus, out of the tab order", () => {
+    const html = render({ "data-approval": "a1", tabIndex: -1 } as Partial<ComponentProps<typeof ApprovalCard>>);
+    const article = /<article([^>]*)>/.exec(html)![1];
+    expect(article).toContain('aria-label="Pedido do agente: Retratar a localização de Ana"');
+    expect(article).toContain('data-approval="a1"');
+    expect(article).toContain('tabindex="-1"');
+  });
+
+  it("keeps the name its own: a label passed in does not replace it", () => {
+    const html = render({ "aria-label": "outro" } as Partial<ComponentProps<typeof ApprovalCard>>);
+    expect(/<article([^>]*)>/.exec(html)![1]).toContain('aria-label="Pedido do agente: Retratar a localização de Ana"');
+  });
+
+  it("is not focusable as the agent panel shows it", () => {
+    expect(/<article([^>]*)>/.exec(render())![1]).not.toContain("tabindex");
+  });
 });

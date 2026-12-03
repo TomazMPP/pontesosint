@@ -2,7 +2,7 @@
  * A request of the agent and the decision of a person (docs/agente.md, section
  * 7). The title and the labels are ours; what the model wrote is a marked quote.
  */
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import type { MergeCard, MergeSignal } from "@/agent/types";
 import { visible } from "@/agent/visible";
@@ -24,12 +24,13 @@ export function ApprovalCard({
   approval,
   className,
   noApprove = null,
+  ...article
 }: {
   approval: Approval;
   className?: string;
   /** Why the request cannot be approved now, shown beside an Aprovar that is off. Rejecting still works. */
   noApprove?: string | null;
-}) {
+} & Omit<ComponentProps<"article">, "aria-label" | "children">) {
   const { payload } = approval;
   const pending = approval.status === "pending";
   const noApproveId = useId();
@@ -53,6 +54,7 @@ export function ApprovalCard({
 
   return (
     <article
+      {...article}
       aria-label={`Pedido do agente: ${approval.title}`}
       className={cn("flex min-w-0 flex-col gap-3 rounded-md border border-border-strong px-3 py-3 text-sm", className)}
     >

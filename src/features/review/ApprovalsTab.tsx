@@ -153,15 +153,19 @@ export function ApprovalsTab() {
             <section key={group.sessionId} aria-label={`Pedidos da sessão ${group.sessionTitle}`}>
               <SessionHeading group={group} />
               <ul className="flex max-w-3xl flex-col gap-3 px-6 pt-3">
-                {/* No name on the item: the card inside is named, and two names would be read twice. */}
+                {/*
+                 * The card takes the focus, not the item: the card is named, and
+                 * a name on the item too would be read twice. Out of the tab order.
+                 */}
                 {group.approvals.map((approval) => (
-                  <li
-                    key={approval.id}
-                    data-approval={approval.id}
-                    tabIndex={-1}
-                    className="rounded-md outline-none focus-visible:shadow-[0_0_0_1px_var(--ring)]"
-                  >
-                    <ApprovalCard approval={approval} noApprove={group.closedNote} />
+                  <li key={approval.id}>
+                    <ApprovalCard
+                      approval={approval}
+                      noApprove={group.closedNote}
+                      data-approval={approval.id}
+                      tabIndex={-1}
+                      className="outline-none focus-visible:shadow-[0_0_0_1px_var(--ring)]"
+                    />
                   </li>
                 ))}
               </ul>
