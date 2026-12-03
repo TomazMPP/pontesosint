@@ -46,7 +46,10 @@ describe("the approval card", () => {
   it("turns Aprovar off with the reason on the card, not only in a tooltip", () => {
     const html = render({ noApprove: CLOSED });
     const approve = button(html, "Aprovar")!;
-    expect(approve).toContain('disabled=""');
+    // Off but still reachable by Tab, so a screen reader hears why.
+    expect(approve).toContain('aria-disabled="true"');
+    expect(approve).not.toMatch(/ disabled=""/);
+    expect(approve).not.toContain('tabindex="-1"');
     const describedBy = /aria-describedby="([^"]+)"/.exec(approve)?.[1];
     expect(html).toContain(`<p id="${describedBy}" class="text-xs text-muted-foreground">${CLOSED}</p>`);
   });
