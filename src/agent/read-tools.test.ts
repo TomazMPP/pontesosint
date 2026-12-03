@@ -1,0 +1,95 @@
+/** What the tools tell the model names an account with its platform, as the screens do. */
+import { beforeEach, describe, expect, it } from "vitest";
+import { listToolCalls } from "@/repo/agent";
+import { createEntity } from "@/repo/entities";
+import { cite, createEvidence, linkEvidenceEntity } from "@/repo/evidence";
+import { createInvestigation } from "@/repo/investigations";
+import { addAttribute, addRelation } from "@/repo/statements";
+import { calls, Harness, says } from "./testing";
+
+let h: Harness;
+let inv: string;
+let github: string;
+let gitlab: string;
+let ana: string;
+
+beforeEach(async () => {
+  h = new Harness();
+  inv = (await createInvestigation(h.user, { title: "Caso" })).id;
+  const account = async (platform: string) =>
+    (
+      await createEntity(h.user, {
+        type: "account",
+        label: "@ana",
+        data: { platform, handle: "ana" },
+        investigationId: inv,
+      })
+    ).entity.id;
+  github = await account("github");
+  gitlab = await account("gitlab");
+  ana = (await createEntity(h.user, { type: "person", label: "Ana Souza", investigationId: inv })).entity.id;
+});
+
+/** One call in a run of its own: the line for people and what the model got. */
+async function call(tool: string, input: unknown) {
+  const runId = await h.run({ investigationId: inv }, calls([[tool, input]]), says("Li."));
+  const [row] = await listToolCalls(h.db, runId);
+  expect(row).toMatchObject({ status: "ok" });
+  return { summary: row!.output!.summary, out: JSON.parse(row!.output!.text) };
+}
+
+describe("a read", () => {
+  it("of search hits names the account a hit is, or belongs to", async () => {
+    await addAttribute(h.user, { entityId: github, prop: "bio", value: "Desenvolvedora" });
+    const { out: accounts } = await call("kb_search", { query: "ana", scope: "investigation" });
+    const titles = (accounts as { kind: string; type: string; title: string }[])
+      .filter((r) => r.kind === "entity" && r.type === "account")
+      .map((r) => r.title);
+    expect(titles.sort()).toEqual(["@ana (GitHub)", "@ana (GitLab)"]);
+
+    const { out: bio } = await call("kb_search", { query: "Desenvolvedora", scope: "investigation" });
+    expect(bio).toMatchObject([{ kind: "attribute", of: "@ana (GitHub)" }]);
+  });
+
+  it("of an entity gives its name", async () => {
+    const { summary, out } = await call("get_entity", { entityId: gitlab });
+    expect(summary).toBe("Entidade @ana (GitLab)");
+    expect(out).toMatchObject({ label: "@ana", name: "@ana (GitLab)" });
+  });
+
+  it("of relations names the other end", async () => {
+    await addRelation(h.user, { sourceId: ana, targetId: github, type: "owns_account" });
+    const { out } = await call("list_relations", { entityIds: [ana] });
+    expect(out).toMatchObject([{ type: "owns_account", other: "@ana (GitHub)" }]);
+  });
+
+  it("of evidence names the entities it is linked to and what cites it", async () => {
+    const page = (await createEvidence(h.user, { kind: "webpage", title: "Perfil", investigationId: inv })).id;
+    await linkEvidenceEntity(h.user, page, github);
+    await cite(h.user, { evidenceId: page, targetType: "entity", targetId: gitlab });
+    const link = (await addRelation(h.user, { sourceId: github, targetId: gitlab, type: "links_to" })).id;
+    await cite(h.user, { evidenceId: page, targetType: "relation", targetId: link });
+    const bio = (await addAttribute(h.user, { entityId: github, prop: "bio", value: "Dev" })).id;
+    await cite(h.user, { evidenceId: page, targetType: "attribute", targetId: bio });
+    const { out } = await call("get_evidence", { evidenceId: page, withText: false });
+    expect(out.entities).toEqual([{ id: github, type: "account", name: "@ana (GitHub)" }]);
+    // A relation goes by its source; an attribute by its value.
+    expect(out.cited_by).toMatchObject([
+      { type: "entity", id: gitlab, label: "@ana (GitLab)" },
+      { type: "relation", id: link, label: "@ana (GitHub)" },
+      { type: "attribute", id: bio, label: "Dev" },
+    ]);
+  });
+});
+
+describe("a proposed account", () => {
+  it("is named with its platform in the line for people", async () => {
+    const { summary } = await call("propose_entity", {
+      type: "account",
+      label: "@bia",
+      platform: "github",
+      handle: "bia",
+    });
+    expect(summary).toBe("Entidade proposta: @bia (GitHub)");
+  });
+});

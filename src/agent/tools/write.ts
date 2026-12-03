@@ -3,7 +3,15 @@
  * repositories and triggers refuse it again.
  */
 import { z } from "zod";
-import { ATTRIBUTE_PROPS, ENTITY_TYPES, NOTE_KINDS, RELATION_TYPES, STANCES, STATUS_LABEL } from "@/domain/model";
+import {
+  ATTRIBUTE_PROPS,
+  entityName,
+  ENTITY_TYPES,
+  NOTE_KINDS,
+  RELATION_TYPES,
+  STANCES,
+  STATUS_LABEL,
+} from "@/domain/model";
 import { dataFromLabel } from "@/domain/normalize";
 import type { SqlDriver } from "@/lib/db/driver";
 import { isAgentPending, mustGetRun, setPlan } from "@/repo/agent";
@@ -59,7 +67,7 @@ const proposeEntity = agentTool({
     const { entity, created } = await createEntity(ctx, { type, label, data, investigationId });
     if (entity.deleted_at) throw new Error("Esta entidade já existiu e foi excluída por uma pessoa.");
     return {
-      summary: created ? `Entidade proposta: ${entity.label}` : `A entidade já existia: ${entity.label}`,
+      summary: created ? `Entidade proposta: ${entityName(entity)}` : `A entidade já existia: ${entityName(entity)}`,
       forModel: JSON.stringify({ id: entity.id, created, review_state: entity.review_state }),
       untrusted: false,
     };

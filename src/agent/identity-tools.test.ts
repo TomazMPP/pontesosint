@@ -305,6 +305,38 @@ describe("request_merge", () => {
     expect(out!.text).not.toContain("Cris");
   });
 
+  it("names accounts with their platform, on the card and in what is compared", async () => {
+    const account = async (platform: string, investigationId = inv) =>
+      (
+        await createEntity(h.user, {
+          type: "account",
+          label: "@ana",
+          data: { platform, handle: "ana" },
+          investigationId,
+        })
+      ).entity.id;
+    const github = await account("github");
+    const gitlab = await account("gitlab");
+    const x = await account("x", (await createInvestigation(h.user, { title: "Outro" })).id);
+    await decideMatch(h.user, { aId: github, bId: x, judgement: "positive", tier: "possible", rationale: "Confirmei" });
+    const pair = { aId: github, bId: gitlab };
+    const runId = await resolve(calls([propose(pair)]), calls([askMerge({ ...pair, tier: "possible" })]));
+    const [approval] = await listRunApprovals(h.db, runId);
+    const name = { [github]: "@ana (GitHub)", [gitlab]: "@ana (GitLab)", [x]: "@ana (X)" };
+    const [root] = await h.db.select<{ id: string }>(
+      "SELECT id FROM entity WHERE id IN (?, ?, ?) ORDER BY created_at, id LIMIT 1",
+      [github, gitlab, x],
+    );
+
+    const card = approval!.payload.merge!;
+    expect([card.a, card.b].sort()).toEqual(["@ana (GitHub)", "@ana (GitLab)"]);
+    expect(card).toMatchObject({ root: name[root!.id], alsoJoins: ["@ana (X)"] });
+    const { before, after } = approval!.payload.diff as Record<string, Record<string, string>>;
+    expect([before!["Registro A"], before!["Registro B"]].sort()).toEqual(["@ana (GitHub)", "@ana (GitLab)"]);
+    expect(before!["Já agrupados com eles"]).toBe("@ana (X)");
+    expect(after!["Responde pelo grupo"]).toBe(name[root!.id]);
+  });
+
   it("refuses records outside the investigation", async () => {
     const other = (await createInvestigation(h.user, { title: "Outro" })).id;
     const stranger = await person("Cris", other);
