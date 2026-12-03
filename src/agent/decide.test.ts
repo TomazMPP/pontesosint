@@ -4,6 +4,7 @@ import type { Stance } from "@/domain/model";
 import { getApproval, listRunApprovals, type Approval } from "@/repo/approvals";
 import { createEntity } from "@/repo/entities";
 import { cite, createEvidence, deleteEvidence } from "@/repo/evidence";
+import { createNote } from "@/repo/notes";
 import { addAttribute, addRelation, deleteAttribute, updateAttribute } from "@/repo/statements";
 import { decideRequest } from "./decide";
 import { createRegistry, TOOLS } from "./registry";
@@ -78,6 +79,21 @@ describe("the dialog of a critical request", () => {
     const value = "\u{1F600}".repeat(300);
     const message = await messageOf(approval, { before: { Valor: value }, after: { Valor: value } });
     expect(message).toBe(`Antes\nValor: ${value}\n\nDepois\nValor: ${value}`);
+  });
+
+  it("gets whole characters from a note cut for its card", async () => {
+    // A note without a title shows the start of its body; the 200th character is outside the BMP.
+    const note = await createNote(h.user, { body: `${"x".repeat(199)}\u{1F600} e o resto` });
+    const runId = await h.run(
+      { task: "summarize_evidence", prompt: "Resuma" },
+      calls([["request_delete", { targetType: "note", id: note.id, reason: "Duplicada." }]]),
+    );
+    const [approval] = await listRunApprovals(h.db, runId);
+    h.answer = false;
+    expect(await h.runner.decide(approval!.id, { status: "approved" })).toBe(false);
+    const { message } = h.dialogs.at(-1)!;
+    expect(message).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(message).toContain(`Nota: ${"x".repeat(199)}\u{1F600}\n`);
   });
 
   it("never splits a written out character or a character when it cuts the message", async () => {

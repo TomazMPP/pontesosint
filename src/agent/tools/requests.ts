@@ -114,6 +114,12 @@ async function setStatus(ctx: Ctx, type: "attribute" | "relation", rowId: string
   else await updateRelation(ctx, rowId, { status });
 }
 
+/**
+ * How a note without a title is named: the start of its body, cut between
+ * characters. Half a character cannot reach the native dialog.
+ */
+const opening = (body: string) => Array.from(body).slice(0, 200).join("");
+
 /** A row that can be deleted and brought back, and how it reads. */
 async function removable(db: SqlDriver, type: "entity" | "evidence" | "note", rowId: string) {
   if (type === "entity") {
@@ -126,7 +132,7 @@ async function removable(db: SqlDriver, type: "entity" | "evidence" | "note", ro
     return { deleted: row.deleted_at !== null, card: { Evidência: row.title } as Card };
   }
   const row = await mustGet<Note>(db, "note", rowId);
-  return { deleted: row.deleted_at !== null, card: { Nota: row.title ?? row.body.slice(0, 200) } as Card };
+  return { deleted: row.deleted_at !== null, card: { Nota: row.title ?? opening(row.body) } as Card };
 }
 
 // ------------------------------------------------------------------ status
@@ -199,7 +205,7 @@ const requestHypothesisState = requestTool({
     if (note.kind !== "hypothesis" || note.deleted_at) throw new Error("Esta nota não é uma hipótese.");
     const state = note.hypothesis_state ?? "open";
     if (state === input.state) throw new Error("A hipótese já está nesse estado.");
-    const before: Card = { Hipótese: note.title ?? note.body.slice(0, 200), Estado: HYPOTHESIS_STATE_LABEL[state] };
+    const before: Card = { Hipótese: note.title ?? opening(note.body), Estado: HYPOTHESIS_STATE_LABEL[state] };
     return {
       kind: "promote_status",
       title: "Mudar o estado de uma hipótese",
