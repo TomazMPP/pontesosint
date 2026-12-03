@@ -30,6 +30,10 @@ interface Rule {
   schemes: Scheme[];
 }
 
+/** A channel's Bot API number, -(10^12 + N): above any group's, which has up to 12 digits. */
+const TELEGRAM_CHANNEL = /^-1\d{12}$/;
+const TELEGRAM_CHANNEL_BASE = 1_000_000_000_000n;
+
 /**
  * Platforms with more than one kind of id, or ids that need a server. Any
  * other platform has a single scheme, `id`, and takes any value.
@@ -50,13 +54,14 @@ const RULES: Record<string, Rule> = {
       { kind: "id2", pattern: /^STEAM_[0-5]:[01]:\d+$/i },
     ],
   },
-  // Bot API numbers: a user is positive, a channel or supergroup -100…, a group negative.
+  // Bot API numbers: a user is positive, a group -N up to 12 digits, a
+  // channel or supergroup -(10^12 + N), 13 digits (-100… while N is short).
   telegram: {
     primary: "user",
     schemes: [
       { kind: "user", pattern: /^\d+$/ },
-      { kind: "channel", pattern: /^-100\d+$/ },
-      { kind: "chat", pattern: /^-\d+$/ },
+      { kind: "channel", pattern: TELEGRAM_CHANNEL },
+      { kind: "chat", pattern: /^-\d{1,12}$/ },
     ],
   },
   facebook: {
@@ -103,7 +108,9 @@ function canonical(platform: string, scheme: string, id: string): PlatformId {
       return account === null ? { scheme, id } : { scheme: "id64", id: String(STEAM_ID64_BASE + account) };
     }
     case "telegram":
-      if (scheme === "channel") return { scheme, id: id.replace(/^-100(?=\d)/, "") };
+      if (scheme === "channel" && TELEGRAM_CHANNEL.test(id)) {
+        return { scheme, id: String(BigInt(id.slice(1)) - TELEGRAM_CHANNEL_BASE) };
+      }
       return { scheme, id: scheme === "chat" ? id.replace(/^-(?=\d)/, "") : id };
     case "reddit":
       return { scheme, id: scheme === "id" ? id.replace(/^t2_/i, "").toLowerCase() : id };

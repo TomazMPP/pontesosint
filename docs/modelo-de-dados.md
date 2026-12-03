@@ -347,7 +347,9 @@ conta de três jeitos. `id_scheme` guarda o esquema como `tipo` ou
 `tipo@servidor` (`local@fosstodon.org`); vazio, `resolvePlatformId()` deduz o
 esquema pela forma do id, e um esquema que precisa de servidor nunca é
 deduzido. Cada id vai para uma grafia canônica: Steam ID2 e ID3 viram ID64,
-Telegram `-100N` vira o canal `N`, Reddit perde o `t2_`, a URI de ator do
+o número de 13 dígitos do Telegram (`-100N`, ou seja −(10¹² + N)) vira o
+canal `N`, enquanto um negativo de até 12 dígitos é grupo, mesmo começando
+por 100; Reddit perde o `t2_`, a URI de ator do
 Mastodon passa por `normalizeUrl`. Plataformas fora da tabela `RULES` têm um
 esquema só, `id`, que aceita qualquer valor. Um id cujo esquema não se sabe
 (número solto no Mastodon, texto num campo numérico do GitHub) não forma chave

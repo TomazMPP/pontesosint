@@ -26,6 +26,16 @@ describe("resolvePlatformId", () => {
     expect(resolvePlatformId("telegram", "-4567")).toEqual({ scheme: "chat", id: "4567" });
   });
 
+  it("tells a Telegram group from a channel by size, not by a -100 prefix", () => {
+    // A group's number can start with 100; a channel's has 13 digits.
+    expect(resolvePlatformId("telegram", "-100123")).toEqual({ scheme: "chat", id: "100123" });
+    expect(resolvePlatformId("telegram", "-100123456789")).toEqual({ scheme: "chat", id: "100123456789" });
+    expect(resolvePlatformId("telegram", "-1000123456789")).toEqual({ scheme: "channel", id: "123456789" });
+    expect(resolvePlatformId("telegram", "-1012345678901")).toEqual({ scheme: "channel", id: "12345678901" });
+    expect(resolvePlatformId("telegram", "-1001234567890", "channel")).toEqual({ scheme: "channel", id: "1234567890" });
+    expect(resolvePlatformId("telegram", "-20000000000000")).toBeNull();
+  });
+
   it("drops the Reddit prefix and case", () => {
     expect(resolvePlatformId("reddit", "t2_ABC12")).toEqual({ scheme: "id", id: "abc12" });
   });
