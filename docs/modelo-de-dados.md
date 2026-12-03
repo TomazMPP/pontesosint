@@ -623,9 +623,10 @@ pedido, com o `tool_call_id` da chamada:
 - `Egress::record` confere a execução e a chamada e insere a linha na mesma
   transação, antes de o pedido sair. Se a conferência falha, o pedido não sai.
 - A resposta entra uma vez: `http_status` e `bytes_in`. Um pedido que a busca
-  larga ao parar também é preenchido, com `http_status` nulo e `bytes_in = 0`
-  ("sem resposta" no registro da sessão). Com `bytes_in` ainda nulo, a tela diz
-  "aguardando resposta".
+  larga ao parar também é preenchido, com o que chegou até ali. Se o site não
+  respondeu, `http_status` fica nulo e `bytes_in = 0` ("sem resposta" no
+  registro da sessão). Com `bytes_in` ainda nulo, a tela diz "aguardando
+  resposta".
 - No orçamento, a busca inteira conta como uma chamada de rede, por mais sites
   que consulte. `network_calls` sobe só no primeiro pedido da chamada, e a
   conta do limite soma cada `search` e `fetch` mais as chamadas distintas de
