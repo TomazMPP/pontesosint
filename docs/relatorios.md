@@ -4,9 +4,9 @@ Especificação do M8. Estado em 2026-12-02: o núcleo existe (tabelas com
 triggers, repositório, modelo do documento, validador, resolvedor, documento
 inicial e exportação em Markdown, HTML e PDF) e as telas `/reports` e
 `/reports/:id` também (lista, editor Tiptap, verificação, versões, finalizar e
-exportar). A imagem do grafo entra direto do canvas (seção 5.1). As telas
-ainda não foram conferidas num navegador nem no app aberto. Falta a ferramenta
-`report_suggest` do agente.
+exportar). A imagem do grafo entra direto do canvas (seção 5.1), e o agente
+sugere blocos com `report_suggest` (seção 7). As telas ainda não foram
+conferidas num navegador nem no app aberto.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -56,6 +56,7 @@ parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe)
 | Typst | `typst`, `typst-layout` e `typst-pdf` 0.15.1; `typst-as-lib` 0.18.0 | implementado |
 | Tiptap | `@tiptap/core`, `pm`, `react`, `starter-kit` e `extension-unique-id` 3.35.1 | implementado |
 | Resultados do WhatsMyName | [ferramentas-osint.md](ferramentas-osint.md), seção 3 | implementado |
+| Ferramentas do agente `report_read` e `report_suggest`, tarefa "Sugerir no relatório" | `src/agent/tools/report.ts`, `src/agent/tasks.ts` | implementado (seção 7) |
 
 ## 2. Estrutura do relatório
 
@@ -329,8 +330,10 @@ gerada pelo webview.
   investigação; o usuário escolhe um (se houver só um, ele já vem escolhido) e
   a legenda, que começa com o nome do canvas. Rascunhos de título igual (todo
   relatório novo começa como "Relatório: <investigação>") mostram também
-  quando mudaram pela última vez. Sem rascunho, o diálogo diz para criar um em
-  Relatórios.
+  quando mudaram pela última vez. Sem rascunho, o diálogo diz como conseguir
+  um ("Novo relatório", ou "Nova revisão" de um relatório final) e oferece "Ir
+  para Relatórios". Se o usuário fecha o diálogo antes de a imagem entrar, um
+  erro chega como aviso (toast), em vez de sumir com o diálogo.
 - A imagem sai da vista Canvas pela mesma rotina da exportação
   ([canvas.md](canvas.md), seção 9), sem seleção. O lado maior vai até
   1.600 px (o PNG tem o dobro de pixels, até 10,24 megapixels), para que um PDF
@@ -440,12 +443,29 @@ evidência citada por uma versão final.
 
 ## 7. Rascunho do agente
 
-Status: parcial (M8, depende do M7). O repositório já confere a escrita da
-máquina (`saveDraft` com ator de agente): só aceita acrescentar `suggestion` do
-próprio run, sem `graphImage`, com ids que existem e evidência da investigação.
-O editor mostra a sugestão, aceita ou rejeita (o bloco inteiro) e recebe as que
-chegam com ele aberto. Falta a ferramenta `report_suggest`, classe W1, descrita
-em [agente.md](agente.md).
+Status: implementado (M8 e M7), com testes em
+`src/agent/report-tools.test.ts`; ainda não conferido no app com um modelo
+real. O repositório confere a escrita da máquina (`saveDraft` com ator de
+agente): só aceita acrescentar `suggestion` do próprio run, sem `graphImage`,
+com ids que existem e evidência da investigação. O editor mostra a sugestão,
+aceita ou rejeita (o bloco inteiro) e recebe as que chegam com ele aberto.
+
+O agente escreve pela tarefa "Sugerir no relatório" (`suggest_report`,
+`src/agent/tasks.ts`). Ao abrir a sessão, a pessoa escolhe um rascunho da
+investigação aberta (o alvo da sessão); um relatório final não aparece. As
+ferramentas ficam em `src/agent/tools/report.ts`:
+
+- `report_read`, classe R0: lê o rascunho da sessão, seção por seção, com o
+  texto aceito, as evidências e entidades citadas e quantas sugestões esperam
+  a pessoa. O texto de cada seção é cortado em 3000 caracteres.
+- `report_suggest`, classe W1: acrescenta um bloco `suggestion` a uma seção.
+  Confere cada `evidenceId`, `entityId` e afirmação (atributo ou relação)
+  contra a investigação, e o primeiro que não existe ou é de fora encerra a
+  chamada com erro ao modelo. Nunca grava `graphImage` e nunca sugere na capa.
+  Se a pessoa salvou no meio, relê o rascunho e tenta de novo uma vez; se ela
+  salvou de novo, desiste.
+- Um rascunho finalizado ou excluído no meio da sessão encerra as duas
+  ferramentas com erro ao modelo.
 
 - O agente nunca edita o texto do usuário. Ele insere blocos `suggestion` numa
   seção, com conteúdo montado de JSON validado por zod: parágrafos, listas,
@@ -461,8 +481,8 @@ em [agente.md](agente.md).
 - O repositório confere a escrita da máquina: o documento novo tem de ser o
   antigo mais nós `suggestion`. Qualquer outra diferença é recusada.
 - Concorrência: a gravação do agente compara `report.updated_at`. Se o usuário
-  salvou no meio, a ferramenta relê e tenta de novo. Com o editor aberto, a
-  sugestão entra como transação do editor.
+  salvou no meio, a ferramenta relê e tenta de novo, uma vez. Com o editor
+  aberto, a sugestão entra como transação do editor.
 - O agente não finaliza, não exporta e não reabre.
 - Mandar dados da base ao provedor para rascunhar segue a minimização de
   [agente.md](agente.md), seção 9. Uma investigação com provedor local
@@ -630,9 +650,9 @@ Estimativa de esforço da pesquisa para o editor, não verificada: 1 a 2 semanas
 
 ## 10. WhatsMyName
 
-Status: implementado (`src/repo/report-wmn.ts`,
-`src/domain/report/attribution.ts`), menos o resumo dos overrides: o SHA deles
-não está em `tool_run.input`, então a linha de modificações é fixa.
+Status: implementado (`src/repo/report-wmn.ts`, `src/repo/report-resolve.ts`,
+`src/domain/report/attribution.ts`), com testes em
+`src/repo/report-wmn.test.ts` e `src/domain/report/attribution.test.ts`.
 
 **Decisão.** Se o relatório usa qualquer resultado do WhatsMyName, a
 atribuição CC BY-SA 4.0 entra sozinha, no fim do relatório (parte
@@ -657,9 +677,19 @@ Texto: o proposto em [ferramentas-osint.md](ferramentas-osint.md), seção 3.11:
 - o aviso de copyright do array `license` do dataset fixado, copiado sem
   alteração;
 - o link da licença (https://creativecommons.org/licenses/by-sa/4.0/);
-- as modificações: nenhuma, ou o resumo dos overrides usados, a partir do SHA
-  dos overrides em `tool_run.input`. Hoje o texto diz que os registros não
-  mudaram e que alguns sites ficam fora da consulta por uma lista do app;
+- as modificações, a partir do SHA dos overrides que cada run alcançado
+  gravou em `tool_run.input.overridesSha` (`wmnOverrides`,
+  `wmnAttribution`). Os runs alcançados são os das regras acima: o que
+  coletou a evidência citada (ou aquela de que ela deriva), o do
+  `tool_result` que aponta para ela e o que gravou a linha mostrada
+  (`wmnEvidenceRuns`, `fromRun`). O texto sempre diz que os registros do
+  dataset não mudaram, e então:
+  - todos os runs com o SHA da lista que este build traz (`WMN_OVERRIDES`):
+    quantos sites a lista deixa fora, por motivo, e o SHA-256 dela;
+  - outros SHAs: a lista deles, e "Algumas buscas não registraram a lista."
+    quando algum run não gravou SHA;
+  - nenhum run com SHA (runs antigos): o texto geral, que diz que alguns
+    sites ficam fora da consulta por uma lista própria do app;
 - a frase "Os resultados são pistas a verificar, não fatos."
 
 As linhas do apêndice de fontes que vêm do WhatsMyName levam a mesma marca.
@@ -711,7 +741,11 @@ Testes que existem:
   (`src/domain/report/report.test.ts` e os testes de `src-tauri/src/reports.rs`,
   que compilam PDFs).
 - WhatsMyName: a atribuição aparece se e só se algum item resolvido chega a um
-  run com `tool = 'wmn'`.
+  run com `tool = 'wmn'`, e a linha de modificações segue o SHA dos overrides
+  de cada run alcançado (`src/repo/report-wmn.test.ts`).
+- Agente (`src/agent/report-tools.test.ts`): `report_read` e `report_suggest`,
+  ids fora da investigação, capa recusada, nova tentativa depois de um
+  salvamento da pessoa, relatório finalizado ou excluído.
 - Editor (`src/features/reports/editor/*.test.ts`): ida e volta entre documento
   e editor, seções protegidas, regras de colar, mover blocos, aceitar e rejeitar
   sugestão, salvamento com conflito e com sugestão ou imagem do canvas que chega
@@ -722,9 +756,8 @@ Testes que existem:
   quando os rótulos da tela mudam (`src/repo/report-content.test.ts`).
 - Leituras do editor (`src/repo/report-editor.test.ts`).
 
-Testes que faltam: a ferramenta `report_suggest`, os componentes da tela (não
-há teste de componente no projeto) e o caminho completo no app aberto (diálogo
-de salvar).
+Testes que faltam: os componentes da tela (não há teste de componente no
+projeto) e o caminho completo no app aberto (diálogo de salvar).
 
 ## 13. A verificar
 
