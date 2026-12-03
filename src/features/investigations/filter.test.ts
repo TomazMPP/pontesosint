@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Investigation } from "@/domain/model";
-import { filterInvestigations, viewOptions } from "./filter";
+import { filterInvestigations, isOpen, viewOptions } from "./filter";
 
 const row = (title: string, over: Partial<Investigation> = {}): Investigation => ({
   id: title,
@@ -31,6 +31,14 @@ describe("filterInvestigations", () => {
     expect(titles("closed")).toEqual(["Encerrada"]);
     expect(titles("archived")).toEqual(["Arquivada"]);
     expect(titles("deleted")).toEqual(["Excluída"]);
+  });
+
+  it("leaves a deleted case out of the open view, whatever its status", () => {
+    const deleted = [row("Pausada excluída", { status: "paused", deleted_at: "2026-12-02T00:00:00.000Z" })];
+    expect(filterInvestigations(deleted, "open", "")).toEqual([]);
+    expect(filterInvestigations(deleted, "paused", "")).toEqual([]);
+    expect(isOpen("active") && isOpen("paused")).toBe(true);
+    expect(isOpen("closed") || isOpen("archived")).toBe(false);
   });
 
   it("matches title, purpose and summary ignoring accents and case", () => {

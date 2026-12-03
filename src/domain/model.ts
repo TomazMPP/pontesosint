@@ -249,6 +249,18 @@ export const INVESTIGATION_STATUS_LABEL: Record<InvestigationStatus, string> = {
   archived: "Arquivada",
 };
 
+/**
+ * Statuses of an open investigation: the sidebar offers it as the workspace,
+ * and the agent acts in it. Deleted ones are never open.
+ */
+export const OPEN_INVESTIGATION_STATUSES: readonly InvestigationStatus[] = ["active", "paused"];
+
+export const isOpenStatus = (status: string): boolean => (OPEN_INVESTIGATION_STATUSES as readonly string[]).includes(status);
+
+/** Active or paused, and not deleted. */
+export const isOpenInvestigation = (row: { status: string; deleted_at: string | null }): boolean =>
+  row.deleted_at == null && isOpenStatus(row.status);
+
 export const MEMBER_ROLES = ["subject", "related", "reference"] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = {

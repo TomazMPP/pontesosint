@@ -4,6 +4,7 @@
  * row of their own; what a person does to a run has.
  */
 import type { Budget, Message, PlanStep, ProviderId, StopReason, Usage } from "@/agent/types";
+import { OPEN_INVESTIGATION_STATUSES } from "@/domain/model";
 import type { SqlDriver, Statement } from "@/lib/db/driver";
 import { nowIso } from "@/lib/utils";
 import { expireStmts } from "./approvals";
@@ -116,20 +117,25 @@ export function targetOfSession(session: Pick<AgentSession, "canvas_id" | "repor
 /** Why the investigation of a session is not open. */
 export type ClosedCase = "closed" | "archived" | "deleted" | "missing";
 
+/** The open-case rule of the domain, as SQL over the investigation aliased `i`. */
+const OPEN_CASE_SQL = `(i.deleted_at IS NULL AND i.status IN (${OPEN_INVESTIGATION_STATUSES.map((s) => `'${s}'`).join(", ")}))`;
+
 /**
  * Why the investigation of the run's session is not open, or `null` when it is
- * or the session has none. Open means active or paused and not deleted, as in
- * the sidebar. Nothing the agent asked runs in a case that is not open.
+ * or the session has none. Open is the rule of the domain (active or paused,
+ * not deleted), the same as in the sidebar. Nothing the agent asked runs in a
+ * case that is not open.
  */
 export async function closedCaseOfRun(db: SqlDriver, runId: string): Promise<ClosedCase | null> {
   const row = await one<{
     investigation_id: string | null;
     found: string | null;
+    open: number | null;
     status: string | null;
     deleted_at: string | null;
   }>(
     db,
-    `SELECT s.investigation_id, i.id AS found, i.status, i.deleted_at
+    `SELECT s.investigation_id, i.id AS found, ${OPEN_CASE_SQL} AS open, i.status, i.deleted_at
      FROM agent_run r
      JOIN agent_session s ON s.id = r.session_id
      LEFT JOIN investigation i ON i.id = s.investigation_id
@@ -139,8 +145,9 @@ export async function closedCaseOfRun(db: SqlDriver, runId: string): Promise<Clo
   if (!row) throw new NotFoundError("agent_run", runId);
   if (row.investigation_id === null) return null;
   if (row.found === null) return "missing";
+  if (row.open) return null;
   if (row.deleted_at !== null) return "deleted";
-  return row.status === "active" || row.status === "paused" ? null : (row.status as ClosedCase);
+  return row.status as ClosedCase;
 }
 
 export interface SessionItem extends AgentSession {
