@@ -539,16 +539,19 @@ async function nodeViews(db: SqlDriver, canvas: Canvas): Promise<CanvasNodeView[
     const card = parseJson<(Omit<EntityCard, "data"> & { platform?: unknown }) | null>(entity, null);
     return {
       ...parseNode(row),
-      entity: card && {
-        ...card,
-        data: nameData(card.platform),
-        member: Boolean(card.member),
-        neighbors: neighbors.get(row.ref_id!) ?? 0,
-      },
+      entity: card && toEntityCard(card, neighbors.get(row.ref_id!) ?? 0),
       evidence: parseJson<EvidenceCard | null>(evidence, null),
       note: parseJson<NoteCard | null>(note, null),
     };
   });
+}
+
+/** The platform read by the query moves into `data`, the only place the card type has for it. */
+function toEntityCard(
+  { platform, ...card }: Omit<EntityCard, "data"> & { platform?: unknown },
+  neighbors: number,
+): EntityCard {
+  return { ...card, data: nameData(platform), member: Boolean(card.member), neighbors };
 }
 
 /** The edges of a canvas (docs/canvas.md, section 6.3), hidden ones included. */

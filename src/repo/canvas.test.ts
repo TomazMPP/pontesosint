@@ -242,6 +242,8 @@ describe("account names", () => {
     const data = (await loadCanvas(db, canvasId))!;
     const by = (id: string) => data.nodes.find((n) => n.ref_id === id)!;
     expect(by(gh).entity).toMatchObject({ label: "@ana_exemplo", data: { platform: "github" } });
+    // The platform travels in `data` only, as the card type says.
+    expect(by(gh).entity).not.toHaveProperty("platform");
     expect(by(ana).entity!.data).toEqual({});
     expect((await canvasNeighbors(db, canvasId, ana)).map((f) => [f.label, f.data])).toEqual([
       ["@ana_exemplo", { platform: "reddit" }],
