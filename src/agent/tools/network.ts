@@ -102,11 +102,15 @@ const usernameScan = agentTool({
     ctx.signal.addEventListener("abort", stop);
     try {
       ctx.signal.throwIfAborted();
-      const summary = await ipc.wmnScan(run.id, (event) => {
-        // A cancel before the scan could hear it is said again.
-        if (ctx.signal.aborted) stop();
-        if (event.type === "result") observations.push(event.observation);
-      });
+      const summary = await ipc.wmnScan(
+        run.id,
+        (event) => {
+          // A cancel before the scan could hear it is said again.
+          if (ctx.signal.aborted) stop();
+          if (event.type === "result") observations.push(event.observation);
+        },
+        ctx.toolCallId,
+      );
       await recordWmnRun(ctx.db, run.id, observations, summary, info.overridesSha);
       const found = (await listResults(ctx.db, run.id)).filter((r) => r.outcome === "found");
       return {

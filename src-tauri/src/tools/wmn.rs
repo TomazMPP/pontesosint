@@ -5,6 +5,10 @@
 //! is a result. Entries that would break the collection rules are skipped and
 //! say why. What a run asks for comes from its `tool_run` row, so the record
 //! and the requests cannot disagree.
+//!
+//! A scan an agent run asked for also logs each request in `agent_egress`,
+//! before it leaves, and stops when the run is cancelled. A scan a person
+//! starts in Ferramentas logs nothing there: its record is the `tool_run`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
@@ -15,12 +19,14 @@ use futures_util::stream;
 use reqwest::header::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, LOCATION, RETRY_AFTER,
 };
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 use url::Url;
 
 use crate::db::Db;
+use crate::egress::{Cancel, Egress, Kind, Outgoing, Received, ToolCall};
 use crate::error::{AppError, AppResult};
 use crate::vault::{Vault, sha256_hex};
 
@@ -255,6 +261,12 @@ struct Planned {
     body: Option<String>,
 }
 
+impl Planned {
+    fn method(&self) -> &'static str {
+        if self.body.is_some() { "POST" } else { "GET" }
+    }
+}
+
 fn in_scope(site: &Site, input: &ScanInput) -> bool {
     (input.nsfw || site.cat != NSFW) && input.categories.as_ref().is_none_or(|cats| cats.contains(&site.cat))
 }
@@ -475,11 +487,13 @@ pub(super) fn decode(bytes: &[u8], content_type: Option<&str>) -> String {
     encoding.decode(bytes).0.into_owned()
 }
 
-async fn read_body(resp: reqwest::Response) -> Result<Vec<u8>, &'static str> {
+/// Reads the body, counting in `read` every byte that came, also past the limit.
+async fn read_body(resp: reqwest::Response, read: &mut u64) -> Result<Vec<u8>, &'static str> {
     let mut body = Vec::new();
     let mut chunks = resp.bytes_stream();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(|e| failure_class(&e))?;
+        *read += chunk.len() as u64;
         if body.len() + chunk.len() > MAX_BODY {
             return Err("body_too_large");
         }
@@ -488,43 +502,92 @@ async fn read_body(resp: reqwest::Response) -> Result<Vec<u8>, &'static str> {
     Ok(body)
 }
 
-async fn fetch(client: &reqwest::Client, p: &Planned) -> Fetched {
+/// The agent run a scan logs its requests for.
+#[derive(Clone, Copy)]
+struct Logged<'a> {
+    egress: &'a Egress<'a>,
+    call: ToolCall<'a>,
+}
+
+impl Logged<'_> {
+    fn record(self, p: &Planned) -> AppResult<String> {
+        self.egress.record(&Outgoing {
+            run_id: self.call.run_id,
+            tool_call_id: Some(self.call.id),
+            kind: Kind::Username,
+            method: p.method(),
+            url: &p.url,
+            body: p.body.as_deref().unwrap_or_default().as_bytes(),
+        })
+    }
+}
+
+enum Answer {
+    Done(Fetched),
+    /// 429, or 503 with `Retry-After`: the site asks to wait.
+    Busy { status: u16, wait: Option<Duration> },
+}
+
+/// One request. `got` follows what came back, for the log.
+async fn ask(client: &reqwest::Client, p: &Planned, got: &mut Received) -> Answer {
+    let req = match &p.body {
+        Some(b) => client.post(p.url.clone()).body(b.clone()),
+        None => client.get(p.url.clone()),
+    };
+    let resp = match req.headers(p.headers.clone()).send().await {
+        Ok(r) => r,
+        Err(e) => return Answer::Done(Fetched::failure(None, Outcome::Error, failure_class(&e))),
+    };
+    let status = resp.status().as_u16();
+    got.status = Some(status);
+    let retry_after = header_text(resp.headers(), RETRY_AFTER, 40);
+    if status == 429 || (status == 503 && retry_after.is_some()) {
+        let wait = retry_after.and_then(|v| v.trim().parse().ok()).map(Duration::from_secs);
+        return Answer::Busy { status, wait };
+    }
+    let location = header_text(resp.headers(), LOCATION, 2048);
+    let content_type = header_text(resp.headers(), CONTENT_TYPE, 200);
+    let cf_challenge = resp.headers().get("cf-mitigated").is_some_and(|v| v.as_bytes() == b"challenge");
+    let body = match read_body(resp, &mut got.bytes).await {
+        Ok(b) => b,
+        Err(class) => {
+            return Answer::Done(Fetched { location, ..Fetched::failure(Some(status), Outcome::Error, class) });
+        }
+    };
+    let text = decode(&body, content_type.as_deref());
+    let (outcome, detail) = classify(&p.site, status, cf_challenge, &text);
+    let mime = content_type.map(|ct| ct.split(';').next().unwrap_or("").trim().to_lowercase());
+    Answer::Done(Fetched { status: Some(status), outcome, detail, location, mime, body })
+}
+
+/// Asks a site, and once more when it asks to wait a little. For an agent run
+/// each request, the second one too, is logged before it leaves; when the log
+/// refuses it (the run or the call stopped), nothing is sent and the scan is
+/// over for this site: `Err("cancelled")`.
+async fn fetch(client: &reqwest::Client, p: &Planned, log: Option<Logged<'_>>) -> Result<Fetched, &'static str> {
     let mut waited = false;
     loop {
-        let req = match &p.body {
-            Some(b) => client.post(p.url.clone()).body(b.clone()),
-            None => client.get(p.url.clone()),
+        let logged = match log {
+            Some(l) => Some((l, l.record(p).map_err(|_| "cancelled")?)),
+            None => None,
         };
-        let resp = match req.headers(p.headers.clone()).send().await {
-            Ok(r) => r,
-            Err(e) => return Fetched::failure(None, Outcome::Error, failure_class(&e)),
-        };
-        let status = resp.status().as_u16();
-        let retry_after = header_text(resp.headers(), RETRY_AFTER, 40);
-        if status == 429 || (status == 503 && retry_after.is_some()) {
-            let wait = retry_after.and_then(|v| v.trim().parse().ok()).map(Duration::from_secs);
-            match wait {
-                Some(w) if !waited && w <= MAX_RETRY_WAIT => {
-                    waited = true;
-                    sleep(w).await;
-                    continue;
-                }
-                _ => return Fetched::failure(Some(status), Outcome::RateLimited, &format!("http_{status}")),
+        let mut got = Received::default();
+        let answer = ask(client, p, &mut got).await;
+        if let Some((l, egress_id)) = &logged {
+            // The row already says the request left. Failing to add the answer
+            // loses only its status and size: the observation keeps both.
+            let _ = l.egress.answered(egress_id, &got);
+        }
+        match answer {
+            Answer::Done(f) => return Ok(f),
+            Answer::Busy { wait: Some(w), .. } if !waited && w <= MAX_RETRY_WAIT => {
+                waited = true;
+                sleep(w).await;
+            }
+            Answer::Busy { status, .. } => {
+                return Ok(Fetched::failure(Some(status), Outcome::RateLimited, &format!("http_{status}")));
             }
         }
-        let location = header_text(resp.headers(), LOCATION, 2048);
-        let content_type = header_text(resp.headers(), CONTENT_TYPE, 200);
-        let cf_challenge = resp.headers().get("cf-mitigated").is_some_and(|v| v.as_bytes() == b"challenge");
-        let body = match read_body(resp).await {
-            Ok(b) => b,
-            Err(class) => {
-                return Fetched { location, ..Fetched::failure(Some(status), Outcome::Error, class) };
-            }
-        };
-        let text = decode(&body, content_type.as_deref());
-        let (outcome, detail) = classify(&p.site, status, cf_challenge, &text);
-        let mime = content_type.map(|ct| ct.split(';').next().unwrap_or("").trim().to_lowercase());
-        return Fetched { status: Some(status), outcome, detail, location, mime, body };
     }
 }
 
@@ -594,20 +657,69 @@ struct Done {
     fetched: Result<(Fetched, u64), &'static str>,
 }
 
-async fn stop_signal(cancel: &mut watch::Receiver<bool>, deadline: Instant) -> &'static str {
+/// The agent run that asked for a scan, read from the scan's own record: the
+/// actor our code wrote in `tool_run.initiated_by`. `None` for a scan a person
+/// started. The call must be the run's own `username_scan`.
+pub fn agent_call(db: &Db, run_id: &str, tool_call_id: Option<&str>) -> AppResult<Option<(String, String)>> {
+    let actor: Option<String> = db.with_conn(|c| {
+        Ok(c.query_row("SELECT initiated_by FROM tool_run WHERE id = ?1 AND tool = 'wmn'", [run_id], |r| r.get(0))
+            .optional()?)
+    })?;
+    let agent_run = actor.as_deref().and_then(|a| a.strip_prefix("agent:")).map(str::to_string);
+    let (agent_run, call) = match (agent_run, tool_call_id) {
+        (None, None) => return Ok(None),
+        (None, Some(_)) => return Err(AppError::msg("Esta busca não foi aberta pelo agente.")),
+        (Some(_), None) => {
+            return Err(AppError::msg("A busca aberta pelo agente precisa da chamada que a pediu."));
+        }
+        (Some(run), Some(call)) => (run, call),
+    };
+    let asked: bool = db.with_conn(|c| {
+        Ok(c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_tool_call WHERE id = ?1 AND run_id = ?2 AND tool = 'username_scan')",
+            [call, &agent_run],
+            |r| r.get(0),
+        )?)
+    })?;
+    if !asked {
+        return Err(AppError::msg("A chamada não pediu esta busca."));
+    }
+    Ok(Some((agent_run, call.to_string())))
+}
+
+/// How a scan an agent run asked for logs and stops.
+pub struct AgentLog<'a> {
+    pub egress: &'a Egress<'a>,
+    pub call: ToolCall<'a>,
+    /// The cancellation of the agent run.
+    pub cancel: Cancel,
+}
+
+async fn stop_signal(cancel: &mut watch::Receiver<bool>, agent: Option<&mut Cancel>, deadline: Instant) -> &'static str {
+    let agent_stopped = async {
+        match agent {
+            Some(a) => {
+                let _ = a.wait_for(|c| *c).await;
+            }
+            None => std::future::pending().await,
+        }
+    };
     tokio::select! {
         _ = cancel.wait_for(|c| *c) => "cancelled",
+        _ = agent_stopped => "cancelled",
         _ = sleep_until(deadline) => "run_timeout",
     }
 }
 
 /// Runs the whole scan, storing bodies and reporting each site through `emit`.
+/// With `log`, each request is logged for the agent run first.
 pub async fn scan(
     db: &Db,
     vault: &Vault,
     run_id: &str,
     input: &ScanInput,
     cancel: watch::Receiver<bool>,
+    log: Option<AgentLog<'_>>,
     emit: impl Fn(Event),
 ) -> AppResult<Summary> {
     let c = catalog()?;
@@ -629,6 +741,8 @@ pub async fn scan(
         emit(Event::Result { observation: Box::new(o.clone()) });
     }
 
+    let logged = log.as_ref().map(|l| Logged { egress: l.egress, call: l.call });
+    let agent_cancel = log.as_ref().map(|l| &l.cancel);
     let (tx, mut rx) = mpsc::channel::<Done>(MAX_CONCURRENT);
     let producer = {
         let client = &client;
@@ -637,20 +751,21 @@ pub async fn scan(
                 .for_each_concurrent(MAX_CONCURRENT, |group| {
                     let tx = tx.clone();
                     let mut cancel = cancel.clone();
+                    let mut agent_cancel = agent_cancel.cloned();
                     async move {
                         for (i, planned) in group.into_iter().enumerate() {
-                            let ask = async {
+                            let asked = async {
                                 if i > 0 {
                                     sleep(SAME_HOST_PAUSE).await;
                                 }
                                 let begun = Instant::now();
-                                let f = fetch(client, &planned).await;
-                                (f, begun.elapsed().as_millis() as u64)
+                                let f = fetch(client, &planned, logged).await?;
+                                Ok::<_, &'static str>((f, begun.elapsed().as_millis() as u64))
                             };
                             let fetched = tokio::select! {
                                 biased;
-                                why = stop_signal(&mut cancel, deadline) => Err(why),
-                                r = ask => Ok(r),
+                                why = stop_signal(&mut cancel, agent_cancel.as_mut(), deadline) => Err(why),
+                                r = asked => r,
                             };
                             let site = planned.site.clone();
                             if tx.send(Done { site, planned, fetched }).await.is_err() {
@@ -717,7 +832,7 @@ fn record(db: &Db, vault: &Vault, p: &Planned, f: Fetched, elapsed: u64) -> AppR
         category: p.site.cat.clone(),
         url: p.profile_url.clone(),
         request_url: Some(p.url.to_string()),
-        method: Some(if p.body.is_some() { "POST" } else { "GET" }),
+        method: Some(p.method()),
         outcome: f.outcome,
         http_status: f.status,
         detail: f.detail,
@@ -735,6 +850,8 @@ fn record(db: &Db, vault: &Vault, p: &Planned, f: Fetched, elapsed: u64) -> AppR
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::egress::Runs;
+    use crate::testing::Home;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -908,7 +1025,7 @@ mod tests {
     async fn identifies_itself_and_does_not_follow_redirects() {
         let (url, server) = serve(vec![response("302 Found", "Location: https://elsewhere.test/\r\n", "")]).await;
         let s = site(serde_json::json!({ "m_code": 302, "m_string": "" }));
-        let f = fetch(&client().unwrap(), &planned(url, s)).await;
+        let f = fetch(&client().unwrap(), &planned(url, s), None).await.unwrap();
         assert_eq!((f.outcome, f.status), (Outcome::NotFound, Some(302)));
         assert_eq!(f.location.as_deref(), Some("https://elsewhere.test/"));
         let seen = server.await.unwrap();
@@ -920,12 +1037,12 @@ mod tests {
     async fn waits_once_when_told_to_and_then_gives_up() {
         let busy = || response("429 Too Many Requests", "Retry-After: 0\r\n", "");
         let (url, server) = serve(vec![busy(), busy()]).await;
-        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({})))).await;
+        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({}))), None).await.unwrap();
         assert_eq!(f.outcome, Outcome::RateLimited);
         assert_eq!(server.await.unwrap().len(), 2);
 
         let (url, server) = serve(vec![response("429 Too Many Requests", "Retry-After: 3600\r\n", "")]).await;
-        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({})))).await;
+        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({}))), None).await.unwrap();
         assert_eq!(f.outcome, Outcome::RateLimited);
         assert_eq!(server.await.unwrap().len(), 1);
     }
@@ -933,7 +1050,7 @@ mod tests {
     #[tokio::test]
     async fn refuses_oversized_bodies_and_reads_the_declared_charset() {
         let (url, _server) = serve(vec![response("200 OK", "", &"x".repeat(MAX_BODY + 1))]).await;
-        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({})))).await;
+        let f = fetch(&client().unwrap(), &planned(url, site(serde_json::json!({}))), None).await.unwrap();
         assert_eq!((f.outcome, f.detail.as_deref()), (Outcome::Error, Some("body_too_large")));
         assert_eq!(decode(&[0xcf, 0xf0], Some("text/html; charset=windows-1251")), "Пр");
     }
@@ -989,7 +1106,7 @@ mod tests {
         let (_tx, rx) = watch::channel(true);
         let only = ScanInput { categories: Some(vec!["political".into()]), ..input("ana") };
         let count = std::cell::Cell::new(0);
-        let s = scan(&db, &vault, "r1", &only, rx, |e| {
+        let s = scan(&db, &vault, "r1", &only, rx, None, |e| {
             if matches!(e, Event::Result { .. }) {
                 count.set(count.get() + 1);
             }
@@ -1004,6 +1121,115 @@ mod tests {
         assert_eq!(manifest["observations"].as_array().unwrap().len(), count.get());
     }
 
+    /// Agent run `run` asked for scan `agent` through its call `scan`; scan
+    /// `tools` was started by a person.
+    fn agent_home() -> Home {
+        let home = Home::new();
+        home.sql(
+            "INSERT INTO agent_tool_call(id, run_id, step, tool, permission, input, status, started_at) VALUES
+               ('scan', 'run', 2, 'username_scan', 'network', '{}', 'running', '2026'),
+               ('other-scan', 'other', 1, 'username_scan', 'network', '{}', 'running', '2026');
+             INSERT INTO tool_run(id, tool, input, status, initiated_by, created_at) VALUES
+               ('tools', 'wmn', '{\"username\":\"ana\"}', 'running', 'user', '2026'),
+               ('agent', 'wmn', '{\"username\":\"ana\"}', 'running', 'agent:run', '2026');",
+        );
+        home
+    }
+
+    #[test]
+    fn the_agent_run_of_a_scan_comes_from_its_record() {
+        let home = agent_home();
+        let db = &home.db;
+        assert_eq!(agent_call(db, "tools", None).unwrap(), None, "a person's scan logs nothing");
+        assert_eq!(agent_call(db, "agent", Some("scan")).unwrap(), Some(("run".into(), "scan".into())));
+        let refused = |run, call| agent_call(db, run, call).unwrap_err().to_string();
+        assert!(refused("tools", Some("scan")).contains("não foi aberta pelo agente"));
+        assert!(refused("agent", None).contains("precisa da chamada"));
+        // A call of another run, or of another tool, did not ask for this scan.
+        for call in ["other-scan", "call", "none"] {
+            assert!(refused("agent", Some(call)).contains("não pediu"), "{call}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_scan_logs_every_request_before_it_leaves() {
+        let home = agent_home();
+        let egress = home.egress();
+        let log = Logged { egress: &egress, call: ToolCall { run_id: "run", id: "scan" } };
+        let busy = response("429 Too Many Requests", "Retry-After: 0\r\n", "");
+        let (url, server) = serve(vec![busy, response("200 OK", "", "Profile of ana")]).await;
+        let p = planned(url.clone(), site(serde_json::json!({})));
+        let f = fetch(&client().unwrap(), &p, Some(log)).await.unwrap();
+        assert_eq!(f.outcome, Outcome::Found);
+        assert_eq!(server.await.unwrap().len(), 2);
+
+        let rows = home.egress_rows();
+        assert_eq!(rows.len(), 2, "the second request is logged too");
+        for r in &rows {
+            assert_eq!((r.kind.as_str(), r.method.as_str(), r.path.as_str()), ("username", "GET", "/u/ana"));
+            assert_eq!(r.host, format!("127.0.0.1:{}", url.port().unwrap()));
+            assert_eq!((r.body_sha256.as_str(), r.bytes_out), (sha256_hex(b"").as_str(), 0));
+        }
+        assert_eq!((rows[0].status, rows[0].bytes_in), (Some(429), Some(0)));
+        assert_eq!((rows[1].status, rows[1].bytes_in), (Some(200), Some(14)));
+        assert_eq!(home.count("SELECT count(*) FROM agent_egress WHERE run_id = 'run' AND tool_call_id = 'scan'"), 2);
+        assert_eq!(home.count("SELECT network_calls FROM agent_run WHERE id = 'run'"), 1);
+
+        let (url, _server) = serve(vec![response("200 OK", "", "Profile of ana")]).await;
+        let body = "{\"u\":\"ana\"}";
+        let p = Planned { body: Some(body.into()), ..planned(url, site(serde_json::json!({}))) };
+        fetch(&client().unwrap(), &p, Some(log)).await.unwrap();
+        let row = home.egress_rows().pop().unwrap();
+        assert_eq!((row.method.as_str(), row.bytes_out), ("POST", 11));
+        assert_eq!(home.vault.read(&row.body_sha256).unwrap(), body.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_request_the_log_refuses_never_leaves() {
+        let home = agent_home();
+        let egress = home.egress();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/u/ana", listener.local_addr().unwrap())).unwrap();
+        let p = planned(url, site(serde_json::json!({})));
+        home.sql("UPDATE agent_tool_call SET status = 'denied' WHERE id = 'scan'");
+        // A call that is not running, and a call of another run.
+        for id in ["scan", "other-scan"] {
+            let log = Logged { egress: &egress, call: ToolCall { run_id: "run", id } };
+            let refused = fetch(&client().unwrap(), &p, Some(log)).await;
+            assert!(matches!(refused, Err("cancelled")), "{id}");
+        }
+        let connected = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(connected.is_err(), "nothing reached the site");
+        assert_eq!(home.count("SELECT count(*) FROM agent_egress"), 0);
+    }
+
+    #[tokio::test]
+    async fn the_agent_run_stops_its_scan() {
+        let runs = Runs::default();
+        let mut agent = runs.subscribe("run").unwrap();
+        let (_tx, mut own) = watch::channel(false);
+        runs.cancel("run").unwrap();
+        let later = Instant::now() + Duration::from_secs(60);
+        assert_eq!(stop_signal(&mut own, Some(&mut agent), later).await, "cancelled");
+        assert_eq!(stop_signal(&mut own, None, Instant::now()).await, "run_timeout");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_agent_run_ends_its_scan_without_asking() {
+        let home = agent_home();
+        let egress = home.egress();
+        let cancel = home.runs.subscribe("run").unwrap();
+        home.runs.cancel("run").unwrap();
+        home.sql("UPDATE agent_run SET status = 'cancelled' WHERE id = 'run'");
+        let (_tx, own) = watch::channel(false);
+        let only = ScanInput { categories: Some(vec!["political".into()]), ..input("ana") };
+        let log = AgentLog { egress: &egress, call: ToolCall { run_id: "run", id: "scan" }, cancel };
+        let s = scan(&home.db, &home.vault, "agent", &only, own, Some(log), |_| {}).await.unwrap();
+        assert_eq!(s.stopped, Some("cancelled"));
+        assert_eq!(s.stats.keys().copied().collect::<Vec<_>>(), vec![Outcome::Skipped]);
+        assert_eq!(home.count("SELECT count(*) FROM agent_egress"), 0);
+    }
+
     /// Asks a few real sites about the dataset's own test names, over TLS.
     /// Run by hand: `cargo test live -- --ignored --nocapture`.
     #[tokio::test]
@@ -1014,7 +1240,7 @@ mod tests {
         for name in ["GitHub (User)", "GitLab", "Keybase", "Hacker News"] {
             let Some(s) = c.data.sites.iter().find(|s| s.name == name) else { continue };
             let Ok(p) = plan(c, s, &s.known[0]) else { continue };
-            let f = fetch(&client, &p).await;
+            let f = fetch(&client, &p, None).await.unwrap();
             println!("{name}: {:?} {:?} {:?}", f.outcome, f.status, f.detail);
             assert_ne!(f.outcome, Outcome::Error, "{name}: {:?}", f.detail);
         }
