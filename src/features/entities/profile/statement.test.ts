@@ -110,7 +110,7 @@ describe("text", () => {
 
   it("keeps the reminder and the evidence against in sight of a long statement", () => {
     // A statement the agent proposed, long and full of invisible characters.
-    const statement = `Ocupação: ${"​".repeat(5000)}`;
+    const statement = `Ocupação: ${"\u200B".repeat(5000)}`;
     const long = (n: number) => ({ stance: "supports" as const, evidence_title: `${n} ${"\u{E0041}".repeat(1000)}` });
     const citations = [
       ...Array.from({ length: 8 }, (_, n) => long(n)),

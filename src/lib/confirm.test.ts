@@ -40,8 +40,8 @@ describe("quote", () => {
   });
 
   it("writes out what no one would see", () => {
-    expect(quote("Excluir ‮fdp.exe")).toBe("Excluir [U+202E]fdp.exe");
-    expect(quote("a​b\u{E0041}")).toBe("a[U+200B]b[U+E0041]");
+    expect(quote("Excluir \u202Efdp.exe")).toBe("Excluir [U+202E]fdp.exe");
+    expect(quote("a\u200Bb\u{E0041}")).toBe("a[U+200B]b[U+E0041]");
   });
 
   it("cuts a long value with an ellipsis", () => {
@@ -53,13 +53,13 @@ describe("quote", () => {
   });
 
   it("counts a hidden character as the marker the dialog shows", () => {
-    const cut = quote("​".repeat(1000));
+    const cut = quote("\u200B".repeat(1000));
     expect(length(cut)).toBeLessThanOrEqual(QUOTE_MAX);
     expect(cut.startsWith("[U+200B][U+200B]")).toBe(true);
   });
 
   it("never splits a marker or a character", () => {
-    const text = "a‮\u{E007F}😀".repeat(20);
+    const text = "a\u202E\u{E007F}😀".repeat(20);
     for (let max = 1; max < 60; max++) {
       const cut = quote(text, max);
       expect(length(cut), `${max}`).toBeLessThanOrEqual(max);
