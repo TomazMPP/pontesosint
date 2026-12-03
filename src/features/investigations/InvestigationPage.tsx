@@ -22,7 +22,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { INVESTIGATION_STATUS_LABEL, INVESTIGATION_STATUSES, type Investigation } from "@/domain/model";
 import { EvidenceSection } from "@/features/evidence/EvidenceSection";
 import { NotesSection } from "@/features/notes/NotesSection";
-import { confirmAction } from "@/lib/confirm";
+import { confirmAction, quote } from "@/lib/confirm";
 import { userCtx } from "@/lib/db";
 import { emitTablesChanged } from "@/lib/db/events";
 import { ipc } from "@/lib/ipc";
@@ -193,7 +193,7 @@ function Header({ investigation }: { investigation: InvestigationSummary }) {
     async () => {
       const ok = await confirmAction(
         "Excluir investigação",
-        `Excluir “${investigation.title}”? Você pode restaurá-la depois. As entidades continuam na base global.`,
+        `Excluir “${quote(investigation.title)}”? Você pode restaurá-la depois. As entidades continuam na base global.`,
         "Excluir",
       );
       if (!ok) return;

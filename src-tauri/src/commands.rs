@@ -489,26 +489,120 @@ pub async fn fetch_url(
 /// characters show as `[U+202E]`. Line breaks and tabs stay. The text may
 /// quote untrusted content (a page title, a statement the agent proposed),
 /// and a right-to-left override in it would reorder the prompt the person
-/// approves. Same rule as `visible` in src/agent/visible.ts.
+/// approves. Same rule as `visible` in src/agent/visible.ts; a test holds the
+/// two together.
 fn visible(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
+    text.chars().for_each(|c| show(&mut shown, c));
+    shown
+}
+
+/// Whether `visible` writes `c` as a marker: a control other than a line
+/// break or a tab, a character drawn as nothing (`save::invisible`), or one
+/// of the other format characters.
+fn hidden(c: char) -> bool {
+    !matches!(c, '\n' | '\r' | '\t') && (c.is_control() || save::invisible(c) || format_char(c))
+}
+
+/// Format characters that are not default ignorable, so file names keep them
+/// (`save::invisible` leaves them out), but that `\p{Cf}` in
+/// src/agent/visible.ts covers: signs drawn across the digits after them
+/// (Arabic, Syriac, Kaithi) and the Egyptian hieroglyph controls, which join
+/// signs without showing.
+fn format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0600}'..='\u{0605}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+    )
+}
+
+/// Writes `c` the way `visible` does.
+fn show(shown: &mut String, c: char) {
+    if hidden(c) {
+        shown.push_str(&format!("[U+{:04X}]", c as u32));
+    } else {
+        shown.push(c);
+    }
+}
+
+/// How many characters `visible` writes for `c`: one, or the whole marker,
+/// `[U+` and `]` around four to six hex digits.
+fn width(c: char) -> usize {
+    if !hidden(c) {
+        return 1;
+    }
+    let digits = (u32::BITS - (c as u32).leading_zeros()).div_ceil(4) as usize;
+    digits.max(4) + 4
+}
+
+/// Most characters of each part of a native dialog, counted as `visible`
+/// writes them.
+const TITLE_MAX: usize = 120;
+const MESSAGE_MAX: usize = 4000;
+const LABEL_MAX: usize = 40;
+
+/// Stands where the middle of a long message was left out.
+const LEFT_OUT: &str = "\n[…]\n";
+
+/// The start of `text` as `visible` writes it, at most `max` characters. A
+/// marker that does not fit is left out whole, with all that follows it.
+fn beginning(text: &str, max: usize) -> String {
+    let mut shown = String::new();
+    let mut used = 0;
     for c in text.chars() {
-        if matches!(c, '\n' | '\r' | '\t') || !(c.is_control() || save::invisible(c)) {
-            shown.push(c);
-        } else {
-            shown.push_str(&format!("[U+{:04X}]", c as u32));
+        used += width(c);
+        if used > max {
+            break;
         }
+        show(&mut shown, c);
     }
     shown
+}
+
+/// The end of `text` the same way.
+fn ending(text: &str, max: usize) -> String {
+    let mut kept = Vec::new();
+    let mut used = 0;
+    for c in text.chars().rev() {
+        used += width(c);
+        if used > max {
+            break;
+        }
+        kept.push(c);
+    }
+    let mut shown = String::new();
+    kept.into_iter().rev().for_each(|c| show(&mut shown, c));
+    shown
+}
+
+/// `text` as `visible` writes it, at most `max` characters. A longer one
+/// keeps its start and its end with `LEFT_OUT` between them, and no marker is
+/// split. Callers say what will happen before a quoted value and put the
+/// warning or the reminder after it: a long value full of invisible
+/// characters must not push either out of the dialog the person approves.
+fn both_ends(text: &str, max: usize) -> String {
+    let gap = LEFT_OUT.chars().count();
+    if max <= gap || text.chars().map(width).sum::<usize>() <= max {
+        return beginning(text, max);
+    }
+    let room = max - gap;
+    format!("{}{LEFT_OUT}{}", beginning(text, room / 2), ending(text, room - room / 2))
 }
 
 /// Native confirmation dialog. Used for approvals of destructive or sensitive
 /// actions so that content rendered in the webview cannot imitate the prompt.
 #[tauri::command]
 pub async fn native_confirm(app: AppHandle, title: String, message: String, confirm_label: String) -> AppResult<bool> {
-    let title: String = visible(&title).chars().take(120).collect();
-    let message: String = visible(&message).chars().take(4000).collect();
-    let confirm_label: String = visible(&confirm_label).chars().take(40).collect();
+    let title = beginning(&title, TITLE_MAX);
+    let message = both_ends(&message, MESSAGE_MAX);
+    let confirm_label = beginning(&confirm_label, LABEL_MAX);
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .message(message)
@@ -551,6 +645,121 @@ mod tests {
         assert_eq!(visible("\u{0}\u{1B}[31m\u{7F}"), "[U+0000][U+001B][31m[U+007F]");
         assert_eq!(visible("Linha 1\nLinha 2\r\n\tFim"), "Linha 1\nLinha 2\r\n\tFim");
         assert_eq!(visible("Ação: \"São Paulo\" 한국어 ❤"), "Ação: \"São Paulo\" 한국어 ❤");
+    }
+
+    /// What `UNSEEN` in src/agent/visible.ts matches: `\p{Cc}`, `\p{Cf}` and
+    /// `\p{Default_Ignorable_Code_Point}`, as Node 22 (Unicode 16) has them.
+    const UNSEEN_IN_TS: &[(u32, u32)] = &[
+        (0x0000, 0x001F),
+        (0x007F, 0x009F),
+        (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x115F, 0x1160),
+        (0x17B4, 0x17B5),
+        (0x180B, 0x180F),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x206F),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF0, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0000, 0xE0FFF),
+    ];
+
+    #[test]
+    fn a_native_dialog_hides_what_the_webview_hides() {
+        for code in 0..=0x10FFFF {
+            let Some(c) = char::from_u32(code) else { continue };
+            let unseen = UNSEEN_IN_TS.iter().any(|(from, to)| (*from..=*to).contains(&code));
+            let kept = matches!(c, '\n' | '\r' | '\t');
+            let shown = visible(&c.to_string());
+            assert_eq!(shown != c.to_string(), unseen && !kept, "U+{code:04X}");
+            assert_eq!(shown.chars().count(), width(c), "U+{code:04X}");
+        }
+        // Signs that span the digits after them, and the hieroglyph controls.
+        assert_eq!(visible("\u{0600}12"), "[U+0600]12");
+        assert_eq!(visible("\u{13430}"), "[U+13430]");
+    }
+
+    /// Whether every marker in `shown` is whole: with the gap and the whole
+    /// markers taken out, no bracket or plus sign is left.
+    fn whole_markers(shown: &str) -> bool {
+        let gapless = shown.replace(LEFT_OUT, "");
+        let mut rest = gapless.as_str();
+        let mut outside = String::new();
+        while let Some(at) = rest.find("[U+") {
+            outside.push_str(&rest[..at]);
+            let after = &rest[at + 3..];
+            match after.find(']') {
+                Some(end) if (4..=6).contains(&end) && after[..end].chars().all(|c| c.is_ascii_hexdigit()) => {
+                    rest = &after[end + 1..];
+                }
+                _ => return false,
+            }
+        }
+        outside.push_str(rest);
+        !outside.contains(['[', ']', '+'])
+    }
+
+    #[test]
+    fn a_long_message_keeps_its_start_and_its_end() {
+        // A statement full of invisible characters between what will happen
+        // and the reminder: both must stay in the dialog the person approves.
+        let message = format!(
+            "Um fato é verificado por você.\n\nAfirmação: “{}”\nEvidências contra: 1 (Print)\nA decisão fica no histórico.",
+            "\u{200B}".repeat(3000)
+        );
+        let shown = both_ends(&message, MESSAGE_MAX);
+        assert!(shown.chars().count() <= MESSAGE_MAX);
+        assert!(shown.starts_with("Um fato é verificado por você.\n\nAfirmação: “[U+200B]"), "{shown}");
+        assert!(shown.ends_with("[U+200B]”\nEvidências contra: 1 (Print)\nA decisão fica no histórico."), "{shown}");
+        assert_eq!(shown.matches(LEFT_OUT).count(), 1);
+        assert!(whole_markers(&shown));
+    }
+
+    #[test]
+    fn a_message_within_the_limit_is_shown_whole() {
+        let short = "Excluir “Ana”?\nVocê pode restaurá-la depois.";
+        assert_eq!(both_ends(short, MESSAGE_MAX), short);
+        // The marker counts with its written length: 3992 + 8 characters.
+        let full = format!("{}\u{202E}", "a".repeat(MESSAGE_MAX - 8));
+        assert_eq!(both_ends(&full, MESSAGE_MAX), visible(&full));
+        let over = format!("{}\u{202E}", "a".repeat(MESSAGE_MAX - 7));
+        let shown = both_ends(&over, MESSAGE_MAX);
+        assert!(shown.contains(LEFT_OUT) && shown.ends_with("a[U+202E]"), "{shown}");
+        assert!(shown.chars().count() <= MESSAGE_MAX);
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_marker() {
+        assert_eq!(beginning("Excluir\u{202E}", 10), "Excluir");
+        assert_eq!(beginning("ab\u{E0041}c", 11), "ab[U+E0041]");
+        assert_eq!(beginning("ab\u{E0041}c", 10), "ab");
+        assert_eq!(beginning("Promover", 40), "Promover");
+        let markers = "\u{202E}x\u{E0041}".repeat(20);
+        for max in 0..60 {
+            let shown = beginning(&markers, max);
+            assert!(shown.chars().count() <= max && whole_markers(&shown), "{max}: {shown}");
+        }
+        let message = "\u{200B}a\u{E007F}".repeat(400);
+        for max in (0..40).chain(3980..4020) {
+            let shown = both_ends(&message, max);
+            assert!(shown.chars().count() <= max, "{max}");
+            assert!(whole_markers(&shown), "{max}: {shown}");
+        }
     }
 
     #[test]

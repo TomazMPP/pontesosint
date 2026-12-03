@@ -7,7 +7,7 @@ import { evidenceHref } from "@/app/links";
 import { actorLabel, EVIDENCE_KIND_LABEL, STANCE_LABEL, STANCES, type CitationTarget, type Stance } from "@/domain/model";
 import { citationsFor, cite, EVIDENCE_TABLES, uncite, type CitationView } from "@/repo/evidence";
 import { userCtx } from "@/lib/db";
-import { confirmAction } from "@/lib/confirm";
+import { confirmAction, quote } from "@/lib/confirm";
 import { formatDate } from "@/lib/utils";
 import { EvidencePicker, type PickedEvidence } from "@/components/domain/evidence-picker";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ function CitationRow({ citation: c, readOnly }: { citation: CitationView; readOn
     async () => {
       const ok = await confirmAction(
         "Remover citação",
-        `Remover a citação de "${c.evidence_title}"? A evidência continua guardada e a remoção fica no histórico.`,
+        `Remover a citação de “${quote(c.evidence_title)}”? A evidência continua guardada e a remoção fica no histórico.`,
         "Remover",
       );
       if (ok) await uncite(userCtx(), c.id);

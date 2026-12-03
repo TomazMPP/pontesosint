@@ -13,6 +13,7 @@ import {
   type RelationTypeDef,
   type Status,
 } from "@/domain/model";
+import { quote } from "@/lib/confirm";
 import type { CitationView } from "@/repo/evidence";
 import type { RelationView, StatementInput } from "@/repo/statements";
 import type { PickedEvidence } from "@/components/domain/evidence-picker";
@@ -71,17 +72,29 @@ export function countStances(citations: Pick<CitationView, "stance">[]) {
   };
 }
 
-/** Reminder shown before something becomes a fact: what speaks for and against it. */
+/** Evidence titles the reminder names for each stance; the count says how many there are. */
+const NAMED_TITLES = 5;
+/** Most characters the reminder quotes of each evidence title. */
+const TITLE_MAX = 150;
+
+/**
+ * Reminder shown before something becomes a fact: what speaks for and against
+ * it. The reminder comes first and every quoted value is cut, so a long
+ * statement or title cannot push the evidence against out of the dialog.
+ */
 export function factReminder(text: string, citations: Pick<CitationView, "stance" | "evidence_title">[]): string {
   const line = (label: string, stance: CitationView["stance"]) => {
-    const titles = citations.filter((c) => c.stance === stance).map((c) => c.evidence_title);
-    return titles.length === 0 ? `${label}: nenhuma` : `${label}: ${titles.length} (${titles.join("; ")})`;
+    const titles = citations.filter((c) => c.stance === stance).map((c) => `“${quote(c.evidence_title, TITLE_MAX)}”`);
+    if (titles.length === 0) return `${label}: nenhuma`;
+    const more = titles.length > NAMED_TITLES ? ` e mais ${titles.length - NAMED_TITLES}` : "";
+    return `${label}: ${titles.length} (${titles.slice(0, NAMED_TITLES).join("; ")}${more})`;
   };
   return [
-    text,
-    line("Evidências a favor", "supports"),
-    line("Evidências contra", "contradicts"),
     "Um fato é verificado por você com evidência. A decisão fica no histórico.",
+    "",
+    `Afirmação: “${quote(text)}”`,
+    line("Evidências contra", "contradicts"),
+    line("Evidências a favor", "supports"),
   ].join("\n");
 }
 
