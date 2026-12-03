@@ -2,6 +2,7 @@
  * Control of the runs (docs/agente.md, section 12): start, go on, resume,
  * cancel, decide. One drive at a time per run; the state is in the database.
  */
+import { isOpenInvestigation } from "@/domain/model";
 import {
   cancelRun,
   closedCaseOfRun,
@@ -17,11 +18,13 @@ import {
   mustGetRun,
   reopenRun,
   setPlan,
+  type ClosedCase,
   type SessionTarget,
 } from "@/repo/agent";
 import { getApproval, listRunApprovals, type ApprovalDecision } from "@/repo/approvals";
 import { ConflictError, NotFoundError } from "@/repo/core";
-import { CANNOT_GO_ON } from "./closed-case";
+import { getInvestigation } from "@/repo/investigations";
+import { CANNOT_GO_ON, CANNOT_START } from "./closed-case";
 import { decideRequest, type DecideDeps } from "./decide";
 import { Drive, errorText, type DriveEnd, type DriveEvent } from "./drive";
 import { DEFAULT_MODEL } from "./run-state";
@@ -87,6 +90,7 @@ export class AgentRunner {
     const { investigationId, prompt } = input;
     const task = getTask(input.task);
     if (needsInvestigation(task) && !investigationId) throw new Error(NO_INVESTIGATION);
+    if (investigationId) await this.assertCanStart(investigationId);
     const { provider, model } = input.model ?? DEFAULT_MODEL;
     const target = targetFor(task, input.target);
     const session = await createSession(this.deps.userCtx(), { investigationId, title: prompt, provider, model, target });
@@ -123,6 +127,17 @@ export class AgentRunner {
     const opened = this.assertOpenCase(runId).then(() => reopenRun(this.deps.userCtx(), runId, budget));
     this.launch(runId, null, opened);
     await opened;
+  }
+
+  /**
+   * A session starts only in an open case. One that closes later is stopped
+   * by the drive, before the model is asked anything.
+   */
+  private async assertCanStart(investigationId: string): Promise<void> {
+    const row = await getInvestigation(this.deps.db, investigationId);
+    if (row && isOpenInvestigation(row)) return;
+    const closed: ClosedCase = !row ? "missing" : row.deleted_at !== null ? "deleted" : (row.status as ClosedCase);
+    throw new ConflictError(CANNOT_START[closed]);
   }
 
   /** A run goes on only while the case of its session is open, or when it has none. */

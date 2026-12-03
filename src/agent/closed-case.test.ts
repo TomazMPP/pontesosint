@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ipc, type SearchResults } from "@/lib/ipc";
-import { listRuns, listToolCalls, mustGetRun } from "@/repo/agent";
+import { listRuns, listSessions, listToolCalls, mustGetRun } from "@/repo/agent";
 import {
   createInvestigation,
   deleteInvestigation,
   restoreInvestigation,
   updateInvestigation,
 } from "@/repo/investigations";
-import { CANNOT_GO_ON, NOTHING_DONE, RUN_STOPPED } from "./closed-case";
+import { CANNOT_GO_ON, CANNOT_START, NOTHING_DONE, RUN_STOPPED } from "./closed-case";
 import { calls, Harness, says, type Turn } from "./testing";
 
 let h: Harness;
@@ -99,6 +99,23 @@ describe("a run whose case closes", () => {
 });
 
 describe("a session whose case is not open", () => {
+  it("does not start, and says why", async () => {
+    const start = () => h.runner.start({ investigationId: caseId, task: "username_search", prompt: "Pesquise" });
+    await close();
+    await expect(start()).rejects.toThrow(CANNOT_START.closed);
+    await updateInvestigation(h.user, caseId, { status: "archived" });
+    await expect(start()).rejects.toThrow(CANNOT_START.archived);
+    await reopen();
+    await deleteInvestigation(h.user, caseId);
+    await expect(start()).rejects.toThrow(CANNOT_START.deleted);
+    expect(await listSessions(h.db, caseId)).toEqual([]);
+    expect(h.provider.requests).toEqual([]);
+
+    await restoreInvestigation(h.user, caseId);
+    const runId = await inCase(says("Pronto."));
+    expect((await mustGetRun(h.db, runId)).status).toBe("completed");
+  });
+
   it("takes no new message until the case is restored", async () => {
     const runId = await inCase(says("Pronto."));
     const sessionId = (await mustGetRun(h.db, runId)).session_id;

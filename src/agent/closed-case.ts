@@ -21,6 +21,14 @@ export const CANNOT_GO_ON: Record<ClosedCase, string> = {
   missing: "A investigação desta sessão não existe mais.",
 };
 
+/** Why a new session cannot start in a case that is not open, and what the person can do. */
+export const CANNOT_START: Record<ClosedCase, string> = {
+  closed: "A investigação está encerrada. Reabra-a para começar uma sessão.",
+  archived: "A investigação está arquivada. Reabra-a para começar uma sessão.",
+  deleted: "A investigação foi excluída. Restaure-a para começar uma sessão.",
+  missing: "A investigação não existe mais.",
+};
+
 /** The result of a call refused because the case closed after it was asked or approved. */
 export const NOTHING_DONE = "A investigação desta sessão não está aberta. Nada foi feito.";
 
