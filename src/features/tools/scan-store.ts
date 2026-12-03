@@ -76,17 +76,17 @@ export function createScanStore({ ctx, ipc, onEnd, deliveryMs = 10_000 }: ScanDe
       }
     }
 
-    async function follow(run: ToolRun): Promise<ScanEnd> {
+    async function follow(run: ToolRun, overridesSha: string | undefined): Promise<ScanEnd> {
       try {
         const summary = await ipc.wmnScan(run.id, (event) => onEvent(run.id, event));
         await allDelivered(summary);
         patch({ phase: "recording" });
-        await recordWmnRun(ctx.db, run.id, seen(), summary);
+        await recordWmnRun(ctx.db, run.id, seen(), summary, overridesSha);
         return { runId: run.id, ok: true, message: endText(run.input.username, summary.stats, summary.stopped) };
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         // If even this fails, the run stays open until the next recovery.
-        await failRun(ctx, run.id, message).catch(() => {});
+        await failRun(ctx, run.id, message, overridesSha).catch(() => {});
         return { runId: run.id, ok: false, message };
       }
     }
@@ -125,7 +125,7 @@ export function createScanStore({ ctx, ipc, onEnd, deliveryMs = 10_000 }: ScanDe
               cancelling: false,
             },
           });
-          void follow(run).then((end) => {
+          void follow(run, input.info.overridesSha).then((end) => {
             busy = false;
             set({ scan: null });
             onEnd(end);

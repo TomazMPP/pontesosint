@@ -95,7 +95,8 @@ const usernameScan = agentTool({
     };
   },
   async run({ username }, ctx) {
-    const run = await startWmnRun(ctx, { username, investigationId: ctx.investigationId, info: await ipc.wmnInfo() });
+    const info = await ipc.wmnInfo();
+    const run = await startWmnRun(ctx, { username, investigationId: ctx.investigationId, info });
     const observations: WmnObservation[] = [];
     const stop = () => void ipc.wmnCancel().catch(() => undefined);
     ctx.signal.addEventListener("abort", stop);
@@ -106,7 +107,7 @@ const usernameScan = agentTool({
         if (ctx.signal.aborted) stop();
         if (event.type === "result") observations.push(event.observation);
       });
-      await recordWmnRun(ctx.db, run.id, observations, summary);
+      await recordWmnRun(ctx.db, run.id, observations, summary, info.overridesSha);
       const found = (await listResults(ctx.db, run.id)).filter((r) => r.outcome === "found");
       return {
         summary: `${found.length} perfis encontrados para "${username}"`,
@@ -120,7 +121,7 @@ const usernameScan = agentTool({
         resultSha256: summary.manifestSha256,
       };
     } catch (error) {
-      await failRun(ctx, run.id, error instanceof Error ? error.message : String(error));
+      await failRun(ctx, run.id, error instanceof Error ? error.message : String(error), info.overridesSha);
       throw error;
     } finally {
       ctx.signal.removeEventListener("abort", stop);

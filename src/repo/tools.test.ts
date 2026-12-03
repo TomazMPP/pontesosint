@@ -9,12 +9,14 @@ import {
   agentScanning,
   failAgentOrphanRuns,
   failOrphanRuns,
+  failRun,
   getRun,
   listResults,
   listRuns,
   recordWmnRun,
   startWmnRun,
   triageResults,
+  wmnOverrides,
   type ToolResultView,
 } from "./tools";
 
@@ -86,6 +88,23 @@ describe("a run", () => {
     expect(run).toMatchObject({ status: "running", initiated_by: "user", tool: "wmn", dataset_sha: INFO.datasetSha });
     const [row] = await db.select<{ input: string }>("SELECT input FROM tool_run");
     expect(JSON.parse(row.input)).toEqual({ username: "ana.s", categories: null, nsfw: false });
+  });
+
+  it("records the overrides it used once Rust no longer reads the input", async () => {
+    const sha = "0".repeat(64);
+    const done = await start();
+    await recordWmnRun(db, done.id, [], SUMMARY, sha);
+    expect((await getRun(db, done.id))?.input).toEqual({ username: "ana", categories: null, nsfw: false, overridesSha: sha });
+    const failed = await start();
+    await failRun(user, failed.id, "sem rede", sha);
+    expect((await getRun(db, failed.id))?.input.overridesSha).toBe(sha);
+    const silent = await start();
+    await recordWmnRun(db, silent.id, [], SUMMARY);
+    const odd = await start();
+    await recordWmnRun(db, odd.id, [], SUMMARY, "not a sha");
+    expect((await getRun(db, odd.id))?.input).not.toHaveProperty("overridesSha");
+    expect((await wmnOverrides(db, [done.id, failed.id, silent.id, odd.id])).sort()).toEqual([sha, sha, null, null]);
+    expect(await wmnOverrides(db, [])).toEqual([]);
   });
 
   it.each(["", "a b", "a/b", "../etc", "@", "x".repeat(65), '"'])("refuses the name %j", async (username) => {

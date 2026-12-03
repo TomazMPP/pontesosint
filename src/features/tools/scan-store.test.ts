@@ -96,6 +96,21 @@ describe("a scan", () => {
     expect(await listResults(db, run.id)).toHaveLength(2);
   });
 
+  it("records the overrides that wmnInfo gave, whatever the end", async () => {
+    const overridesSha = "f".repeat(64);
+    const store = open();
+    const done = await store.getState().start({ ...INPUT, info: { ...INPUT.info, overridesSha } });
+    ipc.finish(summary({ stats: {} }));
+    await ended();
+    expect((await getRun(db, done.id))?.input.overridesSha).toBe(overridesSha);
+
+    ends = [];
+    const failed = await store.getState().start({ ...INPUT, info: { ...INPUT.info, overridesSha } });
+    ipc.fail(new Error("sem rede"));
+    await ended();
+    expect(await getRun(db, failed.id)).toMatchObject({ status: "failed", input: { overridesSha } });
+  });
+
   it("waits for answers that come after the end of the command", async () => {
     const store = open();
     const run = await store.getState().start(INPUT);
