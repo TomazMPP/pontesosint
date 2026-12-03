@@ -128,8 +128,9 @@ Regras da fronteira:
   extensões conhecidas ou, no `vault_export`, o nome com que o arquivo entrou.
   `safe_name` tira do nome sugerido separadores de caminho, caracteres de
   controle e reservados, e também os invisíveis: controles de direção do
-  texto (bidi) e caracteres de largura zero. Assim `foto<RLO>gpj.exe` não
-  aparece como `fotoexe.jpg` no diálogo nem no disco.
+  texto (bidi), caracteres de largura zero, de preenchimento e de tag, e os
+  outros que o Unicode manda desenhar como nada. Assim `foto<RLO>gpj.exe`
+  não aparece como `fotoexe.jpg` no diálogo nem no disco.
   Arquivos soltos na janela ficam guardados no Rust (`Drops`, em
   `commands.rs`). O webview entrega um `Channel` a `drop_watch`, recebe por
   ele só quantos chegaram e chama `vault_import_dropped`. Status:

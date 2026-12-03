@@ -99,21 +99,33 @@ fn safe_name(name: &str, fallback: &str) -> String {
     if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
 }
 
-/// Format characters, which change how a name reads without showing: a
-/// right-to-left override makes `fotogpj.exe` read as `fotoexe.jpg`, and
-/// zero-width characters make two names that look the same differ. Covers the
-/// bidi controls, the zero-width characters, the byte order mark, the soft
-/// hyphen and the other invisible formatting marks.
+/// Characters drawn as nothing, which change how a name reads without
+/// showing: a right-to-left override makes `fotogpj.exe` read as
+/// `fotoexe.jpg`, zero-width characters make two names that look the same
+/// differ, and tag characters carry text no one sees. Covers Unicode's
+/// default ignorable code points (bidi controls, zero-width characters, the
+/// byte order mark, the soft hyphen, fillers, variation selectors and tags)
+/// and the interlinear annotation marks.
 fn invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
+            | '\u{034F}'
             | '\u{061C}'
-            | '\u{180E}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
     )
 }
 
@@ -225,6 +237,26 @@ mod tests {
         }
         assert_eq!(safe_name("\u{FEFF}\u{200B} \u{202E}", "x"), "x");
         assert_eq!(safe_name("Ação - São Paulo", "x"), "Ação - São Paulo", "visible text stays");
+    }
+
+    #[test]
+    fn a_name_cannot_carry_text_that_is_drawn_as_nothing() {
+        // Tag characters spell "exe" without showing it.
+        assert_eq!(safe_name("foto\u{E0065}\u{E0078}\u{E0065}.jpg", "x"), "foto.jpg");
+        // Unicode's default ignorable characters, which are drawn as nothing,
+        // and the annotation marks.
+        let hidden = [
+            '\u{034F}', '\u{115F}', '\u{1160}', '\u{17B4}', '\u{17B5}', '\u{180B}', '\u{180F}', '\u{3164}', '\u{FE00}',
+            '\u{FE0F}', '\u{FFA0}', '\u{FFF0}', '\u{FFF9}', '\u{FFFB}', '\u{1BCA0}', '\u{1BCA3}', '\u{1D173}',
+            '\u{1D17A}', '\u{E0000}', '\u{E0001}', '\u{E007F}', '\u{E0100}', '\u{E01EF}', '\u{E0FFF}',
+        ];
+        for c in hidden {
+            assert_eq!(safe_name(&format!("{c}a{c}b{c}"), "x"), "ab", "U+{:04X}", c as u32);
+        }
+        assert_eq!(safe_name("\u{3164}", "x"), "x", "a blank name falls back");
+        for visible in ["한국어", "ㅎㅏㄴ", "ភាសាខ្មែរ", "ᠮᠣᠩᠭᠣᠯ", "❤ ok"] {
+            assert_eq!(safe_name(visible, "x"), visible, "visible text stays");
+        }
     }
 
     #[test]
