@@ -9,6 +9,7 @@ import { createEvidence } from "./evidence";
 import {
   addSignal,
   assess,
+  COMPUTED_SIGNALS,
   computeSignals,
   decideMatch,
   getPair,
@@ -367,13 +368,16 @@ describe("open pairs", () => {
   });
 });
 
-/**
- * The kinds only the comparison computes. matches.ts keeps that set to
- * itself; the labels name the same kinds, plus the one written by hand.
- */
-const COMPUTED_KINDS = Object.keys(SIGNAL_LABEL).filter((k) => k !== MANUAL_SIGNAL);
+/** The kinds only the comparison computes, as matches.ts keeps them. */
+const COMPUTED_KINDS = [...COMPUTED_SIGNALS];
 
 describe("signal kinds", () => {
+  it("has a label for each computed kind, and none other but the one written by hand", () => {
+    const labelled = Object.keys(SIGNAL_LABEL).filter((k) => k !== MANUAL_SIGNAL);
+    expect(new Set(labelled)).toEqual(COMPUTED_SIGNALS);
+    expect(COMPUTED_SIGNALS.has(MANUAL_SIGNAL)).toBe(false);
+  });
+
   const report = (signal: string, detail: string) => ({ direction: "for", strength: "weak", detail, signal }) as const;
   const storedKinds = async () =>
     (await db.select<{ signal: string; detail: string }>("SELECT signal, detail FROM match_signal ORDER BY signal")).map(

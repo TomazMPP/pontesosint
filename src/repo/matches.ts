@@ -59,8 +59,12 @@ const STRENGTH_BITS: Record<SignalStrength, number> = { strong: 8, medium: 4, we
 // The kind of a signal written by hand; its words live in the domain with the others.
 export { MANUAL_SIGNAL };
 
-/** Kinds that only the comparison of two records produces. */
-const COMPUTED_SIGNALS = new Set([
+/**
+ * Kinds that only the comparison of two records produces. A report of one
+ * of them by hand is stored as a manual signal. Each has its label in the
+ * domain, which a test checks.
+ */
+export const COMPUTED_SIGNALS: ReadonlySet<string> = new Set([
   "same_platform_id",
   "shared_verified_link",
   "shared_link",
