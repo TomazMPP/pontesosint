@@ -8,8 +8,8 @@ cartão de aprovação, registro e padrões em Configurações). O agente també
 trabalha num canvas, num rascunho de relatório e em pares de identidade (seção
 6). O Rust e o runtime foram testados com provedor falso e servidores locais; das
 telas, só a lógica tem teste. Nenhuma chamada a um provedor real foi feita e as
-telas ainda não foram vistas no navegador nem no WebView2. A aba Aprovações da
-Revisão não existe.
+telas ainda não foram vistas no navegador nem no WebView2. O cartão de aprovação
+aparece no painel e na aba Aprovações da Revisão.
 
 Legenda: **Status: implementado** (existe e tem teste ou uso), **Status:
 parcial** (existe só em parte) e **Status: planejado (Mx)** (ainda não existe).
@@ -76,7 +76,7 @@ Regras do spec que este documento atende:
 | Ferramentas e tarefas | `src/agent/tools/`, `registry.ts` e `tasks.ts` em `src/agent/` | implementado |
 | Canvas e relatório da sessão | escolha em `NewSession.tsx` (`src/features/agent/target.ts`); gravados por `createSession` em `src/repo/agent.ts` | implementado |
 | Painel: sessões, conversa, plano, orçamento, registro | `AgentPanel.tsx`, `Workspace.tsx`, `NewSession.tsx`, `SessionView.tsx` e `RunLog.tsx` em `src/features/agent/` | implementado |
-| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx` (o pedido de união usa `merge.ts`), usado no painel | implementado; a aba da Revisão ainda não o usa |
+| Cartão de aprovação | `src/features/agent/ApprovalCard.tsx` (o pedido de união usa `merge.ts`), usado no painel e na aba Aprovações da Revisão (`src/features/review/ApprovalsTab.tsx`) | implementado |
 | Padrões do agente | `src/features/agent/AgentSettings.tsx`, em Configurações | implementado |
 
 ## 2. Objetivos e limites
@@ -104,8 +104,8 @@ Fora do MVP:
 
 ## 3. Modelo de confiança
 
-Status: parcial. Banco, repositórios, Rust, loop, ferramentas, fila de aprovação e
-painel existem; falta a aba Aprovações da Revisão.
+Status: implementado. Banco, repositórios, Rust, loop, ferramentas, fila de
+aprovação, painel e a aba Aprovações da Revisão existem.
 
 **Decisão: o webview é código confiável.** A pesquisa
 ([pesquisa/agent-layer.md](pesquisa/agent-layer.md)) recomenda o oposto: Rust
@@ -125,7 +125,10 @@ Consequências:
 - Risco residual de XSS: CSP restrita, React escapando texto, HTML buscado
   nunca renderizado, imagens remotas bloqueadas (`img-src 'self' data: blob:`).
 - Rede só pelo Rust. Se o SDK tentar um `fetch` direto, a CSP bloqueia.
-- SQLCipher fica para o M9.
+- O app não cifra o banco nem o cofre. O SQLCipher foi adiado (ADR-006 em
+  [decisoes.md](decisoes.md); [modelo-de-dados.md](modelo-de-dados.md), seção
+  11): quem acessa a conta do usuário no sistema lê os dois. Recomenda-se ligar o
+  BitLocker (ou FileVault, ou LUKS).
 
 | Regra | Hoje | Falta no M7 |
 |---|---|---|
@@ -137,7 +140,7 @@ Consequências:
 | Chaves | keychain; o webview só sabe se existe; o Rust põe o header e a chave nunca volta ao webview | nada |
 | Orçamentos | pedidos ao modelo, chamadas de rede e domínios no Rust; passos, tempo, tokens e custo no TS; escolha em Configurações, extensão no painel | nada |
 | Registro do que sai | o Rust grava o corpo exato antes de enviar; o registro da sessão mostra | nada |
-| Aprovação | fila em `src/repo/approvals.ts`; `native_confirm` nas críticas; cartão no painel | aba Aprovações da Revisão |
+| Aprovação | fila em `src/repo/approvals.ts`; `native_confirm` nas críticas; cartão no painel e na aba Aprovações da Revisão | nada |
 
 Limite honesto: `native_confirm` é chamado pelo webview e devolve um booleano
 ao webview. Ele protege contra o modelo (o texto do diálogo é nosso e a decisão
@@ -717,7 +720,7 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
    ([interface.md](interface.md), seção 3.4) mostram um cartão com o título
    montado pelo nosso código, a
    ferramenta, a entrada, o diff antes e depois, o que sai da máquina e para
-   quem, e o motivo (classe, taint, orçamento ou política). A justificativa do
+   quem, e o motivo (classe, taint ou política). A justificativa do
    modelo aparece como citação marcada como texto do agente.
 3. O usuário aprova, rejeita ou edita os campos seguros da entrada. Nos pedidos
    críticos, `ipc.confirm()` abre também o diálogo nativo (`native_confirm`:
@@ -758,7 +761,10 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
      sessões marca como "Parada".
    - Enquanto a investigação não está aberta, `AgentRunner.resume` e
      `continueSession` são recusados com o que fazer (por exemplo "A investigação
-     desta sessão está encerrada. Reabra-a para continuar."). Reaberta a
+     desta sessão está encerrada. Reabra-a para continuar."). O painel já mostra
+     isso antes: com a investigação fechada, Retomar e Estender ficam desligados e
+     a mensagem não sai, com o mesmo texto à vista (`goOnBlock` em
+     `src/features/agent/session.ts`). Parar continua valendo. Reaberta a
      investigação, `resume` roda o que o modelo pediu e não rodou, a partir do
      histórico; uma nova mensagem na sessão fecha essas chamadas com "A execução
      parou antes desta chamada.".
@@ -767,9 +773,10 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
      está encerrada. Reabra-a para começar uma sessão.").
 
 Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
-aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
-mesma decisão espera por ela, sem abrir outro diálogo nativo, e uma decisão
-diferente é recusada ("Este pedido já está sendo decidido."). Um pedido que já não
+aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com uma
+decisão idêntica (mesmo status, mesma nota e mesma entrada editada) espera por ela,
+sem abrir outro diálogo nativo; qualquer outra, mesmo com o mesmo status, é
+recusada ("Este pedido já está sendo decidido."). Um pedido que já não
 está pendente é recusado antes do diálogo.
 
 Um pedido rejeitado não volta no mesmo run. A chave é a ferramenta mais a entrada
@@ -879,14 +886,14 @@ ajustar com uso real.
 
 | Limite | Valor inicial | Onde |
 |---|---|---|
-| Passos por run | 25 (`steps`) | loop TS; o Rust conta chamadas a `llm_request` por run como segunda trava (implementado) |
-| Tempo total do run | 15 min (`minutes`), sem contar a espera por uma pessoa | loop TS |
+| Passos por run | 25 (`steps`) | loop TS e Rust: o Rust conta os pedidos ao modelo do run (linhas `llm` de `agent_egress`, reenvios incluídos) como segunda trava |
+| Tempo total do run | 15 min (`minutes`): o tempo desde que o run começou ou foi retomado, mais o tempo do modelo das vezes anteriores; a espera por uma pessoa não conta | loop TS |
 | Tempo por passo | 120 s | timeout do `reqwest`, no Rust (implementado) |
 | Silêncio no stream | 30 s | Rust (implementado) |
 | Tokens ou custo por run | teto configurável (`tokens`, `costMicroUsd`), sem valor definido | loop TS, somando o `usage` de cada passo; o custo só é contado em modelo com preço em `pricing.ts` |
-| Chamadas de rede por run | 40 (`networkCalls`); cada redirect conta | Rust (implementado) |
+| Chamadas de rede por run | 40 (`networkCalls`): cada busca e cada leitura de página, redirects incluídos; uma varredura de nome de usuário conta como uma, por mais sites que consulte | só o Rust (`NETWORK_CALLS` em `src-tauri/src/egress.rs`); o loop não confere |
 | Ferramentas em paralelo | 4 | loop TS |
-| Por domínio | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
+| Por domínio (busca e página) | token bucket que respeita `Retry-After`; 403, 429 ou captcha encerram aquele domínio no run, sem retentativa nem contorno. Hoje: 3 pedidos seguidos por host, depois 1 por segundo, com espera de até 30 s | Rust, em memória (implementado) |
 
 Quando faltam 3 passos, o modelo recebe um aviso do app. Estourou um limite: o run
 termina como `limit_reached`. O usuário pode estender e continuar (`resume` com
@@ -894,19 +901,31 @@ outro orçamento). O Rust só recusa o pedido, com um erro que `isRunLimit` (em
 `src/lib/ipc.ts`) reconhece; quem muda o status do run é o loop.
 
 `agent_run.budget` é um JSON com as chaves `steps`, `networkCalls`, `minutes`,
-`tokens`, `costMicroUsd` e `autoNetwork`; a que falta usa o valor inicial. O Rust
-lê as duas primeiras. O Rust conta as linhas de `agent_egress`, que o webview não
-altera.
+`tokens`, `costMicroUsd` e `autoNetwork`; a que falta usa o valor inicial
+(`tokens` e `costMicroUsd` não têm: sem teto). `autoNetwork` não é limite. O Rust
+lê só `steps` e `networkCalls`, antes de cada pedido sair, e conta as linhas de
+`agent_egress`, que o webview não altera; a coluna `agent_run.network_calls` só
+mostra o uso no painel.
 
 ## 11. Registro
 
 Status: implementado. O Rust grava `agent_egress`; o resto é gravado por
 `src/repo/agent.ts` e `src/repo/approvals.ts`. A tela é o registro da sessão
 (`src/features/agent/RunLog.tsx`): por execução, passos, tokens, custo quando o
-modelo tem preço, chamadas, pedidos e o corpo exato de cada saída como texto puro. A
-varredura de username não grava `agent_egress`; o registro dela é a execução em
-Ferramentas, e a tela diz isso. Uma recusa do modelo fica como run `failed` com o texto dela em `error`; o passo guarda
-`stop_reason = 'refusal'`.
+modelo tem preço, chamadas, pedidos e o corpo exato de cada saída como texto puro.
+Uma recusa do modelo fica como run `failed` com o texto dela em `error`; o passo
+guarda `stop_reason = 'refusal'`.
+
+A varredura de nome de usuário pedida pelo agente grava uma linha de
+`agent_egress` (`kind = 'username'`, com a chamada em `tool_call_id`) por pedido,
+antes de ele sair, com o corpo exato no cofre; um segundo pedido depois de um
+`Retry-After` tem linha própria. Um pedido cortado antes da resposta (o run parou,
+a varredura foi cancelada ou chegou ao prazo) fica sem resposta: `http_status` nulo
+e `bytes_in` 0 (`src-tauri/src/tools/wmn.rs`). A varredura aberta em Ferramentas
+não grava nenhuma: o registro dela é o `tool_run`. Como uma varredura pode somar
+centenas de linhas, o registro da sessão junta as de uma mesma chamada numa
+entrada, com pedidos, sites, quantos responderam, os status e os bytes, que se
+abre nas linhas (`egressEntries` em `src/features/agent/egress-log.ts`).
 
 Já existe:
 
@@ -923,8 +942,11 @@ Já existe:
 
 Da migração `0007_agent_log.sql`:
 
-- `agent_step`: um pedido ao provedor por linha, com `stop_reason`, tokens
-  (inclusive de cache), custo e `egress_id`;
+- `agent_step`: um passo (uma resposta do modelo) por linha, com `stop_reason`,
+  tokens (inclusive de cache), custo e `egress_id`, o último pedido do passo: um
+  passo pode reenviar o pedido (retentativa do SDK, ou o histórico numa forma
+  mais simples que a API aceite), e cada envio tem a sua linha `llm` em
+  `agent_egress`;
 - `agent_egress`: tudo o que sai da máquina (`kind` `llm`, `search`, `fetch` ou
   `username`, host, método, caminho, SHA-256 do corpo no cofre, bytes). Sem FK
   para o run: o registro sobrevive a ele. O trigger `agent_egress_append_only`
@@ -966,10 +988,11 @@ Regras:
   O webview não forja nem pula o registro: o `authorize_bridge` nega `INSERT`,
   `UPDATE` e `DELETE` nela (implementado).
 - `http_status` nulo com `bytes_in` 0 é um pedido sem resposta: falha de rede,
-  cancelamento, endereço barrado ou chave ausente.
+  cancelamento, endereço barrado, chave ausente ou pedido de varredura cortado.
+  Com `bytes_in` nulo, a resposta ainda não foi anotada.
 - O corpo vai para o cofre, endereçado por SHA-256; a linha guarda o hash. Cada
-  passo reenvia o prefixo da conversa, então o volume cresce rápido; a
-  retenção é configurável.
+  passo reenvia o prefixo da conversa, então o volume cresce rápido. Ainda não
+  há retenção: o app não apaga essas linhas nem os corpos.
 - Os contadores por domínio ficam em memória no Rust, por run.
 - Telemetria só local. Nada vai para nuvem.
 
@@ -1023,8 +1046,8 @@ recuperação roda ali. Não há exclusão de sessão.
 | Onde a regra é aplicada | Rust; webview não confiável | repositórios e triggers hoje; Rust para rede, chaves, orçamentos de rede e registro | consequência da ponte SQL | um XSS seria total; mitigado por CSP e escape |
 | Framework | AI SDK v7 no webview | loop próprio com o SDK oficial da Anthropic; AI SDK v7 considerado | controle da aprovação persistida e do taint | escrever e testar o loop |
 | Confirmação de W2 | diálogo nativo e execução no Rust | `native_confirm` e execução no webview | ponte SQL | não protege contra webview comprometido |
-| Busca e fetch | Rust, SearXNG e Brave | igual; ferramentas de servidor da Anthropic não | allow-list, orçamento e registro no mesmo lugar | |
-| Criptografia do banco | | SQLCipher no M9 | foco do MVP | banco em claro até lá |
+| Busca e fetch | Rust, SearXNG e Brave | Rust, com Brave, Tavily ou Exa (`agent.search_provider`); sem SearXNG e sem as ferramentas de servidor da Anthropic | allow-list, orçamento e registro no mesmo lugar | SearXNG não existe (seção 6) |
+| Criptografia do banco | SQLCipher desde o primeiro dia | SQLCipher adiado (ADR-006 em [decisoes.md](decisoes.md); [modelo-de-dados.md](modelo-de-dados.md), seção 11): o app não cifra o banco | build simples no Windows e o mesmo SQLite nos três drivers | banco e cofre em claro; recomenda-se BitLocker |
 
 ## 14. Spike do M7
 
