@@ -74,6 +74,17 @@ export function nodeTitle(n: CanvasNodeView): string {
   return n.label ?? "Item removido da base";
 }
 
+/**
+ * The title in two parts for a narrow card: the name may be cut short, the
+ * platform of an account may not, or two equal handles would read the same.
+ */
+export function nodeTitleParts(n: CanvasNodeView): [name: string, platform: string | null] {
+  const title = nodeTitle(n);
+  const label = n.entity?.label;
+  if (label === undefined || title === label || !title.startsWith(label)) return [title, null];
+  return [label, title.slice(label.length).trim()];
+}
+
 /** The kind of the node in words, for lists and screen readers. */
 export function nodeKindLabel(n: CanvasNodeView): string {
   if (n.entity) return ENTITY_TYPE_LABEL[n.entity.type];

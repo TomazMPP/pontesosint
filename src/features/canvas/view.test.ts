@@ -12,6 +12,7 @@ import {
   movesNodes,
   NO_MARKS,
   nodeTitle,
+  nodeTitleParts,
   type FlowEdge,
   type RelationFlowEdge,
 } from "./view";
@@ -133,6 +134,18 @@ describe("nodes", () => {
     const { nodes, edges } = buildView(all);
     expect(nodes[1].ariaLabel).toBe("Conta: @ana_exemplo (Reddit), 1 relação");
     expect(edges[0].ariaLabel).toBe("ANA possui a conta @ana_exemplo (Reddit), Alegação");
+  });
+
+  it("keeps the platform of an account apart, so a long handle never cuts it off", () => {
+    const account = (label: string, platform?: string) => {
+      const n = person("a", {}, "account");
+      n.entity = { ...n.entity!, label, data: platform ? { platform } : {} };
+      return n;
+    };
+    expect(nodeTitleParts(account("@ana_exemplo_muito_longa", "github"))).toEqual(["@ana_exemplo_muito_longa", "(GitHub)"]);
+    expect(nodeTitleParts(account("ana no GitHub", "github"))).toEqual(["ana no GitHub", null]);
+    expect(nodeTitleParts(account("@ana"))).toEqual(["@ana", null]);
+    expect(nodeTitleParts(person("ana"))).toEqual(["ANA", null]);
   });
 
   it("hides the children of a collapsed group and shows how many there are", () => {
