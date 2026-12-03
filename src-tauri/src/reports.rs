@@ -315,13 +315,22 @@ fn render(report: &Report, vault: &Vault) -> AppResult<Vec<u8>> {
         timestamp: Some(Timestamp::new_utc(date)),
         ..Default::default()
     };
-    let build = move || {
+    on_big_stack(move || {
         let document = compile(&files)?;
         typst_pdf::pdf(&document, &options).map_err(|e| invalid(&format!("o Typst não gerou o PDF ({e:?})")))
-    };
+    })
+}
+
+// A panic inside Typst must reach `on_big_stack` as an error. With
+// `panic = "abort"` it would end the app instead.
+const _: () = assert!(cfg!(panic = "unwind"), "reports need panic = \"unwind\" to survive a Typst panic");
+
+/// Runs `f` on a thread with a stack deep enough for Typst. A panic there ends
+/// only that thread and comes back as an error.
+fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     std::thread::Builder::new()
         .stack_size(STACK_BYTES)
-        .spawn(build)?
+        .spawn(f)?
         .join()
         .map_err(|_| invalid("o Typst parou no meio"))?
 }
@@ -745,6 +754,13 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<Report>(report(json!([block]))).is_err());
         }
+    }
+
+    #[test]
+    fn a_panic_in_typst_is_an_error() {
+        let stopped = on_big_stack(|| -> AppResult<()> { panic!("typst bug") });
+        assert!(stopped.unwrap_err().to_string().contains("parou no meio"));
+        assert_eq!(on_big_stack(|| Ok(1)).unwrap(), 1);
     }
 
     #[test]
