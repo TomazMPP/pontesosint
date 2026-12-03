@@ -88,15 +88,24 @@ fn parse(header: &str) -> AppResult<Export> {
     Export::new(&field("name"), &field("extension"), "exportacao")
 }
 
-/// A file name without path, control, reserved or invisible characters.
+/// A file name without path, control, reserved or invisible characters, at
+/// most `MAX_NAME` characters, with no dot or space at either end: Windows
+/// drops them at the end anyway, so what is suggested is what gets saved.
 fn safe_name(name: &str, fallback: &str) -> String {
+    let cut: String = clean(name).chars().take(MAX_NAME).collect();
+    let trimmed = cut.trim_matches(['.', ' ']);
+    if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
+}
+
+/// Drops path, control, reserved and invisible characters and makes each
+/// run of spaces one space, so a wide gap cannot push the real extension out
+/// of sight (`fatura.pdf      .hta`).
+fn clean(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| !c.is_control() && !invisible(*c) && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .take(MAX_NAME)
         .collect();
-    let trimmed = kept.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Characters drawn as nothing, which change how a name reads without
@@ -257,6 +266,17 @@ mod tests {
         for visible in ["한국어", "ㅎㅏㄴ", "ភាសាខ្មែរ", "ᠮᠣᠩᠭᠣᠯ", "❤ ok"] {
             assert_eq!(safe_name(visible, "x"), visible, "visible text stays");
         }
+    }
+
+    #[test]
+    fn a_name_cannot_push_its_extension_out_of_sight() {
+        assert_eq!(safe_name("fatura.pdf      .hta", "x"), "fatura.pdf .hta");
+        assert_eq!(safe_name("a \t\u{3000}\u{00A0} b", "x"), "a b");
+        assert_eq!(safe_name("  a  .. ", "x"), "a");
+        assert_eq!(safe_name(&format!("a{}b", " ".repeat(500)), "x"), "a b");
+        assert_eq!(Export::file("fatura.pdf      .appref-ms", "evidencia").file_name(), "fatura.pdf .appref-ms");
+        assert_eq!(Export::file("foto   final.jpg", "evidencia").file_name(), "foto final.jpg");
+        assert_eq!(export("Caso    Ana", "pdf").file_name(), "Caso Ana.pdf");
     }
 
     #[test]
