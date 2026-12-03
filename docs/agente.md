@@ -759,6 +759,9 @@ da Revisão (`src/features/review/ApprovalsTab.tsx`).
      investigação, `resume` roda o que o modelo pediu e não rodou, a partir do
      histórico; uma nova mensagem na sessão fecha essas chamadas com "A execução
      parou antes desta chamada.".
+   - `AgentRunner.start` também recusa uma sessão nova numa investigação que não
+     está aberta, sem gravar nada (`CANNOT_START`, por exemplo "A investigação
+     está encerrada. Reabra-a para começar uma sessão.").
 
 Cada pedido recebe uma decisão só, mesmo com clique duplo, Enter ou o mesmo cartão
 aberto no painel e na Revisão. Enquanto uma decisão está em curso, `decide` com a
@@ -1061,7 +1064,8 @@ Depende de uma chamada real, que ainda não foi feita:
   executado, e o run não segue enquanto ela não reabre. Coberto por
   `src/agent/approval.test.ts` e `src/repo/agent.test.ts`.
 - Um run que está rodando para quando a investigação fecha, não retoma enquanto
-  ela não reabre e, reaberta, roda o que ficou pedido. Coberto por
+  ela não reabre e, reaberta, roda o que ficou pedido. Uma sessão nova não começa
+  numa investigação que não está aberta. Coberto por
   `src/agent/closed-case.test.ts`.
 - O cartão de união diz quem relatou cada sinal, e o agente nomeia uma conta com
   a plataforma. Coberto por `src/features/agent/merge.test.ts`,
