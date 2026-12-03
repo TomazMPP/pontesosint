@@ -349,7 +349,7 @@ As regras ficam no código, não em `wmn-overrides.json`: o SHA dos overrides va
 No TypeScript (`recordWmnRun`, `src/repo/tools.ts`):
 
 - O id passa por `resolvePlatformId()`. Um id que não se compara (esquema inválido, id local sem servidor) é descartado.
-- Os resultados com id são gravados primeiro: a conta nova é chaveada pelo id qualquer que seja a ordem das respostas, por exemplo "GitHub (Gists)" antes de "GitHub (User)".
+- Os resultados com id são gravados primeiro: a conta nova é chaveada pelo id qualquer que seja a ordem das respostas, por exemplo "GitHub (Gists)" antes de "GitHub (User)". Uma resposta sem id sobre o mesmo nome vai para a conta da resposta com id, mesmo quando um registro mais antigo ainda tem esse handle com outro id (o nome mudou de dono).
 - Uma conta nova recebe o id em `data`, com `id_scheme` só quando o id sozinho não indica o esquema. Assim a próxima busca acha a mesma conta mesmo depois de uma troca de nome.
 - Na conta para onde o resultado aponta, nova ou existente, o id vira uma afirmação `claim` pendente: `prop = 'platform_id'`, `qualifiers` com `scheme`, o site, o `tool_result` e o SHA do dataset, citando o corpo. Achar o mesmo id de novo cita a afirmação que já existe; o mesmo valor em outro esquema é outra afirmação.
 - Uma conta que já existe, criada por uma pessoa ou por uma busca anterior, nunca recebe o id em `data`. Quem decide é a pessoa que revisa a afirmação.

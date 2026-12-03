@@ -7,7 +7,8 @@
 import type { SqlDriver, SqlParam, Statement } from "@/lib/db/driver";
 import type { Outcome, WmnInfo, WmnObservation, WmnSummary } from "@/lib/ipc";
 import { nowIso } from "@/lib/utils";
-import type { AccountData } from "@/domain/model";
+import type { AccountData, Entity } from "@/domain/model";
+import { dedupeKeys } from "@/domain/normalize";
 import { resolvePlatformId } from "@/domain/platform-id";
 import { usernameProblem, wmnAccount } from "@/domain/wmn";
 import {
@@ -378,6 +379,10 @@ export async function recordWmnRun(
   // Answers with an id first, so the account they make is keyed by it
   // whichever answer arrived first.
   const withIdFirst = [...observations].sort((a, b) => Number(!!b.platformId) - Number(!!a.platformId));
+  // The account an answer with an id went to, by its handle key. An answer
+  // without one about the same name joins it, not an older record that still
+  // holds the handle under another id.
+  const withId = new Map<string, Entity>();
   for (const o of withIdFirst) {
     const row: ToolResult = {
       id: newId(),
@@ -417,7 +422,10 @@ export async function recordWmnRun(
     const account = o.outcome === "found" ? wmnAccount(o.site, o.category, o.url, username) : null;
     if (!account) continue;
     const id = foundId(account.platform, o);
-    const { entity } = await createEntity(ctx, { type: "account", data: { ...account, ...id?.data } });
+    const [handleKey] = dedupeKeys("account", "", { ...account });
+    const joined = !id && handleKey ? withId.get(handleKey) : undefined;
+    const entity = joined ?? (await createEntity(ctx, { type: "account", data: { ...account, ...id?.data } })).entity;
+    if (id && handleKey && !withId.has(handleKey)) withId.set(handleKey, entity);
     row.entity_id = entity.id;
     // An account somebody deleted stays deleted until somebody accepts the result.
     if (entity.deleted_at) continue;

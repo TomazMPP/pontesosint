@@ -314,6 +314,20 @@ describe("ids", () => {
     expect(await idClaims(entity.id)).toMatchObject([{ value: "583231", review_state: "pending" }]);
   });
 
+  it("keeps the answers about one name on the account the id named", async () => {
+    // An older record holds the handle under another id: the name changed hands.
+    const { entity: old } = await createEntity(user, {
+      type: "account",
+      data: { platform: "github", handle: "ana", platform_id: "999" },
+    });
+    const { at } = await scan([seen("GitHub (Gists)"), github()]);
+    const id = at("GitHub (User)").entity_id as string;
+    expect(id).not.toBe(old.id);
+    expect(at("GitHub (Gists)").entity_id).toBe(id);
+    expect(await claims(id)).toMatchObject([{ review_state: "pending", citations: 2 }]);
+    expect(await claims(old.id)).toEqual([]);
+  });
+
   it("scopes a Mastodon id to its server", async () => {
     const site = "Fosstodon.org (Mastodon Instance)";
     const o = seen(site, { url: "https://fosstodon.org/@ana", platformId: "1093", idScheme: "local@fosstodon.org" });
