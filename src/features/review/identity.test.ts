@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bitsText, decisionLabels, probabilityText, reasonText, signalLabel } from "./identity";
+import { bitsText, decisionLabels, probabilityText, reasonText, signalLabel, signalName } from "./identity";
 
 describe("decisionLabels", () => {
   it("speaks of people only when the records are people", () => {
@@ -26,6 +26,15 @@ describe("labels", () => {
   it("names the known signals and shows unknown ones as they are", () => {
     expect(signalLabel("same_username")).toBe("Mesmo nome de usuário");
     expect(signalLabel("shared_friend")).toBe("shared friend");
+  });
+
+  it("says when a machine reported a signal, which nobody checked", () => {
+    expect(signalName({ signal: "manual", reported_by: "agent:run1" })).toBe("Relatado pelo agente");
+    expect(signalName({ signal: "manual", reported_by: "tool:run2" })).toBe("Relatado por uma ferramenta");
+    expect(signalName({ signal: "shared_friend", reported_by: "agent:run1" })).toBe("shared friend, relatado pelo agente");
+    expect(signalName({ signal: "manual", reported_by: "user" })).toBe("Registrado à mão");
+    expect(signalName({ signal: "manual" })).toBe("Registrado à mão");
+    expect(signalName({ signal: "same_name" })).toBe("Mesmo nome");
   });
 
   it("says why a pair is here", () => {

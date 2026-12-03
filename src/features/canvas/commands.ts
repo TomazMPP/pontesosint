@@ -1,5 +1,5 @@
 /** What a person can do on the canvas, in one place for buttons, menus and keys. */
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useReactFlow, useReactFlowStoreApi, type XYPosition } from "@xyflow/react";
 import { entityHref, evidenceHref } from "@/app/links";
@@ -18,6 +18,7 @@ import { restoreEntity } from "@/repo/entities";
 import { listNotes, setNoteEntities } from "@/repo/notes";
 import { db, userCtx } from "@/lib/db";
 import { toast } from "@/components/ui/toast";
+import { placed, placesOf, type Place } from "./framing";
 import { openSpots } from "./geometry";
 import type { CanvasSession } from "./session";
 import type { FlowEdge, FlowNode } from "./view";
@@ -43,7 +44,7 @@ const glide = () => ({ duration: matchMedia("(prefers-reduced-motion: reduce)").
 const relationIdsOf = (edge: FlowEdge): string[] =>
   edge.type === "relation" ? (edge.data?.relations.map((r) => r.id) ?? []) : [];
 
-/** How long a framing after "Arrumar" waits for the new places. */
+/** How long a framing waits for the new places: after "Arrumar", or for what the agent points at. */
 const FRAMING_WAIT_MS = 2000;
 
 const items = (n: number) => `${n} ${n === 1 ? "item" : "itens"}`;
@@ -62,11 +63,15 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
   });
   /** What came in while this screen is open, for "Arrumar novos". */
   const fresh = useRef(new Set<string>());
-  /** A framing that waits for the cards to glide to their new places. */
-  const framing = useRef<{ nodeIds?: string[]; until: number } | null>(null);
+  /**
+   * A framing that waits for new places: for the cards to glide after
+   * "Arrumar", or, with `places`, for React Flow to show the nodes there.
+   */
+  const framing = useRef<{ nodeIds?: string[]; until: number; places?: Place[] } | null>(null);
+  const deadline = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Stable, so that the memoized nodes that use it do not render again.
-  return useMemo(() => {
+  const commands = useMemo(() => {
     const { run } = session;
     const viewOf = (id: string): CanvasNodeView | undefined => latest.current.nodes.find((n) => n.id === id);
     const selectedIds = () => rf.getNodes().filter((n) => n.selected && !n.hidden).map((n) => n.id);
@@ -78,6 +83,15 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
       void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.3, maxZoom: 1, ...glide() });
     const fit = () => void rf.fitView({ padding: 0.15, maxZoom: 1, ...glide() });
     const frame = (nodeIds?: string[]) => (nodeIds ? focusNodes(nodeIds) : fit());
+
+    /** Runs a framing with places once React Flow shows every node there; when late, with what is there. */
+    const settle = (late = false) => {
+      const waiting = framing.current;
+      if (!waiting?.places) return;
+      if (!late && !placed(waiting.places, store.nodesStore.getState().nodeLookup)) return;
+      framing.current = null;
+      frame(waiting.nodeIds);
+    };
 
     /** Shows the node in Detalhes. Groups and texts have nothing there. */
     const inspect = (view: CanvasNodeView) => {
@@ -214,9 +228,25 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
       layout,
       link,
       fit,
+      settle,
+      /**
+       * Frames nodes that the same change may have added or moved. fitView
+       * reads React Flow's store, which gets the new data a few renders
+       * after the canvas is read again.
+       */
+      focusWhenPlaced: (nodeIds: string[], data: CanvasData) => {
+        const places = placesOf(data.nodes, nodeIds);
+        if (places.length === 0) return;
+        framing.current = { nodeIds: places.map((p) => p.id), until: performance.now() + FRAMING_WAIT_MS, places };
+        clearTimeout(deadline.current);
+        deadline.current = setTimeout(() => settle(true), FRAMING_WAIT_MS);
+        settle();
+      },
       /** The cards started to glide to new places: a framing that waited for them runs. */
       glided: () => {
         const waiting = framing.current;
+        // A framing with places waits for its own nodes, not for a glide.
+        if (waiting?.places) return;
         framing.current = null;
         if (waiting && performance.now() <= waiting.until) frame(waiting.nodeIds);
       },
@@ -271,6 +301,17 @@ export function useCanvasCommands(session: CanvasSession, data: CanvasData, open
       },
     };
   }, [session.run, rf, store, navigate, open]);
+
+  // The new data and the sizes reach React Flow's store after the canvas is read again.
+  useEffect(() => {
+    const unsubscribe = store.nodesStore.subscribe(() => commands.settle());
+    return () => {
+      unsubscribe();
+      clearTimeout(deadline.current);
+    };
+  }, [store, commands]);
+
+  return commands;
 }
 
 export type CanvasCommands = ReturnType<typeof useCanvasCommands>;

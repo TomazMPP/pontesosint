@@ -2,8 +2,9 @@
 
 Estado em 2026-12-02. Status geral: implementado no código (M3), ainda não
 conferido com o app aberto. O núcleo tem testes; as partes puras da tela também.
-Nenhuma tela foi vista num navegador ou no WebView, o elk não rodou no worker de
-verdade, nenhuma imagem foi exportada pelo app e a taxa de quadros não foi medida.
+A transição do layout automático e o enquadramento depois de "Arrumar" foram vistos
+no Chromium, com o elk no worker; no WebView do app, ainda não. Nenhuma imagem foi
+exportada pelo app e a taxa de quadros não foi medida.
 Faltam: importar JSON, o campo de investigação ao desenhar uma ligação, mover itens
 para dentro e para fora de grupos, renomear grupo e texto e apagar anotação. Cada
 seção diz o que existe. A interface geral está em [`interface.md`](interface.md) e
@@ -45,12 +46,14 @@ canvas, no perfil e no relatório.
 | Layout elk | implementado | `src/domain/canvas-layout.ts` (entrada e resultado, puro) e `src/lib/elk.ts` (Web Worker) |
 | Repositório: criar, renomear, duplicar, excluir, carregar, gravar posições, viewport e filtros, vizinhos | implementado | `src/repo/canvas.ts` |
 | Execução dos comandos num commit atômico, com inverso | implementado | `src/repo/canvas-commands.ts`, `src/repo/canvas-steps.ts` |
-| Barramento com histórico e entrada do agente | implementado | `src/features/canvas/bus.ts`, `src/features/canvas/agent.ts` |
+| Barramento com histórico e entrada do agente | implementado | `src/repo/canvas-bus.ts`, `src/repo/canvas-agent.ts` |
 | Exportação JSON e comando nativo de salvar | implementado | `src/features/canvas/export.ts`, `src-tauri/src/save.rs` |
 | Dados da base para nós e arestas do React Flow (filtros, feixes, grupos recolhidos) | implementado, com teste | `src/features/canvas/view.ts`, `geometry.ts` |
-| Tela: superfície, nós, arestas, barra, busca, filtros, menus, diálogos, lista | implementado; não conferido no navegador | `src/features/canvas/` |
+| Tela: superfície, nós, arestas, barra, busca, filtros, menus, diálogos, lista | implementado; no navegador, vistos só a transição do layout e o enquadramento depois de "Arrumar" | `src/features/canvas/` |
 | Camada de proposta do agente | implementado, resumo com teste; não conferida no navegador | `src/features/canvas/proposal.ts`, `AgentBar.tsx` |
 | Exportação PNG e SVG | implementado; não conferida no app | `src/features/canvas/export-image.ts`, `ExportDialog.tsx` |
+| Menu Exportar da barra: "Exportar arquivo…" e "Inserir em relatório…" | implementado; não conferido no app | `CanvasToolbar.tsx`, `ExportDialog.tsx`, `ReportDialog.tsx` |
+| Enquadramento depois de "Arrumar" e no `focus` do agente | implementado; o de "Arrumar" visto no Chromium; o do `focus` tem teste da espera e não foi visto na tela | `commands.ts`, `framing.ts` em `src/features/canvas/` |
 | Importar JSON | planejado (M3) | |
 
 O schema atual, resumido:
@@ -219,9 +222,8 @@ seleção. O resultado entra como um comando, com undo.
 - O worker carrega o elkjs (cerca de 1,45 MB) fora da thread da interface. A
   CSP já permite `worker-src 'self' blob:`. `src/lib/elk.ts` importa
   `elk-worker.min.js?url` e cria o worker com `workerFactory`. Conferido no build
-  do Vite, com o arquivo do worker executado fora do navegador; ainda não
-  conferido no WebView do app. Nos testes (node) o mesmo motor roda na própria
-  thread.
+  do Vite e no Chromium; ainda não conferido no WebView do app. Nos testes (node)
+  o mesmo motor roda na própria thread.
 - Nós fixados (`pinned = 1`) nunca são movidos por layout, nem do usuário nem
   do agente. Arrastar um nó o fixa; "Soltar" desfaz.
 - No elk, `stress.fixed` só segura um nó quando o grafo é conexo. Por isso cada
@@ -413,8 +415,11 @@ Limiares iniciais, a ajustar com medição:
 
 ## 8. Undo e redo
 
-Status: implementado (`CanvasBus` em `src/features/canvas/bus.ts`, botões da barra e
-atalhos). O botão de desfazer mostra o selo "Agente" quando o próximo passo é dele.
+Status: implementado (`CanvasBus` em `src/repo/canvas-bus.ts`, botões Desfazer e
+Refazer da barra e atalhos). O botão de desfazer mostra o selo "Agente" quando o
+próximo passo é dele. O menu Exportar da barra ("Exportar arquivo…" e "Inserir em
+relatório…") não passa pelo barramento e não entra no histórico, porque não muda o
+canvas; uma imagem inserida sai do rascunho pelo editor do relatório.
 
 - Barramento de comandos em memória, um por canvas, o mesmo para a tela e para
   o agente (`canvasBus`). O lote é montado em memória, e cada passo calcula o
@@ -532,8 +537,16 @@ montar a vista 0,7 ms, montar e comparar 1,3 ms, layout `stress` 534 ms.
 
 Status: implementado. O lado do canvas (`applyAgentCanvas` e `readCanvasForAgent`)
 fica em `src/repo/canvas-agent.ts`, e o barramento em `src/repo/canvas-bus.ts`, para o
-runtime do agente não importar telas; `src/features/canvas/agent.ts` e `bus.ts`
-reexportam os dois. As ferramentas `canvas_read` e `canvas_apply` estão em
+runtime do agente não importar telas; a tela importa os dois de lá, sem reexportação
+em `src/features/canvas/`. O `focus` do agente usa o enquadramento de "Arrumar"
+(seção 5), que espera as posições novas chegarem ao React Flow: lido o canvas de
+novo, enquadra quando cada nó está no store do React Flow, no lugar do canvas que a
+base dá e já medido (`placed` em `src/features/canvas/framing.ts`, com teste). O
+lugar soma o do grupo: o layout move o grupo, e o que está dentro vai junto sem
+mudar a posição própria. Um nó escondido (num grupo recolhido ou pelos filtros)
+nunca é medido nem enquadrado, e a espera não conta com ele. Passados 2 s,
+enquadra o que houver. Esse enquadramento não foi visto no navegador nem no
+WebView. As ferramentas `canvas_read` e `canvas_apply` estão em
 `src/agent/tools/canvas.ts`, na tarefa "Organizar canvas" ([`agente.md`](agente.md),
 seção 6). A camada de proposta é `AgentBar.tsx`. A proposta vive na memória da tela:
 fechar o canvas a descarta, e o que foi gravado continua no histórico de undo e na
@@ -709,6 +722,9 @@ fechar um diálogo.
 | P | Fixar ou soltar |
 | Shift+1 / Shift+2 | Enquadrar tudo / enquadrar seleção |
 
+Exportar não tem atalho: fica no menu Exportar da barra, com "Exportar arquivo…" e
+"Inserir em relatório…".
+
 Dos atalhos globais, só Ctrl+J continua valendo com o foco no canvas.
 
 ## 13. Acessibilidade
@@ -725,6 +741,9 @@ não agrupa, fixa nem liga: isso se faz na vista Canvas, também só com o tecla
 - O status da aresta é forma mais texto: o rótulo e o inspector dizem
   "Hipótese", "Alegação" etc.
 - Cor de categoria sempre acompanhada de ícone e do tipo em texto.
+- O botão Exportar da barra só tem ícone; o rótulo "Exportar" está no
+  `aria-label` e na dica. Ele abre um menu com "Exportar arquivo…" e "Inserir
+  em relatório…".
 - Vista "Lista" equivalente ao canvas: tabela de nós e relações com os mesmos
   filtros, para quem não usa o grafo.
 
@@ -732,7 +751,8 @@ não agrupa, fixa nem liga: isso se faz na vista Canvas, também só com o tecla
 
 - Explorador global com Sigma (depois do MVP).
 - Edição simultânea em mais de uma janela.
-- Exportar o canvas em PDF (o relatório de M8 pode incluir o PNG).
+- Exportar o canvas em PDF. A imagem do canvas chega a um PDF pelo relatório:
+  "Inserir em relatório…", no menu Exportar da barra.
 - Linhas-guia e alinhamento automático.
 
 ## 15. Observações sobre o código atual

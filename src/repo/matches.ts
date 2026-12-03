@@ -31,6 +31,7 @@ import {
   parseJson,
   PermissionError,
   updateStmt,
+  type Actor,
   type Ctx,
   type Values,
 } from "./core";
@@ -77,6 +78,11 @@ export interface Signal {
   weight: number;
   detail: string | null;
   evidence_id: string | null;
+  /**
+   * Who wrote it down, read from the audit; not a column. Absent on what the
+   * comparison computes. A machine's report is unverified, and says so.
+   */
+  reported_by?: Actor;
 }
 
 export interface StoredSignal extends Signal {
@@ -503,8 +509,34 @@ const liveJudgement = (db: SqlDriver, aId: string, bId: string) =>
     orderPair(aId, bId),
   );
 
-const storedSignals = (db: SqlDriver, judgementId: string) =>
-  db.select<StoredSignal>("SELECT * FROM match_signal WHERE judgement_id = ? ORDER BY id", [judgementId]);
+/**
+ * Who wrote down each signal of a judgement. A proposal audits its signals
+ * and an added signal audits itself, under the actor our code set.
+ */
+async function signalReporters(db: SqlDriver, judgementId: string): Promise<Map<string, Actor>> {
+  const entries = await db.select<{ actor: Actor; after: string | null }>(
+    `SELECT actor, after FROM audit_log
+      WHERE tbl = 'match_judgement' AND row_id = ? AND action IN ('create', 'update') ORDER BY id`,
+    [judgementId],
+  );
+  const out = new Map<string, Actor>();
+  for (const { actor, after } of entries) {
+    const written = parseJson<{ signals?: { id?: string }[]; signal?: { id?: string } }>(after, {});
+    for (const s of [...(written.signals ?? []), written.signal]) if (s?.id) out.set(s.id, actor);
+  }
+  return out;
+}
+
+async function storedSignals(db: SqlDriver, judgementId: string): Promise<StoredSignal[]> {
+  const [rows, reporters] = await Promise.all([
+    db.select<StoredSignal>("SELECT * FROM match_signal WHERE judgement_id = ? ORDER BY id", [judgementId]),
+    signalReporters(db, judgementId),
+  ]);
+  return rows.map((s) => {
+    const by = reporters.get(s.id);
+    return by ? { ...s, reported_by: by } : s;
+  });
+}
 
 export interface JudgementFilter {
   judgement?: Judgement | Judgement[];
@@ -645,8 +677,10 @@ export interface SignalInput {
   signal?: string;
 }
 
+/** The columns of a signal; who reported it stays in the audit. */
 function signalRow(judgementId: string, s: Signal): StoredSignal {
-  return { id: newId(), judgement_id: judgementId, ...s };
+  const { signal, direction, weight, detail, evidence_id } = s;
+  return { id: newId(), judgement_id: judgementId, signal, direction, weight, detail, evidence_id };
 }
 
 /**

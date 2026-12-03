@@ -1,6 +1,7 @@
 /** Words of the identity decisions: signals, tiers, reasons and outcomes. */
 import { actorLabel, propLabel, relationLabel, type EntityType, type Judgement, type MatchTier } from "@/domain/model";
-import type { PairEnd, PairReason, SignalStrength } from "@/repo/matches";
+import { originOf, type Origin } from "@/repo/core";
+import { MANUAL_SIGNAL, type PairEnd, type PairReason, type Signal, type SignalStrength } from "@/repo/matches";
 
 const SIGNAL_LABEL: Record<string, string> = {
   same_platform_id: "Mesmo ID de plataforma",
@@ -20,6 +21,18 @@ const SIGNAL_LABEL: Record<string, string> = {
 };
 
 export const signalLabel = (signal: string) => SIGNAL_LABEL[signal] ?? signal.replaceAll("_", " ");
+
+const REPORTED_BY: Partial<Record<Origin, string>> = {
+  agent: "pelo agente",
+  tool: "por uma ferramenta",
+};
+
+/** The name of a signal on screen: what a machine reported nobody checked, and the name says so. */
+export function signalName(s: Pick<Signal, "signal" | "reported_by">): string {
+  const by = s.reported_by && REPORTED_BY[originOf(s.reported_by)];
+  if (!by) return signalLabel(s.signal);
+  return s.signal === MANUAL_SIGNAL ? `Relatado ${by}` : `${signalLabel(s.signal)}, relatado ${by}`;
+}
 
 export const STRENGTH_LABEL: Record<SignalStrength, string> = { strong: "Forte", medium: "Médio", weak: "Fraco" };
 

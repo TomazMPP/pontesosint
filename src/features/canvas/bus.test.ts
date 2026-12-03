@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryDriver } from "@/lib/db/testing";
 import type { CanvasCommand } from "@/domain/canvas";
 import { listCanvases, listNodes, loadCanvas } from "@/repo/canvas";
+import { applyAgentCanvas, readCanvasForAgent } from "@/repo/canvas-agent";
+import { CanvasBus, canvasBus, type CanvasEvent } from "@/repo/canvas-bus";
 import { runBatch } from "@/repo/canvas-commands";
 import type { Ctx } from "@/repo/core";
 import { createEntity } from "@/repo/entities";
@@ -9,8 +11,6 @@ import { createEvidence } from "@/repo/evidence";
 import { addToInvestigation, createInvestigation } from "@/repo/investigations";
 import { createNote } from "@/repo/notes";
 import { addRelation, updateRelation } from "@/repo/statements";
-import { applyAgentCanvas, readCanvasForAgent } from "./agent";
-import { CanvasBus, canvasBus, type CanvasEvent } from "./bus";
 
 let db: MemoryDriver;
 let user: Ctx;

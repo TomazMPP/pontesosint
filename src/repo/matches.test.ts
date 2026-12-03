@@ -262,6 +262,29 @@ describe("proposals", () => {
     await expect(addSignal(user, { aId: a.id, bId: b.id }, { ...input, detail: " " })).rejects.toThrow("Descreva");
   });
 
+  it("names who wrote each signal down, from the audit", async () => {
+    const [a, b] = [await person("Ana"), await person("Ana")];
+    const pair = { aId: a.id, bId: b.id };
+    const input = { direction: "for", strength: "medium", detail: "Mesma cidade" } as const;
+    await proposeMatch(agent, { ...pair, signals: [input] });
+    await addSignal(agent, pair, { ...input, detail: "Mesma escola" });
+    await addSignal(user, pair, { ...input, direction: "against", detail: "Idades diferentes" });
+    const reporters = async () =>
+      Object.fromEntries((await getPair(db, a.id, b.id)).signals.map((s) => [s.detail, s.reported_by ?? null]));
+    const open = {
+      "Mesma cidade": "agent:run1",
+      "Mesma escola": "agent:run1",
+      "Idades diferentes": "user",
+      Ana: null,
+    };
+    expect(await reporters()).toEqual(open);
+    // A decided pair keeps what it was decided with, and who reported it.
+    await different(a, b);
+    expect(await reporters()).toEqual(open);
+    const stored = await db.select<Record<string, unknown>>("SELECT * FROM match_signal");
+    expect(stored.every((row) => !("reported_by" in row))).toBe(true);
+  });
+
   it("machines only add to their own open proposal and nobody to a closed one", async () => {
     const [a, b] = [await person("Ana"), await person("Bia")];
     const pair = { aId: a.id, bId: b.id };
