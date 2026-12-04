@@ -506,6 +506,12 @@ texto colado serve), em vez de citar uma evidência que não sustenta a
 afirmação. Nova sessão começa nela quando há uma investigação aberta e em
 Pesquisar username fora de uma (`defaultTask`).
 
+**O que a tarefa não tem.** O prompt de sistema lista, por tarefa, as
+ferramentas que só outras tarefas têm. Quando o pedido precisa de uma delas, o
+modelo diz qual tarefa a tem, em vez de escrever uma nota que descreve a ação.
+O prompt também manda dizer que algo foi feito só depois que a ferramenta
+confirmou, e chamar de pendente o que ainda espera a pessoa.
+
 **Alvo da sessão.** O modelo nunca escolhe o canvas nem o relatório. Em Nova
 sessão, a pessoa escolhe um canvas da investigação ou um relatório dela ainda em
 rascunho; se só existe um, ele já vem escolhido, e sem escolha a sessão não
@@ -955,8 +961,9 @@ local existem. A confirmação de cada envio não existe.
 O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 - **Contexto mínimo, sob demanda.** O prompt de sistema leva regras,
-  ferramentas e o título e o id da investigação. O resto o agente busca por
-  ferramenta, item a item. A investigação nunca é despejada inteira.
+  ferramentas, os nomes das ferramentas de outras tarefas e o título e o id da
+  investigação. O resto o agente busca por ferramenta, item a item. A
+  investigação nunca é despejada inteira.
 - **Prévia e registro.** Antes do primeiro envio, o formulário da sessão mostra o
   destino (provedor e host), o que vai em cada pedido, as instruções e as
   ferramentas como o modelo as recebe. Depois, cada chamada mostra a entrada e o
