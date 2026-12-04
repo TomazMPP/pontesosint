@@ -1,7 +1,7 @@
 /** What the tools tell the model names an account with its platform, as the screens do. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { listToolCalls } from "@/repo/agent";
-import { createEntity } from "@/repo/entities";
+import { listToolCalls, mustGetRun } from "@/repo/agent";
+import { createEntity, deleteEntity } from "@/repo/entities";
 import { cite, createEvidence, linkEvidenceEntity } from "@/repo/evidence";
 import { createInvestigation } from "@/repo/investigations";
 import { addAttribute, addRelation } from "@/repo/statements";
@@ -87,6 +87,57 @@ describe("a read", () => {
       { type: "relation", id: link, label: "@ana (GitHub)" },
       { type: "attribute", id: bio, label: "Dev" },
     ]);
+  });
+});
+
+describe("an empty search", () => {
+  const empty = { query: " ", scope: "investigation" };
+
+  it("lists the entities of the investigation, and only them", async () => {
+    await createEntity(h.user, { type: "person", label: "Bia Lima" });
+    const gone = (await createEntity(h.user, { type: "person", label: "Caio Reis", investigationId: inv })).entity.id;
+    await deleteEntity({ ...h.user, reason: "teste" }, gone);
+
+    const { summary, out } = await call("kb_search", empty);
+    expect(summary).toBe("3 entidades");
+    const rows = out as { kind: string; id: string; title: string; review_state: string }[];
+    expect(rows.map((r) => r.title).sort()).toEqual(["@ana (GitHub)", "@ana (GitLab)", "Ana Souza"]);
+    expect(rows.find((r) => r.id === ana)).toMatchObject({ kind: "entity", type: "person" });
+  });
+
+  it("says how many it left out", async () => {
+    for (let i = 0; i < 50; i++) {
+      await createEntity(h.user, { type: "person", label: `Pessoa ${i}`, investigationId: inv });
+    }
+    const runId = await h.run({ investigationId: inv }, calls([["kb_search", empty]]), says("Li."));
+    const [row] = await listToolCalls(h.db, runId);
+    expect(row!.output!.summary).toBe("53 entidades");
+    expect(row!.output!.text).toContain("(mostrando 50 de 53)");
+  });
+
+  it("marks the run when an entity came from a machine", async () => {
+    const quiet = await h.run({ investigationId: inv }, calls([["kb_search", empty]]), says("Li."));
+    expect((await mustGetRun(h.db, quiet)).tainted).toBe(false);
+
+    await h.run(
+      { investigationId: inv },
+      calls([["propose_entity", { type: "person", label: "Bia Lima" }]]),
+      says("Propus."),
+    );
+    const runId = await h.run({ investigationId: inv }, calls([["kb_search", empty]]), says("Li."));
+    expect((await mustGetRun(h.db, runId)).tainted).toBe(true);
+  });
+
+  it("needs the investigation", async () => {
+    for (const [investigationId, scope] of [
+      [inv, "all"],
+      [null, "investigation"],
+    ] as const) {
+      const runId = await h.run({ investigationId }, calls([["kb_search", { query: "", scope }]]), says("Li."));
+      const [row] = await listToolCalls(h.db, runId);
+      expect(row).toMatchObject({ status: "error" });
+      expect((await h.results(runId))[0].content).toContain("Escreva o que buscar");
+    }
   });
 });
 

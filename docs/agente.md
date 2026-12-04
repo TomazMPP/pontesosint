@@ -527,7 +527,7 @@ formulário nem em `runner.start`.
 
 | Ferramenta | Base | Observação |
 |---|---|---|
-| `kb_search` | `search(db, q, { kinds, investigationId, limit })` em `src/repo/search.ts` | `limit` com teto; escopo padrão: a investigação do run |
+| `kb_search` | `search(db, q, { kinds, investigationId, limit })` em `src/repo/search.ts`; consulta vazia: `listEntities`, `countEntitiesByType` | `limit` com teto; escopo padrão: a investigação do run. Com a consulta vazia e o escopo `investigation`, lista até 50 entidades da investigação (id, tipo, nome e estado de revisão), as mudadas por último primeiro, e diz o total; com `all` ou sem investigação, recusa |
 | `get_entity` | `getEntity`, `entityInvestigations` | traz `label` e `name`, o nome de tela |
 | `list_attributes` | `listAttributes(db, entityId, f)` | traz `status`, `review_state`, `retracted_at` |
 | `list_relations` | `listRelations`, `relationsAmong` | |
@@ -962,8 +962,10 @@ O provedor de LLM é um terceiro. Tudo o que entra no contexto sai da máquina.
 
 - **Contexto mínimo, sob demanda.** O prompt de sistema leva regras,
   ferramentas, os nomes das ferramentas de outras tarefas e o título e o id da
-  investigação. O resto o agente busca por ferramenta, item a item. A
-  investigação nunca é despejada inteira.
+  investigação. O resto o agente busca por ferramenta, item a item. A leitura
+  mais larga é o `kb_search` vazio: até 50 entidades por chamada, só id, tipo,
+  nome e estado, sem atributos, notas ou evidências. A investigação nunca é
+  despejada inteira.
 - **Prévia e registro.** Antes do primeiro envio, o formulário da sessão mostra o
   destino (provedor e host), o que vai em cada pedido, as instruções e as
   ferramentas como o modelo as recebe. Depois, cada chamada mostra a entrada e o

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { entityName, NOTE_KINDS, type CitationTarget, type Relation } from "@/domain/model";
 import { anyNotByPerson, type ProvenanceTable } from "@/repo/agent";
 import { auditPayload, entityHistory } from "@/repo/audit";
-import { entityInvestigations, getEntity, mustGetEntity } from "@/repo/entities";
+import { countEntitiesByType, entityInvestigations, getEntity, listEntities, mustGetEntity } from "@/repo/entities";
 import { citationsFor, citationsOfEvidence, evidenceEntities, getEvidence, type CitationUse } from "@/repo/evidence";
 import { listNotes } from "@/repo/notes";
 import { pendingCounts } from "@/repo/review";
@@ -38,12 +38,12 @@ function json(value: unknown): string {
 }
 
 /** The rows for the model, and their count for people: "1 nota", "3 notas". */
-function list(rows: unknown[], one: string, many: string, untrusted: boolean): ToolOutput {
-  const cut = rows.length > MAX_ROWS;
-  const body = json(rows.slice(0, MAX_ROWS));
+function list(rows: unknown[], one: string, many: string, untrusted: boolean, total = rows.length): ToolOutput {
+  const shown = rows.slice(0, MAX_ROWS);
+  const body = json(shown);
   return {
-    summary: formatQuantity(rows.length, one, many),
-    forModel: cut ? `${body}\n(mostrando ${MAX_ROWS} de ${rows.length})` : body,
+    summary: formatQuantity(total, one, many),
+    forModel: total > shown.length ? `${body}\n(mostrando ${shown.length} de ${total})` : body,
     untrusted,
   };
 }
@@ -72,15 +72,16 @@ const hitTitle = (h: SearchHit) =>
 const kbSearch = agentTool({
   name: "kb_search",
   description:
-    "Busca na base local por entidades, atributos, relações, evidências e notas. Use antes de propor algo novo. Devolve ids e trechos.",
+    "Busca na base local por entidades, atributos, relações, evidências e notas. Use antes de propor algo novo. Devolve ids e trechos. Com a consulta vazia e o escopo investigation, lista as entidades da investigação atual.",
   permission: "R0",
   dbPermission: "read",
   input: z.object({
-    query: z.string().min(1).max(200),
+    query: z.string().trim().max(200).describe("o que buscar; vazia para listar as entidades da investigação"),
     scope: z.enum(["investigation", "all"]).describe("investigation: só a investigação atual; all: a base inteira"),
   }),
   async run({ query, scope }, ctx) {
     const investigationId = scope === "investigation" ? (ctx.investigationId ?? undefined) : undefined;
+    if (!query) return investigationEntities(ctx, investigationId);
     const hits = await search(ctx.db, query, { investigationId, limit: MAX_HITS });
     // A hit carries the label, type and, for an account, platform of the entity it belongs to.
     const parentName = (h: SearchHit) =>
@@ -99,6 +100,25 @@ const kbSearch = agentTool({
     return list(rows, "resultado", "resultados", await hitsUntrusted(ctx, hits));
   },
 });
+
+/** The entities of the investigation, the last changed first: what an empty search lists. */
+async function investigationEntities(ctx: ToolCtx, investigationId: string | undefined): Promise<ToolOutput> {
+  if (!investigationId) {
+    throw new Error("A consulta vazia só lista as entidades da investigação atual. Escreva o que buscar.");
+  }
+  const entities = await listEntities(ctx.db, { investigationId, limit: MAX_ROWS });
+  const counts = Object.values(await countEntitiesByType(ctx.db, investigationId));
+  const total = counts.reduce((sum, n) => sum + (n ?? 0), 0);
+  const rows = entities.map((e) => ({
+    kind: "entity",
+    id: e.id,
+    type: e.type,
+    title: entityName(e),
+    review_state: e.review_state,
+  }));
+  const untrusted = await anyNotByPerson(ctx.db, "entity", entities.map((e) => e.id));
+  return list(rows, "entidade", "entidades", untrusted, Math.max(total, rows.length));
+}
 
 const getEntityTool = agentTool({
   name: "get_entity",
