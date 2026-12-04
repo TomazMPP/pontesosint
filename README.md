@@ -196,10 +196,11 @@ abliteration.ai e Ollama local. A busca na web usa Brave, Tavily ou Exa.
   ferramentas entram marcadas, HTML buscado nunca é renderizado, e depois que
   entra conteúdo externo, buscas e leituras de página passam a pedir
   aprovação (por padrão).
-- **Só as ferramentas da tarefa.** Cada tarefa (pesquisar username, resumir
-  evidências, rascunhar seção, organizar canvas, sugerir no relatório,
-  resolver identidades) entrega ao modelo só as ferramentas dela. Não existe
-  ferramenta de código ou shell, nem de login, postagem ou contato.
+- **Só as ferramentas da tarefa.** Cada tarefa (trabalhar na investigação,
+  pesquisar username, resumir evidências, rascunhar seção, organizar canvas,
+  sugerir no relatório, resolver identidades) entrega ao modelo só as
+  ferramentas dela. Não existe ferramenta de código ou shell, nem de login,
+  postagem ou contato.
 - **Contexto mínimo.** O modelo recebe as regras e o título da investigação e
   busca o resto item a item; a investigação nunca vai inteira. Antes do
   primeiro envio, a sessão mostra destino, instruções e ferramentas.

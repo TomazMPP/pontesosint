@@ -3,6 +3,7 @@
  * fixed for the session: it is part of the cached prefix of every request.
  */
 export type TaskId =
+  | "investigate"
   | "username_search"
   | "summarize_evidence"
   | "draft_section"
@@ -40,6 +41,27 @@ const READ = [
 export const MAX_TASK_TOOLS = 20;
 
 export const TASKS: AgentTask[] = [
+  {
+    id: "investigate",
+    label: "Trabalhar na investigação",
+    needsInvestigation: true,
+    goal: "Faça o que a pessoa pedir com o que esta investigação já tem: proponha entidades, atributos e relações, ponha na investigação entidades que já estão na base, escreva notas e peça o que só a pessoa decide, como unir dois registros ou promover algo a fato. O que você propõe entra pendente; pôr na investigação uma entidade que já existe vale na hora. Atributo e relação precisam de uma evidência que os sustente: se a fonte é só o que a pessoa contou, proponha as entidades e peça que ela importe a fonte em Evidências, Importar (um texto colado serve). Nunca cite uma evidência que não sustenta o que você propõe. Esta tarefa não consulta a internet: para isso existe a tarefa Pesquisar username.",
+    tools: [
+      ...READ,
+      "entity_history",
+      "propose_entity",
+      "propose_attribute",
+      "propose_relation",
+      "add_note",
+      "cite_evidence",
+      "add_to_investigation",
+      "update_plan",
+      "propose_match",
+      "request_merge",
+      "request_fact",
+      "request_status",
+    ],
+  },
   {
     id: "username_search",
     label: "Pesquisar username",
@@ -106,6 +128,10 @@ export const TASKS: AgentTask[] = [
     tools: [...READ, "entity_history", "propose_match", "request_merge", "add_note", "update_plan"],
   },
 ];
+
+/** Inside an investigation, the task that can work on it; outside, the one that needs none. */
+export const defaultTask = (hasInvestigation: boolean): TaskId =>
+  hasInvestigation ? "investigate" : "username_search";
 
 export function getTask(id: string | null): AgentTask {
   const task = TASKS.find((t) => t.id === id);

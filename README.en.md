@@ -215,10 +215,11 @@ abliteration.ai and local Ollama. Web search uses Brave, Tavily or Exa.
 - **Outside content is data, not instructions.** Pages and tool outputs are
   marked as external, fetched HTML is never rendered, and by default, once
   external content has come in, searches and page reads require approval.
-- **Only the task's tools.** Each task (research a username, summarize
-  evidence, draft a section, arrange the canvas, suggest report passages,
-  resolve identities) gives the model only that task's tools. There is no
-  code or shell tool, and none for logging in, posting or contacting anyone.
+- **Only the task's tools.** Each task (work on the investigation, research
+  a username, summarize evidence, draft a section, arrange the canvas,
+  suggest report passages, resolve identities) gives the model only that
+  task's tools. There is no code or shell tool, and none for logging in,
+  posting or contacting anyone.
 - **Minimal context.** The model receives the rules and the investigation
   title and fetches the rest item by item; the investigation is never sent
   whole. Before the first request goes out, the session shows the

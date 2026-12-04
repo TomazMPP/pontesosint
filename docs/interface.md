@@ -288,21 +288,23 @@ quando ele fecha (`panel-store.ts`).
   situação dela. Uma execução que parou porque a investigação foi encerrada,
   arquivada ou excluída mostra "Parada", em contorno, e não "Falhou". Vazia, a
   lista explica o que guarda e oferece "Nova sessão".
-- **Nova sessão.** Tarefa com a lista fixa de ferramentas; provedor (os que têm
-  chave, mais o Ollama, que não usa chave) e modelo; "Só provedor local nesta
-  investigação"; a opção de rede depois do taint; os limites; e "O que sai da
-  máquina", com destino, conteúdo de cada pedido, instruções e ferramentas como o
-  modelo as recebe. Sem chave nenhuma, um estado vazio leva a Configurações ou ao
-  Ollama.
+- **Nova sessão.** Tarefa com a lista fixa de ferramentas (com uma
+  investigação aberta, começa em "Trabalhar na investigação"; fora dela, em
+  "Pesquisar username"); provedor (os que têm chave, mais o Ollama, que não
+  usa chave) e modelo; "Só provedor local nesta investigação"; a opção de rede
+  depois do taint; os limites; e "O que sai da máquina", com destino, conteúdo
+  de cada pedido, instruções e ferramentas como o modelo as recebe. Sem chave
+  nenhuma, um estado vazio leva a Configurações ou ao Ollama.
 - **Alvo da tarefa** (`target.ts`). "Organizar canvas" e "Sugerir no relatório"
   trabalham sobre um alvo: um campo Canvas ou Relatório lista os canvases da
   investigação ativa ou os seus relatórios em rascunho (um final não recebe
   sugestão). Com uma opção só, ela já vem escolhida; sem nenhuma, o campo diz
-  por quê. Essas tarefas, e "Resolver identidades", só começam com uma
-  investigação aberta: "Esta tarefa trabalha dentro de uma investigação. Abra
-  uma para começar." Se a investigação fechou com o formulário aberto, o
-  runtime recusa a sessão nova e o formulário mostra o motivo, por exemplo "A
-  investigação está encerrada. Reabra-a para começar uma sessão."
+  por quê. Essas tarefas, "Trabalhar na investigação" e "Resolver
+  identidades" só começam com uma investigação aberta: "Esta tarefa trabalha
+  dentro de uma investigação. Abra uma para começar." Se a investigação fechou
+  com o formulário aberto, o runtime recusa a sessão nova e o formulário mostra
+  o motivo, por exemplo "A investigação está encerrada. Reabra-a para começar
+  uma sessão."
 - **Conversa.** Plano fixo no topo, editável (até 12 passos). Mensagens em texto
   puro com parágrafos, listas e código; o resumo do raciocínio fica atrás de uma
   linha que abre. Cada chamada de ferramenta é uma linha com a situação por forma, o

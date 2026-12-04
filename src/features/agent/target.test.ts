@@ -50,6 +50,8 @@ describe("startBlock", () => {
     expect(startBlock(getTask("username_search"), false, null)).toBeNull();
     expect(startBlock(getTask("resolve_identities"), false, null)).toContain("dentro de uma investigação");
     expect(startBlock(getTask("resolve_identities"), true, null)).toBeNull();
+    expect(startBlock(getTask("investigate"), false, null)).toContain("dentro de uma investigação");
+    expect(startBlock(getTask("investigate"), true, null)).toBeNull();
     expect(startBlock(getTask("organize_canvas"), false, "c")).toContain("dentro de uma investigação");
     expect(startBlock(getTask("organize_canvas"), true, null)).toBe("Escolha o canvas.");
     expect(startBlock(getTask("suggest_report"), true, null)).toBe("Escolha o relatório.");

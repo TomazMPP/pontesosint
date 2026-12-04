@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
 import { Link } from "react-router";
 import { useAction, useDb } from "@/app/query";
-import { TASKS, getTask, type TaskId } from "@/agent/tasks";
+import { defaultTask, TASKS, getTask, type TaskId } from "@/agent/tasks";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { EmptyState, Spinner } from "@/components/ui/misc";
@@ -95,7 +95,7 @@ function Form({
   secretsError: string | null;
   onStarted: (sessionId: string) => void;
 }) {
-  const [taskId, setTaskId] = useState<TaskId>(TASKS[0].id);
+  const [taskId, setTaskId] = useState<TaskId>(() => defaultTask(investigation !== null));
   const [picked, setPicked] = useState<ModelChoice>(defaults.model);
   const [autoNetwork, setAutoNetwork] = useState(false);
   const [local, setLocal] = useState(defaults.model.provider === "ollama");

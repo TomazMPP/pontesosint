@@ -487,12 +487,24 @@ ferramentas dela, no máximo 20 (`src/agent/registry.test.ts`).
 
 | Tarefa | Rótulo | Precisa de |
 |---|---|---|
+| `investigate` | Trabalhar na investigação | uma investigação |
 | `username_search` | Pesquisar username | nada |
 | `summarize_evidence` | Resumir evidências | nada |
 | `draft_section` | Rascunhar seção | nada |
 | `organize_canvas` | Organizar canvas | uma investigação e um canvas dela |
 | `suggest_report` | Sugerir no relatório | uma investigação e um rascunho de relatório dela |
 | `resolve_identities` | Resolver identidades | uma investigação |
+
+**Trabalhar na investigação** é a tarefa geral dentro de uma investigação.
+Ela lê a base, propõe entidades, atributos e relações, põe na investigação
+entidades que já estão na base, escreve notas, propõe pares de identidade e
+pede uniões, promoção a fato e mudança de status. Não usa rede: a pesquisa em
+fontes públicas fica com Pesquisar username. Atributo e relação continuam
+exigindo evidência; quando a fonte é só o que a pessoa contou no chat, a tarefa
+propõe as entidades e pede que ela importe a fonte como evidência (Importar, um
+texto colado serve), em vez de citar uma evidência que não sustenta a
+afirmação. Nova sessão começa nela quando há uma investigação aberta e em
+Pesquisar username fora de uma (`defaultTask`).
 
 **Alvo da sessão.** O modelo nunca escolhe o canvas nem o relatório. Em Nova
 sessão, a pessoa escolhe um canvas da investigação ou um relatório dela ainda em
