@@ -318,6 +318,14 @@ Key limitations:
 The full list, with risks and mitigations, is in
 [`docs/roadmap.md`](docs/roadmap.md).
 
+## Download
+
+The Windows x64 installers are in
+[Releases](https://github.com/TomazMPP/pontesosint/releases/latest): an MSI
+and an NSIS setup; use only one of them. They are unsigned, so Windows
+SmartScreen warns on first run. The release lists the SHA-256 of each file and
+the commit it was built from.
+
 ## Run
 
 Requirements: Node 22.12+, pnpm 10+, stable Rust (edition 2024) and, on

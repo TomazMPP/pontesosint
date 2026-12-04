@@ -293,6 +293,14 @@ Limites que importam:
 A lista completa, com riscos e mitigações, está em
 [`docs/roadmap.md`](docs/roadmap.md).
 
+## Baixar
+
+Os instaladores do Windows x64 estão em
+[Releases](https://github.com/TomazMPP/pontesosint/releases/latest): um MSI e
+um setup NSIS, use só um deles. Eles não são assinados, então o Windows mostra
+o aviso do SmartScreen na primeira execução. A release traz o SHA-256 de cada
+arquivo e o commit de onde ele saiu.
+
 ## Rodar
 
 Requisitos: Node 22.12+, pnpm 10+, Rust estável (edition 2024) e, no Windows,
